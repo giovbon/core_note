@@ -6,6 +6,7 @@ import CodeMirrorEditor from "./components/CodeMirrorEditor";
 import { Icon } from "./components/Icons";
 import ChildNotes from "./components/ChildNotes";
 import SettingsDialog from "./components/SettingsDialog";
+import NoteTypeDialog from "./components/NoteTypeDialog";
 
 const ROOT_TREE_KEY = "__root__";
 const TREE_PAGE_SIZE = 200;
@@ -94,6 +95,7 @@ function persistStoredBoolean(key: string, value: boolean) {
 
 export default function App(props: { onLogout?: () => void } = {}) {
   const [settingsOpen, setSettingsOpen] = createSignal(false);
+  const [newNoteTarget, setNewNoteTarget] = createSignal<{ parentId: string | null; branchId?: string } | null>(null);
   const [childOrderRevision, setChildOrderRevision] = createSignal(0);
   const [treeCollections, setTreeCollections] = createSignal<Record<string, TreeCollection>>({});
   const rootNodes = createMemo(() => treeCollections()[ROOT_TREE_KEY]?.items ?? []);
@@ -254,9 +256,7 @@ export default function App(props: { onLogout?: () => void } = {}) {
   }
 
   async function createTreeChild(parentId: string, branchId: string) {
-    await createNote(parentId);
-    await loadTreePage(parentId, true);
-    setBranchExpanded(branchId, true);
+    setNewNoteTarget({ parentId, branchId });
   }
 
   function retryTreeCollection(parentId: string | null) {
@@ -699,7 +699,7 @@ export default function App(props: { onLogout?: () => void } = {}) {
     }
   }
 
-  async function createNote(parentId: string | null, type: "text" | "code" = "text") {
+  async function createNote(parentId: string | null, type: "text" | "code" = "text", branchId?: string) {
     if (!(await flushPendingSave())) return;
     setSearchResults(null);
     setBusy(true);
@@ -721,6 +721,10 @@ export default function App(props: { onLogout?: () => void } = {}) {
       setChildOrderRevision((revision) => revision + 1);
       if (!parentId) await refreshTree();
       await openNote(created.id);
+      if (parentId && branchId) {
+        await loadTreePage(parentId, true);
+        setBranchExpanded(branchId, true);
+      }
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "Não foi possível criar a nota");
     } finally {
@@ -1144,7 +1148,7 @@ export default function App(props: { onLogout?: () => void } = {}) {
           <div class="sidebar-head">
             <div class="sidebar-heading">
               <span>Espaço de trabalho</span>
-              <button class="icon-button" type="button" title="Nova nota" aria-label="Nova nota" disabled={busy()} onClick={() => void createNote(null)}>
+              <button class="icon-button" type="button" title="Nova nota" aria-label="Nova nota" disabled={busy()} onClick={() => setNewNoteTarget({ parentId: null })}>
                 <Icon name="plus" size={15} />
               </button>
             </div>
@@ -1601,6 +1605,14 @@ export default function App(props: { onLogout?: () => void } = {}) {
           </Show>
         </div>
       </div>
+
+      <Show when={newNoteTarget()}>
+        {(target) => <NoteTypeDialog onClose={() => setNewNoteTarget(null)} onChoose={(type) => {
+          const { parentId, branchId } = target();
+          setNewNoteTarget(null);
+          void createNote(parentId, type, branchId);
+        }} />}
+      </Show>
 
       <Show when={treeMenu()}>
         {(menu) => (
