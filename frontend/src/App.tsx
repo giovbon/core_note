@@ -125,14 +125,17 @@ export default function App(props: { onLogout?: () => void } = {}) {
   const [conflictRemote, setConflictRemote] = createSignal<Note | null>(null);
   const [drawingRevision, setDrawingRevision] = createSignal(0);
   const [drawingExpanded, setDrawingExpanded] = createSignal(false);
-  createEffect(() => {
-    if (!drawingExpanded()) return;
-    const close = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setDrawingExpanded(false);
-    };
-    window.addEventListener("keydown", close);
-    onCleanup(() => window.removeEventListener("keydown", close));
-  });
+  createEffect(
+    () => drawingExpanded(),
+    (expanded) => {
+      if (!expanded) return;
+      const close = (event: KeyboardEvent) => {
+        if (event.key === "Escape") setDrawingExpanded(false);
+      };
+      window.addEventListener("keydown", close);
+      onCleanup(() => window.removeEventListener("keydown", close));
+    },
+  );
   const [drawingTitleCollapsed, setDrawingTitleCollapsed] = createSignal(
     (() => { try { return localStorage.getItem("drawing-title-collapsed") === "true"; } catch { return false; } })()
   );
@@ -1330,7 +1333,7 @@ export default function App(props: { onLogout?: () => void } = {}) {
                 <article class={note()?.type === "drawing" ? `note-editor drawing-note${drawingExpanded() ? " drawing-expanded" : ""}` : note()?.type === "code" ? "note-editor code-note" : "note-editor"}>
                   <Show when={note()?.type === "drawing"}>
                     <div class="drawing-title-bar">
-                      <button class="icon-button" type="button" aria-label={drawingTitleCollapsed() ? "Exibir título" : "Recolher título"} aria-expanded={!drawingTitleCollapsed()} title={drawingTitleCollapsed() ? "Exibir título" : "Recolher título"} onClick={toggleDrawingTitle}>
+                      <button class="icon-button" type="button" aria-label={drawingTitleCollapsed() ? "Exibir título" : "Recolher título"} aria-expanded={drawingTitleCollapsed() ? "false" : "true"} title={drawingTitleCollapsed() ? "Exibir título" : "Recolher título"} onClick={toggleDrawingTitle}>
                         <Icon name={drawingTitleCollapsed() ? "chevron-down" : "chevron-up"} size={18} />
                       </button>
                       <Show when={!drawingTitleCollapsed()}>
@@ -1338,7 +1341,7 @@ export default function App(props: { onLogout?: () => void } = {}) {
                   <div class="note-meta">{note()?.updatedAt ? `Atualizada em ${new Date(note()!.updatedAt).toLocaleString("pt-BR")}` : ""}</div>
                       </Show>
                       <Show when={drawingTitleCollapsed()}><span class="drawing-title-label">{title()}</span></Show>
-                      <button class="icon-button drawing-expand-button" type="button" aria-label={drawingExpanded() ? "Sair da nota cheia" : "Editar em nota cheia"} title={drawingExpanded() ? "Sair da nota cheia (Esc)" : "Editar em nota cheia"} aria-pressed={drawingExpanded()} onClick={() => setDrawingExpanded(!drawingExpanded())}>
+                      <button class="icon-button drawing-expand-button" type="button" aria-label={drawingExpanded() ? "Sair da nota cheia" : "Editar em nota cheia"} title={drawingExpanded() ? "Sair da nota cheia (Esc)" : "Editar em nota cheia"} aria-pressed={drawingExpanded() ? "true" : "false"} onClick={() => setDrawingExpanded(!drawingExpanded())}>
                         <Icon name={drawingExpanded() ? "minimize" : "maximize"} size={18} />
                       </button>
                     </div>
