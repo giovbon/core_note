@@ -139,10 +139,12 @@ export default function App(props: { onLogout?: () => void } = {}) {
   );
   const [sheetTitleCollapsed, setSheetTitleCollapsed] = createSignal(false);
   function sheetTitleKey() { return "notes-core.sheet-title-collapsed." + (selectedId() ?? ""); }
-  createEffect(() => {
-    const key = sheetTitleKey();
-    try { setSheetTitleCollapsed(localStorage.getItem(key) === "true"); } catch { setSheetTitleCollapsed(false); }
-  });
+  createEffect(
+    () => sheetTitleKey(),
+    (key) => {
+      try { setSheetTitleCollapsed(localStorage.getItem(key) === "true"); } catch { setSheetTitleCollapsed(false); }
+    },
+  );
   function toggleSheetTitle() {
     const next = !sheetTitleCollapsed();
     setSheetTitleCollapsed(next);
@@ -1360,7 +1362,7 @@ export default function App(props: { onLogout?: () => void } = {}) {
                   </Show>
                   <Show when={note()?.type === "spreadsheet"}>
                     <div class="drawing-title-bar">
-                      <button class="icon-button" type="button" aria-label={sheetTitleCollapsed() ? "Exibir título" : "Recolher título"} aria-expanded={!sheetTitleCollapsed()} onClick={toggleSheetTitle}>
+                      <button class="icon-button" type="button" aria-label={sheetTitleCollapsed() ? "Exibir título" : "Recolher título"} aria-expanded={sheetTitleCollapsed() ? "false" : "true"} onClick={toggleSheetTitle}>
                         <Icon name={sheetTitleCollapsed() ? "chevron-down" : "chevron-up"} size={18} />
                       </button>
                       <Show when={!sheetTitleCollapsed()}>
