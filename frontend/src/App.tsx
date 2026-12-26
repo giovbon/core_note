@@ -1250,9 +1250,7 @@ export default function App(props: { onLogout?: () => void } = {}) {
                   <div class="welcome-icon"><Icon name="file-text" size={26} /></div>
                   <h1>Seu espaço de conhecimento</h1>
                   <p>Selecione uma nota na árvore ou crie uma nova para começar.</p>
-                  <button class="button button-primary" type="button" onClick={() => setNoteTypeOpen(true)}>
-                    <Icon name="plus" size={14} /> Criar primeira nota
-                  </button>
+
                 </div>
               }>
                 <div class="editor-toolbar">
