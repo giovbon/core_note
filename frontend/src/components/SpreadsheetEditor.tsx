@@ -78,7 +78,7 @@ export default function SpreadsheetEditor(props: { value: string; onChange: (val
     if (!table) return;
     const title = window.prompt("Nome da nova coluna", "Nova coluna")?.trim();
     if (!title) return;
-    sheet.columns.push({ field: "c_" + crypto.randomUUID(), title });
+    sheet.columns.push({ field: "c_" + Date.now().toString(36) + "_" + Math.random().toString(36).slice(2), title });
     table.setColumns(definitions());
     save();
   }
