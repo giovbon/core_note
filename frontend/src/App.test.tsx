@@ -1,0 +1,423 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { render } from "@solidjs/web";
+import App from "./App";
+import { APIError, api, type Attachment, type Attribute, type InheritedAttribute, type Note, type SearchResult, type TreeItem } from "./api";
+
+vi.mock("./api", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./api")>();
+  return {
+    ...actual,
+    api: {
+      ...actual.api,
+      treePage: vi.fn(),
+      note: vi.fn(),
+      updateNote: vi.fn(),
+      noteView: vi.fn(),
+      setNoteView: vi.fn(),
+      attributes: vi.fn(),
+      inheritedAttributes: vi.fn(),
+      backlinks: vi.fn(),
+      links: vi.fn(),
+      attachmentsAt: vi.fn(),
+      deleteNote: vi.fn(),
+      createNote: vi.fn(),
+      uploadAttachment: vi.fn(),
+      deleteAttachment: vi.fn(),
+      moveAttachment: vi.fn(),
+      updateBranch: vi.fn(),
+      createBranch: vi.fn(),
+      deleteBranch: vi.fn(),
+      createAttribute: vi.fn(),
+      deleteAttribute: vi.fn(),
+      search: vi.fn(),
+      suggestNotes: vi.fn(),
+      uploadInlineImage: vi.fn(),
+    },
+  };
+});
+
+const UPDATED_AT = "2026-12-24T12:00:00Z";
+
+const noteA: Note = {
+  id: "note-a",
+  title: "Alpha",
+  type: "text",
+  mime: "text/plain",
+  content: "conteúdo alpha",
+  document: { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "conteúdo alpha" }] }] },
+  documentVersion: 1,
+  createdAt: UPDATED_AT,
+  updatedAt: UPDATED_AT,
+};
+
+const noteB: Note = {
+  id: "note-b",
+  title: "Beta",
+  type: "text",
+  mime: "text/plain",
+  content: "conteúdo beta",
+  document: { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "conteúdo beta" }] }] },
+  documentVersion: 1,
+  createdAt: UPDATED_AT,
+  updatedAt: UPDATED_AT,
+};
+
+const rootItems: TreeItem[] = [
+  { branchId: "branch-a", noteId: "note-a", title: "Alpha", type: "text", updatedAt: UPDATED_AT, hasChildren: true, hasAttachments: false, isCloned: false },
+  { branchId: "branch-b", noteId: "note-b", title: "Beta", type: "text", updatedAt: UPDATED_AT, hasChildren: false, hasAttachments: false, isCloned: true },
+];
+
+const childItem: TreeItem = {
+  branchId: "branch-child",
+  noteId: "note-child",
+  title: "Filha",
+  type: "text",
+  updatedAt: UPDATED_AT,
+  hasChildren: false,
+  hasAttachments: false,
+  isCloned: false,
+  preview: "prévia da filha",
+};
+
+let serverNotes: Record<string, Note>;
+
+function setupDefaults() {
+  serverNotes = { "note-a": noteA, "note-b": noteB };
+
+  vi.mocked(api.treePage).mockImplementation(async (parentId, _limit = 200, offset = 0, preview = false) => {
+    if (!parentId) return { items: rootItems, total: rootItems.length, hasMore: false };
+    if (parentId === "note-a" && preview) {
+      return { items: offset > 0 ? [] : [childItem], total: offset > 0 ? 0 : 1, hasMore: false };
+    }
+    return { items: [], total: 0, hasMore: false };
+  });
+  vi.mocked(api.note).mockImplementation(async (id) => serverNotes[id] ?? noteB);
+  vi.mocked(api.updateNote).mockImplementation(async (id, input) => {
+    const current = serverNotes[id] ?? noteA;
+    const saved: Note = {
+      ...current,
+      title: input.title,
+      content: "content" in input && typeof input.content === "string" ? input.content : current.content,
+      document: "document" in input && input.document ? input.document : current.document,
+      updatedAt: "2026-12-24T12:05:00Z",
+    };
+    serverNotes[id] = saved;
+    return saved;
+  });
+  vi.mocked(api.noteView).mockResolvedValue({ view: "grid" });
+  vi.mocked(api.setNoteView).mockImplementation(async (_id, view) => ({ view }));
+  vi.mocked(api.attributes).mockResolvedValue([] as Attribute[]);
+  vi.mocked(api.inheritedAttributes).mockResolvedValue([] as InheritedAttribute[]);
+  vi.mocked(api.backlinks).mockResolvedValue([] as SearchResult[]);
+  vi.mocked(api.links).mockResolvedValue([] as SearchResult[]);
+  vi.mocked(api.attachmentsAt).mockResolvedValue([] as Attachment[]);
+}
+
+function changeInput(input: HTMLInputElement, value: string) {
+  input.value = value;
+  input.dispatchEvent(new Event("input", { bubbles: true }));
+}
+
+describe("App", () => {
+  let container: HTMLDivElement | undefined;
+  let dispose: (() => void) | undefined;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    setupDefaults();
+    window.localStorage.clear();
+    window.requestAnimationFrame = ((callback: FrameRequestCallback) => {
+      callback(0);
+      return 1;
+    }) as typeof window.requestAnimationFrame;
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+  });
+
+  afterEach(() => {
+    dispose?.();
+    dispose = undefined;
+    container?.remove();
+    container = undefined;
+    vi.restoreAllMocks();
+  });
+
+  async function renderApp() {
+    container = document.createElement("div");
+    document.body.appendChild(container);
+    dispose = render(() => <App />, container);
+    await vi.waitFor(() => {
+      expect(container!.querySelector(".tree-row")).not.toBeNull();
+    });
+    return container;
+  }
+
+  async function openNote(root: HTMLElement, title: string) {
+    const label = Array.from(root.querySelectorAll<HTMLButtonElement>(".tree-label")).find(
+      (button) => button.querySelector(".tree-title")?.textContent === title,
+    );
+    expect(label).toBeTruthy();
+    label!.click();
+    await vi.waitFor(() => {
+      expect(root.querySelector<HTMLInputElement>(".title-input")?.value).toBe(title);
+    });
+  }
+
+  it("abre uma nota e mostra suas notas filhas e anexos", async () => {
+    const root = await renderApp();
+    await openNote(root, "Alpha");
+
+    await vi.waitFor(() => {
+      expect(root.querySelector(".child-notes .child-note-title")?.textContent).toBe("Filha");
+    });
+    expect(root.querySelector(".child-notes")?.textContent).toContain("Notas filhas");
+    expect(root.querySelector(".child-note-preview")?.textContent).toBe("prévia da filha");
+  });
+
+  it("salvar o conteúdo não recarrega o painel de notas filhas", async () => {
+    const root = await renderApp();
+    await openNote(root, "Alpha");
+    await vi.waitFor(() => {
+      expect(root.querySelector(".child-notes .child-note-title")?.textContent).toBe("Filha");
+    });
+
+    const childPreviewCalls = vi.mocked(api.treePage).mock.calls.filter(([parentId, , , preview]) => parentId === "note-a" && preview === true).length;
+    const childViewCalls = vi.mocked(api.noteView).mock.calls.filter(([id]) => id === "note-a").length;
+    const attachmentCalls = vi.mocked(api.attachmentsAt).mock.calls.filter(([id]) => id === "note-a").length;
+    expect(childPreviewCalls).toBe(1);
+    expect(childViewCalls).toBe(1);
+    expect(attachmentCalls).toBeGreaterThan(0);
+
+    const titleInput = root.querySelector<HTMLInputElement>(".title-input")!;
+    changeInput(titleInput, "Alpha editada");
+    const saveButton = Array.from(root.querySelectorAll<HTMLButtonElement>("button")).find((button) => button.textContent?.includes("Salvar agora"));
+    expect(saveButton).toBeTruthy();
+    await vi.waitFor(() => expect(saveButton!.disabled).toBe(false));
+    saveButton!.click();
+
+    await vi.waitFor(() => {
+      expect(api.updateNote).toHaveBeenCalledTimes(1);
+      expect(root.querySelector(".save-indicator")?.textContent).toBe("Salvo");
+    });
+    const [updatedId, payload] = vi.mocked(api.updateNote).mock.calls[0];
+    expect(updatedId).toBe("note-a");
+    expect(payload).toMatchObject({ title: "Alpha editada", expectedUpdatedAt: UPDATED_AT });
+
+    expect(vi.mocked(api.treePage).mock.calls.filter(([parentId, , , preview]) => parentId === "note-a" && preview === true)).toHaveLength(childPreviewCalls);
+    expect(vi.mocked(api.noteView).mock.calls.filter(([id]) => id === "note-a")).toHaveLength(childViewCalls);
+    expect(vi.mocked(api.attachmentsAt).mock.calls.filter(([id]) => id === "note-a")).toHaveLength(attachmentCalls);
+    expect(root.querySelector(".child-notes .child-note-title")?.textContent).toBe("Filha");
+  });
+
+  it("autossalva após o debounce de digitação", async () => {
+    const root = await renderApp();
+    await openNote(root, "Alpha");
+
+    const titleInput = root.querySelector<HTMLInputElement>(".title-input")!;
+    changeInput(titleInput, "Alpha autossalva");
+    expect(api.updateNote).not.toHaveBeenCalled();
+
+    await vi.waitFor(() => {
+      expect(api.updateNote).toHaveBeenCalledTimes(1);
+      expect(vi.mocked(api.updateNote).mock.calls[0][1]).toMatchObject({ title: "Alpha autossalva" });
+    }, { timeout: 2000, interval: 50 });
+  });
+
+  it("grava alterações pendentes antes de abrir outra nota", async () => {
+    const root = await renderApp();
+    await openNote(root, "Alpha");
+
+    const order: string[] = [];
+    vi.mocked(api.updateNote).mockImplementation(async (id, input) => {
+      order.push(`update:${id}`);
+      return { ...serverNotes[id]!, title: input.title, updatedAt: "2026-12-24T12:05:00Z" };
+    });
+    const baseNote = vi.mocked(api.note).getMockImplementation()!;
+    vi.mocked(api.note).mockImplementation(async (id) => {
+      order.push(`note:${id}`);
+      return baseNote(id);
+    });
+
+    const titleInput = root.querySelector<HTMLInputElement>(".title-input")!;
+    changeInput(titleInput, "Alteração pendente");
+    await vi.waitFor(() => {
+      expect(root.querySelector(".save-indicator")?.textContent).toBe("Alterações pendentes…");
+    });
+    await openNote(root, "Beta");
+
+    expect(order).toEqual(["update:note-a", "note:note-b"]);
+    expect(vi.mocked(api.updateNote).mock.calls[0][1]).toMatchObject({ title: "Alteração pendente" });
+  });
+
+  it("trata conflito de versão e permite usar a versão remota", async () => {
+    const root = await renderApp();
+    await openNote(root, "Alpha");
+
+    const remoteNote: Note = {
+      ...noteA,
+      title: "Alpha remota",
+      content: "alterada em outra janela",
+      document: { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "alterada em outra janela" }] }] },
+      updatedAt: "2026-12-24T13:00:00Z",
+    };
+    serverNotes["note-a"] = remoteNote;
+    vi.mocked(api.updateNote).mockRejectedValueOnce(new APIError("A nota mudou em outra janela", 409, "conflict", "req-1"));
+
+    const titleInput = root.querySelector<HTMLInputElement>(".title-input")!;
+    changeInput(titleInput, "Minha versão local");
+    const saveButton = Array.from(root.querySelectorAll<HTMLButtonElement>("button")).find((button) => button.textContent?.includes("Salvar agora"))!;
+    await vi.waitFor(() => expect(saveButton.disabled).toBe(false));
+    saveButton.click();
+
+    await vi.waitFor(() => {
+      expect(root.querySelector(".save-indicator")?.textContent).toBe("Conflito de edição");
+    });
+    const remoteButton = Array.from(root.querySelectorAll<HTMLButtonElement>("button")).find((button) => button.textContent?.includes("Usar versão remota"));
+    expect(remoteButton).toBeTruthy();
+    remoteButton!.click();
+
+    await vi.waitFor(() => {
+      expect(root.querySelector<HTMLInputElement>(".title-input")?.value).toBe("Alpha remota");
+      expect(root.querySelector(".save-indicator")?.textContent).toBe("Salvo");
+    });
+    expect(api.updateNote).toHaveBeenCalledTimes(1);
+  });
+
+  it("exclui a nota permanentemente após confirmação com aviso irreversível", async () => {
+    vi.mocked(api.deleteNote).mockResolvedValue(undefined);
+    const root = await renderApp();
+    expect(root.textContent).not.toContain("Lixeira");
+    await openNote(root, "Alpha");
+
+    const deleteButton = Array.from(root.querySelectorAll<HTMLButtonElement>(".toolbar-actions button"))
+      .find((button) => button.textContent?.trim() === "Excluir");
+    expect(deleteButton).toBeTruthy();
+    deleteButton!.click();
+
+    await vi.waitFor(() => expect(api.deleteNote).toHaveBeenCalledWith("note-a"));
+    const confirmation = vi.mocked(window.confirm).mock.calls.at(-1)?.[0] ?? "";
+    expect(confirmation).toContain("permanentemente");
+    expect(confirmation).toContain("não pode ser desfeita");
+    await vi.waitFor(() => {
+      expect(root.querySelector(".title-input")).toBeNull();
+      expect(root.querySelector(".toast")?.textContent).toContain("excluída permanentemente");
+    });
+  });
+
+  it("não exclui a nota quando a confirmação é cancelada", async () => {
+    vi.mocked(window.confirm).mockReturnValueOnce(false);
+    const root = await renderApp();
+    await openNote(root, "Alpha");
+    const deleteButton = Array.from(root.querySelectorAll<HTMLButtonElement>(".toolbar-actions button"))
+      .find((button) => button.textContent?.trim() === "Excluir");
+    deleteButton!.click();
+    expect(api.deleteNote).not.toHaveBeenCalled();
+    expect(root.querySelector<HTMLInputElement>(".title-input")?.value).toBe("Alpha");
+  });
+
+  it("lista links de saída no painel de detalhes e abre o destino", async () => {
+    const outgoing: SearchResult = {
+      noteId: "note-b",
+      title: "Beta",
+      type: "text",
+      updatedAt: UPDATED_AT,
+      snippet: "",
+    };
+    vi.mocked(api.links).mockResolvedValue([outgoing]);
+    const root = await renderApp();
+    await openNote(root, "Alpha");
+    await vi.waitFor(() => expect(api.links).toHaveBeenCalledWith("note-a"));
+
+    const detailsButton = root.querySelector<HTMLButtonElement>('button[title="Mostrar ou ocultar detalhes da nota"]');
+    expect(detailsButton).toBeTruthy();
+    if (detailsButton!.getAttribute("aria-pressed") !== "true") detailsButton!.click();
+
+    await vi.waitFor(() => {
+      const panel = root.querySelector(".links-panel");
+      expect(panel?.textContent).toContain("Links de saída");
+      expect(panel?.textContent).toContain("Beta");
+    });
+    const outgoingButton = Array.from(root.querySelectorAll<HTMLButtonElement>(".links-panel .backlink-item"))
+      .find((button) => button.textContent?.includes("Beta"));
+    expect(outgoingButton).toBeTruthy();
+    outgoingButton!.click();
+    await vi.waitFor(() => {
+      expect(root.querySelector<HTMLInputElement>(".title-input")?.value).toBe("Beta");
+    });
+  });
+
+  it("envia operadores de busca para a API e mostra resultados sem trecho", async () => {
+    vi.mocked(api.search).mockResolvedValue([{
+      noteId: "note-b",
+      title: "Beta",
+      type: "text",
+      updatedAt: UPDATED_AT,
+      snippet: "",
+    }]);
+    const root = await renderApp();
+    const form = root.querySelector<HTMLFormElement>(".search-form")!;
+    const input = root.querySelector<HTMLInputElement>('input[aria-label="Pesquisar notas"]')!;
+    changeInput(input, "label:status=draft");
+    await vi.waitFor(() => expect(root.querySelector(".search-clear")).not.toBeNull());
+    form.requestSubmit();
+
+    await vi.waitFor(() => expect(api.search).toHaveBeenCalledWith("label:status=draft"));
+    await vi.waitFor(() => {
+      expect(root.querySelector(".search-result")?.textContent).toContain("Beta");
+    });
+    expect(root.querySelector(".result-snippet")).toBeNull();
+  });
+
+  function openTreeMenu(root: HTMLElement, title: string) {
+    const row = Array.from(root.querySelectorAll<HTMLElement>(".tree-row"))
+      .find((element) => element.querySelector(".tree-title")?.textContent === title);
+    expect(row).toBeTruthy();
+    row!.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 40, clientY: 80 }));
+  }
+
+  it("menu de contexto exclui a nota sem oferecer mover ou desvincular nota não clonada", async () => {
+    vi.mocked(api.deleteNote).mockResolvedValue(undefined);
+    const root = await renderApp();
+    openTreeMenu(root, "Alpha");
+
+    await vi.waitFor(() => expect(root.querySelector(".context-menu")).not.toBeNull());
+    const labels = Array.from(root.querySelectorAll<HTMLButtonElement>(".context-menu-item"))
+      .map((button) => button.textContent?.trim() ?? "");
+    expect(labels).toContain("Excluir nota");
+    expect(labels).not.toContain("Mover para cima");
+    expect(labels).not.toContain("Mover para baixo");
+    expect(labels).not.toContain("Desvincular desta localização");
+
+    const deleteButton = Array.from(root.querySelectorAll<HTMLButtonElement>(".context-menu-item"))
+      .find((button) => button.textContent?.trim() === "Excluir nota");
+    deleteButton!.click();
+
+    await vi.waitFor(() => expect(api.deleteNote).toHaveBeenCalledWith("note-a"));
+    const confirmation = vi.mocked(window.confirm).mock.calls.at(-1)?.[0] ?? "";
+    expect(confirmation).toContain("permanentemente");
+    expect(confirmation).toContain("não pode ser desfeita");
+    await vi.waitFor(() => {
+      expect(root.querySelector(".context-menu")).toBeNull();
+      expect(root.querySelector(".toast")?.textContent).toContain("excluída permanentemente");
+    });
+  });
+
+  it("menu de contexto oferece desvincular apenas para nota clonada", async () => {
+    vi.mocked(api.deleteBranch).mockResolvedValue(undefined);
+    const root = await renderApp();
+    openTreeMenu(root, "Beta");
+
+    await vi.waitFor(() => expect(root.querySelector(".context-menu")).not.toBeNull());
+    const labels = Array.from(root.querySelectorAll<HTMLButtonElement>(".context-menu-item"))
+      .map((button) => button.textContent?.trim() ?? "");
+    expect(labels).toContain("Desvincular desta localização");
+    expect(labels).not.toContain("Mover para cima");
+    expect(labels).not.toContain("Mover para baixo");
+
+    const unlinkButton = Array.from(root.querySelectorAll<HTMLButtonElement>(".context-menu-item"))
+      .find((button) => button.textContent?.trim() === "Desvincular desta localização");
+    unlinkButton!.click();
+
+    await vi.waitFor(() => expect(api.deleteBranch).toHaveBeenCalledWith("branch-b"));
+    expect(api.deleteNote).not.toHaveBeenCalled();
+  });
+});

@@ -1,5 +1,5 @@
 import { createMemo, createSignal, For, onSettled, Show } from "solid-js";
-import { APIError, api, type Attachment, type Attribute, type Note, type SearchResult, type TrashItem, type TreeItem as TreeNodeData } from "./api";
+import { APIError, api, type Attachment, type Attribute, type Note, type NoteSuggestion, type SearchResult, type TreeItem as TreeNodeData } from "./api";
 import TreeItem, { ATTACHMENT_DRAG_MIME, type TreeMenuAnchor } from "./components/TreeItem";
 import RichTextEditor from "./components/RichTextEditor";
 import CodeMirrorEditor from "./components/CodeMirrorEditor";
@@ -99,8 +99,6 @@ export default function App(props: { onLogout?: () => void } = {}) {
   const [viewportHeight, setViewportHeight] = createSignal(600);
   let treeViewport: HTMLDivElement | undefined;
   const treeReloadPending = new Set<string>();
-  const [trashItems, setTrashItems] = createSignal<TrashItem[]>([]);
-  const [sidebarView, setSidebarView] = createSignal<"notes" | "trash">("notes");
   const [sidebarWidth, setSidebarWidth] = createSignal(initialSidebarWidth());
   const [sidebarCollapsed, setSidebarCollapsed] = createSignal(initialStoredBoolean(SIDEBAR_COLLAPSED_STORAGE_KEY));
   const [pdfHeaderCollapsed, setPdfHeaderCollapsed] = createSignal(initialStoredBoolean(PDF_HEADER_COLLAPSED_STORAGE_KEY));
@@ -131,6 +129,8 @@ export default function App(props: { onLogout?: () => void } = {}) {
   let searchInput: HTMLInputElement | undefined;
   const [backlinks, setBacklinks] = createSignal<SearchResult[]>([]);
   const [backlinkError, setBacklinkError] = createSignal("");
+  const [outgoingLinks, setOutgoingLinks] = createSignal<SearchResult[]>([]);
+  const [outgoingLinkError, setOutgoingLinkError] = createSignal("");
   const [attributes, setAttributes] = createSignal<Attribute[]>([]);
   const [attachmentBusy, setAttachmentBusy] = createSignal(false);
   const [inheritedAttributes, setInheritedAttributes] = createSignal<import("./api").InheritedAttribute[]>([]);
@@ -447,39 +447,6 @@ export default function App(props: { onLogout?: () => void } = {}) {
     persistStoredBoolean(PDF_HEADER_COLLAPSED_STORAGE_KEY, collapsed);
   }
 
-  async function loadTrash() {
-    try {
-      setTrashItems(await api.trash());
-    } catch (error) {
-      setMessage(error instanceof Error ? error.message : "Não foi possível carregar a lixeira");
-    }
-  }
-
-  async function showNotes() {
-    setSidebarView("notes");
-    setSearchResults(null);
-    setTreeMenu(null);
-    await refreshTree();
-  }
-
-  async function showTrash() {
-    setSidebarView("trash");
-    setSearchResults(null);
-    setTreeMenu(null);
-    await loadTrash();
-  }
-
-  async function restoreFromTrash(item: TrashItem) {
-    try {
-      await api.restoreNote(item.id);
-      setTrashItems((items) => items.filter((entry) => entry.id !== item.id));
-      await refreshTree();
-      setMessage(`"${item.title}" foi restaurada.`);
-    } catch (error) {
-      setMessage(error instanceof Error ? error.message : "Não foi possível restaurar a nota");
-    }
-  }
-
   function cancelAutoSaveTimer() {
     if (debounceTimer !== undefined) {
       window.clearTimeout(debounceTimer);
@@ -533,7 +500,6 @@ export default function App(props: { onLogout?: () => void } = {}) {
         if (session === noteSession && selectedId() === current.id) {
           setNote(saved);
           setTitleOverrides((items) => ({ ...items, [saved.id]: saved.title }));
-          setChildOrderRevision((revision) => revision + 1);
           if (editRevision === revision) {
             setSaveState("saved");
             setMessage("");
@@ -605,7 +571,6 @@ export default function App(props: { onLogout?: () => void } = {}) {
     setContent(remote.content);
     setRichDocument(remote.document ?? null);
     setTitleOverrides((items) => ({ ...items, [remote.id]: remote.title }));
-    setChildOrderRevision((revision) => revision + 1);
     setConflictRemote(null);
     editRevision = 0;
     setSaveState("saved");
@@ -632,6 +597,15 @@ export default function App(props: { onLogout?: () => void } = {}) {
       if (selectedId() === id) { setBacklinks(items); setBacklinkError(""); }
     } catch (error) {
       if (selectedId() === id) setBacklinkError(error instanceof Error ? error.message : "Falha ao carregar backlinks");
+    }
+  }
+
+  async function loadLinks(id: string) {
+    try {
+      const items = await api.links(id);
+      if (selectedId() === id) { setOutgoingLinks(items); setOutgoingLinkError(""); }
+    } catch (error) {
+      if (selectedId() === id) setOutgoingLinkError(error instanceof Error ? error.message : "Falha ao carregar links de saída");
     }
   }
 
@@ -664,7 +638,10 @@ export default function App(props: { onLogout?: () => void } = {}) {
       setInheritedAttributeError("");
       setBacklinks([]);
       setBacklinkError("");
+      setOutgoingLinks([]);
+      setOutgoingLinkError("");
       void loadBacklinks(id);
+      void loadLinks(id);
       void loadTreeAttachments(id);
       setConflictRemote(null);
       setSaveState("saved");
@@ -688,6 +665,8 @@ export default function App(props: { onLogout?: () => void } = {}) {
     setAttributes([]);
     setInheritedAttributes([]);
     setBacklinks([]);
+    setOutgoingLinks([]);
+    setOutgoingLinkError("");
     setConflictRemote(null);
     setSaveState("saved");
     setMessage("");
@@ -697,7 +676,6 @@ export default function App(props: { onLogout?: () => void } = {}) {
 
   async function createNote(parentId: string | null, type: "text" | "code" = "text") {
     if (!(await flushPendingSave())) return;
-    setSidebarView("notes");
     setSearchResults(null);
     setBusy(true);
     setMessage("");
@@ -725,38 +703,81 @@ export default function App(props: { onLogout?: () => void } = {}) {
     }
   }
 
+  async function createNoteFromLink(linkTitle: string): Promise<NoteSuggestion | null> {
+    const cleanTitle = linkTitle.trim();
+    if (!cleanTitle) return null;
+    setBusy(true);
+    setMessage("");
+    try {
+      const created = await api.createNote({
+        title: cleanTitle,
+        type: "text",
+        document: { type: "doc", content: [{ type: "paragraph" }] },
+        parentId: null,
+      });
+      setTitleOverrides((items) => ({ ...items, [created.id]: created.title }));
+      await refreshTree();
+      setMessage(`Nota "${created.title}" criada a partir do link.`);
+      return { noteId: created.id, title: created.title, type: created.type };
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Não foi possível criar a nota a partir do link");
+      return null;
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function saveNote() {
     await flushPendingSave();
+  }
+
+  async function deleteNotePermanently(noteId: string, noteTitle: string) {
+    if (!window.confirm(`Excluir permanentemente a nota “${noteTitle}”?\n\nA nota, seus atributos e anexos serão apagados definitivamente. Esta ação não pode ser desfeita.`)) return;
+    const isOpenNote = note()?.id === noteId || selectedId() === noteId;
+    if (isOpenNote && !(await flushPendingSave())) return;
+    try {
+      await api.deleteNote(noteId);
+      const attachment = selectedAttachment();
+      if (attachment && (attachment.noteId === noteId || attachment.parentId === noteId)) {
+        setSelectedAttachment(null);
+      }
+      setChildOrderRevision((revision) => revision + 1);
+      if (isOpenNote) {
+        cancelAutoSaveTimer();
+        noteSession += 1;
+        editRevision = 0;
+      }
+      const attachmentParents = Object.keys(attachmentsByParent())
+        .filter((key) => key !== noteId && key !== ROOT_TREE_KEY);
+      await Promise.all([
+        refreshTree(),
+        loadTreeAttachments(null),
+        ...attachmentParents.map((parentId) => loadTreeAttachments(parentId)),
+      ]);
+      if (isOpenNote) {
+        setNote(null);
+        setSelectedId(null);
+        setTitle("");
+        setContent("");
+        setRichDocument(null);
+        setAttributes([]);
+        setInheritedAttributes([]);
+        setBacklinks([]);
+        setOutgoingLinks([]);
+        setOutgoingLinkError("");
+        setConflictRemote(null);
+        setSaveState("saved");
+      }
+      setMessage("Nota excluída permanentemente");
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Falha ao excluir nota");
+    }
   }
 
   async function deleteCurrentNote() {
     const current = note();
     if (!current) return;
-    if (!window.confirm(`Excluir a nota “${current.title}”?`)) return;
-    if (!(await flushPendingSave())) return;
-    try {
-      await api.deleteNote(current.id);
-      setChildOrderRevision((revision) => revision + 1);
-      cancelAutoSaveTimer();
-      noteSession += 1;
-      editRevision = 0;
-      await refreshTree();
-      setNote(null);
-      setSelectedId(null);
-      setTitle("");
-      setContent("");
-      setRichDocument(null);
-      setAttributes([]);
-      setInheritedAttributes([]);
-      setBacklinks([]);
-      setConflictRemote(null);
-      setSaveState("saved");
-      setSidebarView("notes");
-      await loadTrash();
-      setMessage("Nota movida para a lixeira");
-    } catch (error) {
-      setMessage(error instanceof Error ? error.message : "Falha ao excluir nota");
-    }
+    await deleteNotePermanently(current.id, title().trim() || current.title);
   }
 
   async function moveBranch(branchId: string, parentId: string | null, position?: number) {
@@ -987,7 +1008,6 @@ export default function App(props: { onLogout?: () => void } = {}) {
   async function search(event: SubmitEvent) {
     event.preventDefault();
     const query = searchQuery().trim();
-    setSidebarView("notes");
     setTreeMenu(null);
     if (!query) {
       setSearchResults(null);
@@ -1007,8 +1027,13 @@ export default function App(props: { onLogout?: () => void } = {}) {
   }
 
   async function runMenuAction(action: () => Promise<void> | void) {
-    setTreeMenu(null);
-    await action();
+    let pending: Promise<void> | void;
+    try {
+      pending = action();
+    } finally {
+      setTreeMenu(null);
+    }
+    await pending;
   }
 
   const warnBeforeUnload = (event: BeforeUnloadEvent) => {
@@ -1029,7 +1054,6 @@ export default function App(props: { onLogout?: () => void } = {}) {
     // are pure scopes in Solid 2 and reject synchronous signal writes.
     void refreshRoot();
     void loadTreeAttachments(null);
-    void loadTrash();
     return () => {
       cancelAutoSaveTimer();
       window.removeEventListener("beforeunload", warnBeforeUnload);
@@ -1061,7 +1085,8 @@ export default function App(props: { onLogout?: () => void } = {}) {
           <input
             ref={searchInput}
             aria-label="Pesquisar notas"
-            placeholder="Pesquisar notas…"
+            placeholder="Pesquisar notas… (title:, label:, parent:, in:)"
+            title="Pesquisa textual ou filtros: title:termo, label:nome=valor, parent:id, in:id"
             value={searchQuery()}
             onInput={(event) => setSearchQuery(event.currentTarget.value)}
           />
@@ -1106,46 +1131,18 @@ export default function App(props: { onLogout?: () => void } = {}) {
                 <Icon name="plus" size={15} />
               </button>
             </div>
-            <nav class="sidebar-nav" aria-label="Navegação do espaço de trabalho">
-              <button class={sidebarView() === "notes" ? "sidebar-nav-button active" : "sidebar-nav-button"} type="button" onClick={showNotes}>
-                <Icon name="file-text" size={13} /> Notas
-              </button>
-              <button class={sidebarView() === "trash" ? "sidebar-nav-button active" : "sidebar-nav-button"} type="button" onClick={showTrash}>
-                <Icon name="trash" size={13} /> Lixeira <span class="sidebar-nav-count">{trashItems().length}</span>
-              </button>
-            </nav>
           </div>
 
-          <Show when={sidebarView() !== "trash"} fallback={
-            <div class="trash-view">
-              <div class="section-caption">Excluídas recentemente</div>
-              <Show when={trashItems().length > 0} fallback={<div class="empty-tree">A lixeira está vazia.</div>}>
-                <div class="trash-list">
-                  <For each={trashItems()}>
-                    {(item) => (
-                      <div class="trash-entry">
-                        <div class="trash-entry-main">
-                          <span class="trash-entry-title" title={item.title}>{item.title}</span>
-                          <span class="trash-entry-meta">{item.type} · {new Date(item.deletedAt).toLocaleString("pt-BR")}</span>
-                        </div>
-                        <button class="trash-restore" type="button" onClick={() => restoreFromTrash(item)}>
-                          <Icon name="restore" size={13} /> Restaurar
-                        </button>
-                      </div>
-                    )}
-                  </For>
-                </div>
-              </Show>
-            </div>
-          }>
-            <Show when={searchResults() === null} fallback={
+          <Show when={searchResults() === null} fallback={
               <div class="search-results">
                 <div class="section-caption">Resultados ({searchResults()?.length ?? 0})</div>
                 <For each={searchResults() ?? []}>
                   {(result) => (
                     <button class="search-result" type="button" onClick={() => openNote(result.noteId)}>
                       <span class="result-title">{result.title}</span>
-                      <span class="result-snippet">{result.snippet.replace(/<\/?mark>/g, "")}</span>
+                      <Show when={result.snippet}>
+                        <span class="result-snippet">{result.snippet.replace(/<\/?mark>/g, "")}</span>
+                      </Show>
                     </button>
                   )}
                 </For>
@@ -1227,7 +1224,6 @@ export default function App(props: { onLogout?: () => void } = {}) {
                 <div class="tree-window-spacer" style={{ height: `${treeWindow().after}px` }} aria-hidden="true" />
               </div>
             </Show>
-          </Show>
         </aside>
         </Show>
 
@@ -1302,7 +1298,7 @@ export default function App(props: { onLogout?: () => void } = {}) {
                     </button>
                     <Show when={saveState() === "conflict"} fallback={
                       <>
-                        <button class="button button-ghost danger" type="button" onClick={deleteCurrentNote}>
+                        <button class="button button-ghost danger" type="button" title="Excluir permanentemente a nota" onClick={deleteCurrentNote}>
                           <Icon name="trash" size={14} /><span>Excluir</span>
                         </button>
                         <button class="button button-primary" type="button" disabled={saveState() === "saved" || saveState() === "saving"} onClick={saveNote}>
@@ -1339,6 +1335,7 @@ export default function App(props: { onLogout?: () => void } = {}) {
                   }>
                     <RichTextEditor
                       onOpenNote={(id) => void openNote(id)}
+                      onCreateNote={createNoteFromLink}
                       noteId={note()?.id ?? ""}
                       document={richDocument()}
                       text={content()}
@@ -1552,6 +1549,35 @@ export default function App(props: { onLogout?: () => void } = {}) {
                     </div>
                   </Show>
                 </section>
+
+                <section class="inspector-section backlinks-panel links-panel">
+                  <div class="attributes-heading">
+                    <span>Links de saída</span>
+                    <span class="attribute-count">{outgoingLinks().length}</span>
+                    <button
+                      type="button"
+                      class="icon-button small"
+                      title="Atualizar links de saída"
+                      aria-label="Atualizar links de saída"
+                      onClick={() => { const id = selectedId(); if (id) void loadLinks(id); }}
+                    >
+                      <Icon name="restore" size={13} />
+                    </button>
+                  </div>
+                  <Show when={outgoingLinkError()}><p class="attributes-empty">{outgoingLinkError()}</p></Show>
+                  <Show when={outgoingLinks().length > 0} fallback={<p class="attributes-empty">Nenhum link de saída nesta nota.</p>}>
+                    <div class="backlink-list">
+                      <For each={outgoingLinks()}>
+                        {(item) => (
+                          <button type="button" class="backlink-item" onClick={() => void openNote(item.noteId)}>
+                            <Icon name={item.type === "code" ? "code" : "file-text"} size={13} />
+                            <span>{item.title}</span>
+                          </button>
+                        )}
+                      </For>
+                    </div>
+                  </Show>
+                </section>
               </div>
             </aside>
           </Show>
@@ -1575,16 +1601,6 @@ export default function App(props: { onLogout?: () => void } = {}) {
               <button class="context-menu-item" type="button" role="menuitem" onClick={() => void runMenuAction(() => createTreeChild(menu().node.noteId, menu().node.branchId))}>
                 <Icon name="plus" size={14} /><span>Nova subnota</span>
               </button>
-              <Show when={menu().position > 0}>
-                <button class="context-menu-item" type="button" role="menuitem" onClick={() => void runMenuAction(() => moveBranch(menu().node.branchId, menu().parentId, menu().position - 1))}>
-                  <Icon name="arrow-up" size={14} /><span>Mover para cima</span>
-                </button>
-              </Show>
-              <Show when={menu().position < menu().siblingCount - 1}>
-                <button class="context-menu-item" type="button" role="menuitem" onClick={() => void runMenuAction(() => moveBranch(menu().node.branchId, menu().parentId, menu().position + 1))}>
-                  <Icon name="arrow-down" size={14} /><span>Mover para baixo</span>
-                </button>
-              </Show>
               <Show when={selectedId() && selectedId() !== menu().node.noteId}>
                 <div class="context-menu-divider" />
                 <button
@@ -1597,9 +1613,21 @@ export default function App(props: { onLogout?: () => void } = {}) {
                   <Icon name="link" size={14} /><span>Clonar nota selecionada aqui</span>
                 </button>
               </Show>
+              <Show when={menu().node.isCloned}>
+                <div class="context-menu-divider" />
+                <button class="context-menu-item" type="button" role="menuitem" onClick={() => void runMenuAction(() => unlinkBranch(menu().node.branchId))}>
+                  <Icon name="unlink" size={14} /><span>Desvincular desta localização</span>
+                </button>
+              </Show>
               <div class="context-menu-divider" />
-              <button class="context-menu-item danger" type="button" role="menuitem" onClick={() => void runMenuAction(() => unlinkBranch(menu().node.branchId))}>
-                <Icon name="unlink" size={14} /><span>Desvincular desta localização</span>
+              <button
+                class="context-menu-item danger"
+                type="button"
+                role="menuitem"
+                title="Excluir permanentemente a nota"
+                onClick={() => void runMenuAction(() => deleteNotePermanently(menu().node.noteId, menu().node.title))}
+              >
+                <Icon name="trash" size={14} /><span>Excluir nota</span>
               </button>
             </div>
           </div>

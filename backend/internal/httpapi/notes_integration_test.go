@@ -3,9 +3,11 @@ package httpapi
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"io/fs"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"testing"
 	"testing/fstest"
@@ -94,6 +96,33 @@ func TestDeleteBranchRemovesOnlyOneLocationAndCompactsOrder(t *testing.T) {
 		t.Fatalf("create second location status = %d; body = %s", response.Code, response.Body.String())
 	}
 
+	// A note with more than one branch is a clone and the tree marks every
+	// location with isCloned so the UI only offers unlinking for clones.
+	assertTreeItemCloned := func(parentID string, want bool) {
+		t.Helper()
+		request := httptest.NewRequest(http.MethodGet, "/api/tree?parentId="+parentID, nil)
+		response := httptest.NewRecorder()
+		handler.ServeHTTP(response, request)
+		if response.Code != http.StatusOK {
+			t.Fatalf("tree status = %d; body = %s", response.Code, response.Body.String())
+		}
+		var items []TreeItem
+		if err := json.Unmarshal(response.Body.Bytes(), &items); err != nil {
+			t.Fatal(err)
+		}
+		for _, item := range items {
+			if item.NoteID == child.ID {
+				if item.IsCloned != want {
+					t.Fatalf("isCloned for %s under %s = %v, want %v", child.ID, parentID, item.IsCloned, want)
+				}
+				return
+			}
+		}
+		t.Fatalf("child %s not found under parent %s: %#v", child.ID, parentID, items)
+	}
+	assertTreeItemCloned(parentA.ID, true)
+	assertTreeItemCloned(parentB.ID, true)
+
 	var branchID string
 	if err := db.QueryRow(`SELECT id FROM branches WHERE parent_id = ? AND child_id = ?`, parentA.ID, child.ID).Scan(&branchID); err != nil {
 		t.Fatalf("find branch to remove: %v", err)
@@ -119,6 +148,7 @@ func TestDeleteBranchRemovesOnlyOneLocationAndCompactsOrder(t *testing.T) {
 	if remainingParent != parentB.ID {
 		t.Fatalf("remaining parent = %q, want %q", remainingParent, parentB.ID)
 	}
+	assertTreeItemCloned(parentB.ID, false)
 
 	var siblingPosition int64
 	if err := db.QueryRow(`SELECT position FROM branches WHERE parent_id = ? AND child_id = ?`, parentA.ID, sibling.ID).Scan(&siblingPosition); err != nil {
@@ -173,134 +203,172 @@ func TestDeleteBranchRejectsLastLocation(t *testing.T) {
 	}
 }
 
-func TestTrashListsOnlyDeletedNotes(t *testing.T) {
-	db, err := database.Open(filepath.Join(t.TempDir(), "trash-list.db"))
+func TestDeleteNotePermanentlyRemovesRelatedData(t *testing.T) {
+	root := t.TempDir()
+	db, err := database.Open(filepath.Join(root, "permanent-delete.db"))
 	if err != nil {
 		t.Fatalf("open database: %v", err)
 	}
 	defer db.Close()
+	blobDir := filepath.Join(root, "blobs")
+	handler := NewWithBlobDir(db, nil, blobDir)
 
-	handler := New(db, fstest.MapFS{})
-	active := createTestNote(t, handler, "Active note", nil)
-	deleted := createTestNote(t, handler, "Deleted note", nil)
+	parent := createTestNote(t, handler, "Excluir para sempre", nil)
+	child := createTestNote(t, handler, "Filha preservada", &parent.ID)
+	createInheritedTestAttribute(t, handler, parent.ID, "label", "status", "draft", false)
+	if response := doJSONRequest(t, handler, http.MethodPut, "/api/notes/"+parent.ID+"/view", map[string]string{"view": "list"}); response.Code != http.StatusOK {
+		t.Fatalf("set view status = %d; body = %s", response.Code, response.Body.String())
+	}
+	uploaded := uploadAttachmentForTest(t, handler, parent.ID, "anexo.txt", []byte("conteudo permanente"))
+	if uploaded.Code != http.StatusCreated {
+		t.Fatalf("upload status = %d; body = %s", uploaded.Code, uploaded.Body.String())
+	}
+	var attachment Attachment
+	if err := json.Unmarshal(uploaded.Body.Bytes(), &attachment); err != nil {
+		t.Fatal(err)
+	}
+	blobPath := blobStoragePath(blobDir, attachment.SHA256)
 
-	request := httptest.NewRequest(http.MethodDelete, "/api/notes/"+deleted.ID, nil)
-	response := httptest.NewRecorder()
-	handler.ServeHTTP(response, request)
+	response := doJSONRequest(t, handler, http.MethodDelete, "/api/notes/"+parent.ID, nil)
 	if response.Code != http.StatusNoContent {
 		t.Fatalf("delete note status = %d; body = %s", response.Code, response.Body.String())
 	}
 
-	request = httptest.NewRequest(http.MethodGet, "/api/trash", nil)
-	response = httptest.NewRecorder()
-	handler.ServeHTTP(response, request)
-	if response.Code != http.StatusOK {
-		t.Fatalf("list trash status = %d; body = %s", response.Code, response.Body.String())
+	response = doJSONRequest(t, handler, http.MethodGet, "/api/notes/"+parent.ID, nil)
+	if response.Code != http.StatusNotFound {
+		t.Fatalf("deleted note status = %d, want 404; body = %s", response.Code, response.Body.String())
 	}
-	var items []TrashItem
-	if err := json.Unmarshal(response.Body.Bytes(), &items); err != nil {
-		t.Fatalf("decode trash: %v", err)
+	response = doJSONRequest(t, handler, http.MethodDelete, "/api/notes/"+parent.ID, nil)
+	if response.Code != http.StatusNotFound {
+		t.Fatalf("second delete status = %d, want 404; body = %s", response.Code, response.Body.String())
 	}
-	if len(items) != 1 || items[0].ID != deleted.ID || items[0].Title != "Deleted note" {
-		t.Fatalf("trash items = %#v, want only deleted note %q", items, deleted.ID)
-	}
-	if items[0].DeletedAt == "" {
-		t.Fatal("trash item should include its deletion timestamp")
-	}
-	if items[0].ID == active.ID {
-		t.Fatal("active note must not appear in trash")
-	}
-}
-
-func TestRestoreNotePreservesBranchesAndAddsRootWhenNeeded(t *testing.T) {
-	db, err := database.Open(filepath.Join(t.TempDir(), "restore-note.db"))
-	if err != nil {
-		t.Fatalf("open database: %v", err)
-	}
-	defer db.Close()
-
-	handler := New(db, fstest.MapFS{})
-	parent := createTestNote(t, handler, "Deleted parent", nil)
-	child := createTestNote(t, handler, "Restored child", &parent.ID)
-
-	// Both notes are put in the trash; restoring the child first must not leave
-	// it hidden under its still-deleted parent.
-	for _, id := range []string{parent.ID, child.ID} {
-		request := httptest.NewRequest(http.MethodDelete, "/api/notes/"+id, nil)
-		response := httptest.NewRecorder()
-		handler.ServeHTTP(response, request)
-		if response.Code != http.StatusNoContent {
-			t.Fatalf("delete note %q status = %d; body = %s", id, response.Code, response.Body.String())
+	for _, target := range []string{"/api/trash", "/api/notes/" + parent.ID + "/restore"} {
+		response = doJSONRequest(t, handler, http.MethodGet, target, nil)
+		if target == "/api/notes/"+parent.ID+"/restore" {
+			response = doJSONRequest(t, handler, http.MethodPost, target, nil)
+		}
+		if response.Code != http.StatusNotFound {
+			t.Fatalf("%s status = %d, want 404; body = %s", target, response.Code, response.Body.String())
 		}
 	}
-
-	request := httptest.NewRequest(http.MethodPost, "/api/notes/"+child.ID+"/restore", nil)
-	response := httptest.NewRecorder()
-	handler.ServeHTTP(response, request)
-	if response.Code != http.StatusNoContent {
-		t.Fatalf("restore child status = %d; body = %s", response.Code, response.Body.String())
+	for _, table := range []string{"notes", "attributes", "note_attachments", "blobs", "note_views"} {
+		column := "note_id"
+		if table == "notes" {
+			column = "id"
+		}
+		if table == "blobs" {
+			column = "sha256"
+		}
+		value := parent.ID
+		if table == "blobs" {
+			value = attachment.SHA256
+		}
+		var count int
+		if err := db.QueryRow("SELECT COUNT(*) FROM "+table+" WHERE "+column+" = ?", value).Scan(&count); err != nil {
+			t.Fatalf("count %s: %v", table, err)
+		}
+		if count != 0 {
+			t.Fatalf("%s rows after permanent delete = %d, want 0", table, count)
+		}
+	}
+	var branches int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM branches WHERE parent_id = ? OR child_id = ?`, parent.ID, parent.ID).Scan(&branches); err != nil {
+		t.Fatal(err)
+	}
+	if branches != 0 {
+		t.Fatalf("branches referencing deleted note = %d, want 0", branches)
+	}
+	var ftsMatches int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM notes_fts WHERE note_id = ?`, parent.ID).Scan(&ftsMatches); err != nil {
+		t.Fatal(err)
+	}
+	if ftsMatches != 0 {
+		t.Fatalf("FTS rows for deleted note = %d, want 0", ftsMatches)
+	}
+	if _, err := os.Stat(blobPath); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("blob file after permanent delete: err = %v, want not exist", err)
 	}
 
-	request = httptest.NewRequest(http.MethodGet, "/api/tree", nil)
-	response = httptest.NewRecorder()
-	handler.ServeHTTP(response, request)
+	// The child note survives and is promoted to the root when its only
+	// parent branch is removed with the deleted note.
+	response = doJSONRequest(t, handler, http.MethodGet, "/api/tree", nil)
+	if response.Code != http.StatusOK {
+		t.Fatalf("tree status = %d; body = %s", response.Code, response.Body.String())
+	}
 	var roots []TreeItem
 	if err := json.Unmarshal(response.Body.Bytes(), &roots); err != nil {
-		t.Fatalf("decode root tree: %v", err)
+		t.Fatal(err)
 	}
 	foundChild := false
 	for _, item := range roots {
 		if item.NoteID == child.ID {
 			foundChild = true
-			break
+		}
+		if item.NoteID == parent.ID {
+			t.Fatalf("deleted note still present in tree: %#v", item)
 		}
 	}
 	if !foundChild {
-		t.Fatalf("restored child %q should have a visible root location; roots = %#v", child.ID, roots)
+		t.Fatalf("child note was not promoted to root: %#v", roots)
 	}
-
-	// The original parent relationship remains available for later restoration.
-	var originalBranchCount int
-	if err := db.QueryRow(`SELECT COUNT(*) FROM branches WHERE parent_id = ? AND child_id = ?`, parent.ID, child.ID).Scan(&originalBranchCount); err != nil {
-		t.Fatalf("count original branch: %v", err)
+	response = doJSONRequest(t, handler, http.MethodGet, "/api/search?q=permanente", nil)
+	if response.Code != http.StatusOK || len(decodeJSONArray(t, response)) != 0 {
+		t.Fatalf("search after permanent delete = %d %s", response.Code, response.Body.String())
 	}
-	if originalBranchCount != 1 {
-		t.Fatalf("original parent relationship count = %d, want 1", originalBranchCount)
-	}
-
-	request = httptest.NewRequest(http.MethodGet, "/api/notes/"+child.ID, nil)
-	response = httptest.NewRecorder()
-	handler.ServeHTTP(response, request)
-	var restored Note
-	if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &restored) != nil {
-		t.Fatalf("restored note should be readable: status = %d; body = %s", response.Code, response.Body.String())
-	}
-	if restored.Content != child.Content || restored.Title != child.Title {
-		t.Fatalf("restored note content changed: %#v", restored)
+	response = doJSONRequest(t, handler, http.MethodGet, "/api/notes/suggest?q=Excluir", nil)
+	if response.Code != http.StatusOK || len(decodeJSONArray(t, response)) != 0 {
+		t.Fatalf("suggest after permanent delete = %d %s", response.Code, response.Body.String())
 	}
 }
 
-func TestRestoreNoteRejectsActiveAndUnknownNotes(t *testing.T) {
-	db, err := database.Open(filepath.Join(t.TempDir(), "restore-errors.db"))
+func TestDeleteNoteKeepsSharedBlobUntilLastReference(t *testing.T) {
+	root := t.TempDir()
+	db, err := database.Open(filepath.Join(root, "shared-blob.db"))
 	if err != nil {
 		t.Fatalf("open database: %v", err)
 	}
 	defer db.Close()
-
-	handler := New(db, fstest.MapFS{})
-	active := createTestNote(t, handler, "Still active", nil)
-	request := httptest.NewRequest(http.MethodPost, "/api/notes/"+active.ID+"/restore", nil)
-	response := httptest.NewRecorder()
-	handler.ServeHTTP(response, request)
-	if response.Code != http.StatusConflict {
-		t.Fatalf("restore active note status = %d, want %d", response.Code, http.StatusConflict)
+	blobDir := filepath.Join(root, "blobs")
+	handler := NewWithBlobDir(db, nil, blobDir)
+	first := createTestNote(t, handler, "First", nil)
+	second := createTestNote(t, handler, "Second", nil)
+	content := []byte("shared blob content")
+	for _, note := range []Note{first, second} {
+		response := uploadAttachmentForTest(t, handler, note.ID, "shared.txt", content)
+		if response.Code != http.StatusCreated {
+			t.Fatalf("upload to %s status = %d; body = %s", note.Title, response.Code, response.Body.String())
+		}
 	}
+	var attachment Attachment
+	if err := json.Unmarshal(uploadAttachmentForTest(t, handler, first.ID, "duplicate.txt", content).Body.Bytes(), &attachment); err != nil {
+		t.Fatal(err)
+	}
+	blobPath := blobStoragePath(blobDir, attachment.SHA256)
 
-	request = httptest.NewRequest(http.MethodPost, "/api/notes/does-not-exist/restore", nil)
-	response = httptest.NewRecorder()
-	handler.ServeHTTP(response, request)
-	if response.Code != http.StatusNotFound {
-		t.Fatalf("restore unknown note status = %d, want %d", response.Code, http.StatusNotFound)
+	if response := doJSONRequest(t, handler, http.MethodDelete, "/api/notes/"+first.ID, nil); response.Code != http.StatusNoContent {
+		t.Fatalf("delete first status = %d; body = %s", response.Code, response.Body.String())
+	}
+	var blobCount int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM blobs WHERE sha256 = ?`, attachment.SHA256).Scan(&blobCount); err != nil {
+		t.Fatal(err)
+	}
+	if blobCount != 1 {
+		t.Fatalf("shared blob rows after first delete = %d, want 1", blobCount)
+	}
+	if _, err := os.Stat(blobPath); err != nil {
+		t.Fatalf("shared blob file after first delete: %v", err)
+	}
+	if response := doJSONRequest(t, handler, http.MethodDelete, "/api/notes/"+second.ID, nil); response.Code != http.StatusNoContent {
+		t.Fatalf("delete second status = %d; body = %s", response.Code, response.Body.String())
+	}
+	if err := db.QueryRow(`SELECT COUNT(*) FROM blobs WHERE sha256 = ?`, attachment.SHA256).Scan(&blobCount); err != nil {
+		t.Fatal(err)
+	}
+	if blobCount != 0 {
+		t.Fatalf("blob rows after last delete = %d, want 0", blobCount)
+	}
+	if _, err := os.Stat(blobPath); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("blob file after last delete: err = %v, want not exist", err)
 	}
 }
 

@@ -11,6 +11,7 @@ const node: TreeNodeData = {
   updatedAt: "2026-12-24T12:00:00Z",
   hasChildren: true,
   hasAttachments: false,
+  isCloned: false,
 };
 
 describe("TreeItem", () => {
@@ -74,7 +75,7 @@ describe("TreeItem", () => {
     const row = container.querySelector(".tree-row")!;
     const event = new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 50, clientY: 70 });
     expect(row.dispatchEvent(event)).toBe(false);
-    expect(onOpenMenu).toHaveBeenCalledWith(expect.objectContaining({ node, parentId: "parent", position: 1, x: 50, y: 70 }));
+    expect(onOpenMenu).toHaveBeenCalledWith(expect.objectContaining({ node, parentId: "parent", x: 50, y: 70 }));
     container.querySelector<HTMLButtonElement>('[aria-label*="para cima"]')!.click();
     expect(onMoveBranch).toHaveBeenCalledWith("branch-1", "parent", 0);
     container.querySelector<HTMLButtonElement>('[aria-label*="para baixo"]')!.click();

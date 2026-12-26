@@ -245,8 +245,8 @@ func TestAttachmentMoveBetweenNotesAndRoot(t *testing.T) {
 		t.Fatalf("note attachments after move to root = %#v, want none", got)
 	}
 
-	// A root attachment remains downloadable even after its former owner note
-	// goes to the trash; only its current parent controls visibility.
+	// Permanently deleting the former owner note also removes an attachment moved
+	// to the root, because note_id still references that owner note.
 	deleteRequest := httptest.NewRequest(http.MethodDelete, "/api/notes/"+second.ID, nil)
 	deleteResponse := httptest.NewRecorder()
 	handler.ServeHTTP(deleteResponse, deleteRequest)
@@ -255,15 +255,15 @@ func TestAttachmentMoveBetweenNotesAndRoot(t *testing.T) {
 	}
 	download := httptest.NewRecorder()
 	handler.ServeHTTP(download, httptest.NewRequest(http.MethodGet, "/api/attachments/"+item.ID+"/download", nil))
-	if download.Code != http.StatusOK {
-		t.Fatalf("root attachment download status = %d; body = %s", download.Code, download.Body.String())
+	if download.Code != http.StatusNotFound {
+		t.Fatalf("root attachment download after owner delete status = %d, want 404; body = %s", download.Code, download.Body.String())
 	}
 
 	if got := move("missing-note"); got.Code != http.StatusNotFound {
 		t.Fatalf("move to unknown note status = %d, want 404; body = %s", got.Code, got.Body.String())
 	}
-	if got := move(first.ID); got.Code != http.StatusOK {
-		t.Fatalf("move back to note status = %d; body = %s", got.Code, got.Body.String())
+	if got := move(first.ID); got.Code != http.StatusNotFound {
+		t.Fatalf("move deleted attachment status = %d, want 404; body = %s", got.Code, got.Body.String())
 	}
 }
 
@@ -299,7 +299,7 @@ func TestAttachmentUploadRejectsOversizeAndUnknownNote(t *testing.T) {
 	}
 }
 
-func TestAttachmentListAndDownloadHideDeletedNotes(t *testing.T) {
+func TestAttachmentListDownloadAndBlobsAreRemovedWithDeletedNote(t *testing.T) {
 	root := t.TempDir()
 	db, err := database.Open(filepath.Join(root, "notes.db"))
 	if err != nil {
@@ -321,7 +321,7 @@ func TestAttachmentListAndDownloadHideDeletedNotes(t *testing.T) {
 	response := httptest.NewRecorder()
 	handler.ServeHTTP(response, request)
 	if response.Code != http.StatusNoContent {
-		t.Fatalf("soft delete note status = %d; body = %s", response.Code, response.Body.String())
+		t.Fatalf("delete note status = %d; body = %s", response.Code, response.Body.String())
 	}
 
 	for _, target := range []string{"/api/notes/" + note.ID + "/attachments", "/api/attachments/" + item.ID + "/download"} {
@@ -332,55 +332,84 @@ func TestAttachmentListAndDownloadHideDeletedNotes(t *testing.T) {
 			t.Errorf("GET %s status = %d, want 404", target, response.Code)
 		}
 	}
-	var retained int
-	if err := db.QueryRow(`SELECT COUNT(*) FROM note_attachments WHERE id = ?`, item.ID).Scan(&retained); err != nil || retained != 1 {
-		t.Fatalf("retained attachment count = %d, err = %v; want 1", retained, err)
+	var retained, blobs int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM note_attachments WHERE id = ?`, item.ID).Scan(&retained); err != nil || retained != 0 {
+		t.Fatalf("retained attachment count = %d, err = %v; want 0", retained, err)
+	}
+	if err := db.QueryRow(`SELECT COUNT(*) FROM blobs WHERE sha256 = ?`, item.SHA256).Scan(&blobs); err != nil || blobs != 0 {
+		t.Fatalf("retained blob count = %d, err = %v; want 0", blobs, err)
 	}
 }
-
 
 func uploadInlineImageForTest(t *testing.T, handler http.Handler, noteID, fileName string, content []byte) *httptest.ResponseRecorder {
 	t.Helper()
 	var body bytes.Buffer
 	writer := multipart.NewWriter(&body)
 	part, err := writer.CreateFormFile("file", fileName)
-	if err != nil { t.Fatalf("create multipart file: %v", err) }
-	if _, err := part.Write(content); err != nil { t.Fatalf("write multipart file: %v", err) }
-	if err := writer.WriteField("usage", "inline"); err != nil { t.Fatalf("write usage: %v", err) }
-	if err := writer.Close(); err != nil { t.Fatalf("close multipart writer: %v", err) }
+	if err != nil {
+		t.Fatalf("create multipart file: %v", err)
+	}
+	if _, err := part.Write(content); err != nil {
+		t.Fatalf("write multipart file: %v", err)
+	}
+	if err := writer.WriteField("usage", "inline"); err != nil {
+		t.Fatalf("write usage: %v", err)
+	}
+	if err := writer.Close(); err != nil {
+		t.Fatalf("close multipart writer: %v", err)
+	}
 	request := httptest.NewRequest(http.MethodPost, "/api/notes/"+noteID+"/attachments", &body)
 	request.Header.Set("Content-Type", writer.FormDataContentType())
-	response := httptest.NewRecorder(); handler.ServeHTTP(response, request); return response
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, request)
+	return response
 }
 
 func TestInlineImageIsStoredButNotListedAsRegularAttachment(t *testing.T) {
 	root := t.TempDir()
 	db, err := database.Open(filepath.Join(root, "notes.db"))
-	if err != nil { t.Fatalf("open database: %v", err) }
+	if err != nil {
+		t.Fatalf("open database: %v", err)
+	}
 	defer db.Close()
 	handler := NewWithBlobDir(db, nil, filepath.Join(root, "blobs"))
 	note := createTestNote(t, handler, "Image note", nil)
 	png := []byte{0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0}
 	upload := uploadInlineImageForTest(t, handler, note.ID, "diagram.png", png)
-	if upload.Code != http.StatusCreated { t.Fatalf("inline upload status=%d body=%s", upload.Code, upload.Body.String()) }
+	if upload.Code != http.StatusCreated {
+		t.Fatalf("inline upload status=%d body=%s", upload.Code, upload.Body.String())
+	}
 	var item Attachment
-	if err := json.Unmarshal(upload.Body.Bytes(), &item); err != nil { t.Fatal(err) }
+	if err := json.Unmarshal(upload.Body.Bytes(), &item); err != nil {
+		t.Fatal(err)
+	}
 	listReq := httptest.NewRequest(http.MethodGet, "/api/notes/"+note.ID+"/attachments", nil)
-	listRes := httptest.NewRecorder(); handler.ServeHTTP(listRes, listReq)
+	listRes := httptest.NewRecorder()
+	handler.ServeHTTP(listRes, listReq)
 	listed := decodeAttachmentList(t, listRes)
-	if len(listed) != 0 { t.Fatalf("inline image leaked into regular attachments: %#v", listed) }
+	if len(listed) != 0 {
+		t.Fatalf("inline image leaked into regular attachments: %#v", listed)
+	}
 	req := httptest.NewRequest(http.MethodGet, "/api/attachments/"+item.ID+"/download?inline=1", nil)
-	res := httptest.NewRecorder(); handler.ServeHTTP(res, req)
-	if res.Code != http.StatusOK { t.Fatalf("inline image download status=%d body=%s", res.Code, res.Body.String()) }
-	if !strings.HasPrefix(res.Header().Get("Content-Disposition"), "inline") { t.Fatalf("disposition=%q, want inline", res.Header().Get("Content-Disposition")) }
-	if res.Header().Get("Content-Type") != "image/png" { t.Fatalf("content type=%q", res.Header().Get("Content-Type")) }
+	res := httptest.NewRecorder()
+	handler.ServeHTTP(res, req)
+	if res.Code != http.StatusOK {
+		t.Fatalf("inline image download status=%d body=%s", res.Code, res.Body.String())
+	}
+	if !strings.HasPrefix(res.Header().Get("Content-Disposition"), "inline") {
+		t.Fatalf("disposition=%q, want inline", res.Header().Get("Content-Disposition"))
+	}
+	if res.Header().Get("Content-Type") != "image/png" {
+		t.Fatalf("content type=%q", res.Header().Get("Content-Type"))
+	}
 }
-
 
 func TestInlineImageGarbageCollectionKeepsReferencedAndRemovesUnused(t *testing.T) {
 	root := t.TempDir()
 	db, err := database.Open(filepath.Join(root, "notes.db"))
-	if err != nil { t.Fatalf("open database: %v", err) }
+	if err != nil {
+		t.Fatalf("open database: %v", err)
+	}
 	defer db.Close()
 	blobDir := filepath.Join(root, "blobs")
 	handler := NewWithBlobDir(db, nil, blobDir)
@@ -388,18 +417,28 @@ func TestInlineImageGarbageCollectionKeepsReferencedAndRemovesUnused(t *testing.
 	upload := func(name string, marker byte) Attachment {
 		content := []byte{0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, marker}
 		response := uploadInlineImageForTest(t, handler, note.ID, name, content)
-		if response.Code != http.StatusCreated { t.Fatalf("upload %s: status=%d body=%s", name, response.Code, response.Body.String()) }
+		if response.Code != http.StatusCreated {
+			t.Fatalf("upload %s: status=%d body=%s", name, response.Code, response.Body.String())
+		}
 		var item Attachment
-		if err := json.Unmarshal(response.Body.Bytes(), &item); err != nil { t.Fatal(err) }
+		if err := json.Unmarshal(response.Body.Bytes(), &item); err != nil {
+			t.Fatal(err)
+		}
 		return item
 	}
 	used := upload("used.png", 1)
 	unused := upload("unused.png", 2)
 	document := `{"type":"doc","content":[{"type":"paragraph","content":[{"type":"image","attrs":{"attachmentId":"` + used.ID + `","alt":"used.png"}}]}]}`
-	if _, err := db.Exec(`UPDATE notes SET document_json = ? WHERE id = ?`, document, note.ID); err != nil { t.Fatal(err) }
+	if _, err := db.Exec(`UPDATE notes SET document_json = ? WHERE id = ?`, document, note.ID); err != nil {
+		t.Fatal(err)
+	}
 	removed, err := cleanupUnreferencedInlineImages(context.Background(), db, blobDir, time.Now().Add(time.Hour))
-	if err != nil { t.Fatalf("cleanup: %v", err) }
-	if removed != 1 { t.Fatalf("removed=%d, want 1", removed) }
+	if err != nil {
+		t.Fatalf("cleanup: %v", err)
+	}
+	if removed != 1 {
+		t.Fatalf("removed=%d, want 1", removed)
+	}
 	var count int
 	if err := db.QueryRow(`SELECT COUNT(*) FROM note_attachments WHERE id = ?`, used.ID).Scan(&count); err != nil || count != 1 {
 		t.Fatalf("referenced image count=%d err=%v, want 1", count, err)
@@ -414,15 +453,25 @@ func TestInlineImageGarbageCollectionKeepsReferencedAndRemovesUnused(t *testing.
 
 func TestInlineImageGarbageCollectionFailsClosedOnInvalidDocument(t *testing.T) {
 	db, err := database.Open(filepath.Join(t.TempDir(), "notes.db"))
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	defer db.Close()
 	blobDir := filepath.Join(t.TempDir(), "blobs")
 	handler := NewWithBlobDir(db, nil, blobDir)
 	note := createTestNote(t, handler, "Malformed", nil)
 	upload := uploadInlineImageForTest(t, handler, note.ID, "image.png", []byte{0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 3})
-	if upload.Code != http.StatusCreated { t.Fatalf("upload status=%d", upload.Code) }
-	if _, err := db.Exec(`UPDATE notes SET document_json = ? WHERE id = ?`, "{invalid", note.ID); err != nil { t.Fatal(err) }
+	if upload.Code != http.StatusCreated {
+		t.Fatalf("upload status=%d", upload.Code)
+	}
+	if _, err := db.Exec(`UPDATE notes SET document_json = ? WHERE id = ?`, "{invalid", note.ID); err != nil {
+		t.Fatal(err)
+	}
 	removed, err := cleanupUnreferencedInlineImages(context.Background(), db, blobDir, time.Now().Add(time.Hour))
-	if err == nil { t.Fatal("expected malformed document to stop cleanup") }
-	if removed != 0 { t.Fatalf("removed=%d, want 0", removed) }
+	if err == nil {
+		t.Fatal("expected malformed document to stop cleanup")
+	}
+	if removed != 0 {
+		t.Fatalf("removed=%d, want 0", removed)
+	}
 }

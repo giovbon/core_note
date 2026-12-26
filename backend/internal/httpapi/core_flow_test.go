@@ -102,7 +102,7 @@ func TestTreeReportsTypesChildrenAndAttachments(t *testing.T) {
 	}
 }
 
-func TestSuggestNotesReflectsTitleUpdatesAndHidesTrash(t *testing.T) {
+func TestSuggestNotesReflectsTitleUpdatesAndHidesDeletedNotes(t *testing.T) {
 	db, err := database.Open(filepath.Join(t.TempDir(), "suggest-updates.db"))
 	if err != nil {
 		t.Fatalf("open database: %v", err)
@@ -111,9 +111,9 @@ func TestSuggestNotesReflectsTitleUpdatesAndHidesTrash(t *testing.T) {
 	handler := New(db, nil)
 
 	project := createTestNote(t, handler, "Alpha Project", nil)
-	trashed := createTestNote(t, handler, "Alpha Archive", nil)
+	deleted := createTestNote(t, handler, "Alpha Archive", nil)
 	createTestNote(t, handler, "Beta", nil)
-	response := doJSONRequest(t, handler, http.MethodDelete, "/api/notes/"+trashed.ID, nil)
+	response := doJSONRequest(t, handler, http.MethodDelete, "/api/notes/"+deleted.ID, nil)
 	if response.Code != http.StatusNoContent {
 		t.Fatalf("delete note status = %d; body = %s", response.Code, response.Body.String())
 	}

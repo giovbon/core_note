@@ -15,8 +15,8 @@
 - [x] Transação para mover e reordenar branches, com verificação de ciclos.
 - [x] Política de órfãos: impedir a remoção da última localização de uma nota.
 - [x] Reordenação de branches e movimentação entre pais pela API e interface.
-- [x] Desvincular uma localização sem apagar a nota; a última localização é protegida pela API.
-- [x] Lixeira com listagem e restauração de notas excluídas logicamente.
+- [x] Desvincular uma localização de nota clonada sem apagar a nota; a última localização é protegida pela API e a ação só aparece para notas com múltiplas localizações.
+- [x] Exclusão permanente com confirmação explícita, remoção transacional de dados relacionados e limpeza de blobs órfãos (sem lixeira).
 - [x] Autossalvamento com debounce (800 ms), gravação antes de trocar/excluir nota e controle otimista de concorrência (updatedAt).
 - [x] Paginação e limites explícitos nas APIs, com limit/offset e metadados de página.
 - [x] Erros JSON padronizados com ID de requisição, limites de entrada, recuperação de panic e logging HTTP estruturado em JSON.
@@ -26,7 +26,7 @@
 - [x] Definir schema de documento persistido v1 compatível com ProseMirror, com validação e projeção textual para pesquisa.
 - [x] TipTap/ProseMirror integrado sem dependência React, com toolbar e autosave de documentos v1.
 - [x] CodeMirror 6 para notas de código, com seleção/detecção de linguagem e texto simples no armazenamento.
-- [x] Links internos e backlinks.
+- [x] Links internos e backlinks, com criação de nota a partir de `[[título]]` inexistente e lista de links de saída no painel de detalhes.
 - [x] Renderização de conteúdo pelo schema, com colagem em texto simples e sem importação de HTML por arraste.
 
 ## Marco 3 — Recursos de conhecimento
@@ -34,6 +34,7 @@
 - [x] Herança de atributos calculada pelos ancestrais ativos, deduplicada em DAGs e coberta por testes.
 - [x] Anexos com blobs SHA-256, deduplicação entre notas e remoção após a última referência.
 - [x] Exportação portátil versionada (JSON + blobs) e backup ZIP restaurável (snapshot SQLite + blobs), com verificação SHA-256.
+- [x] Filtros de pesquisa por operadores (`title:`, `label:nome=valor`, `parent:`, `in:`), combináveis com a busca FTS5.
 
 ## Fora do escopo (decisão explícita)
 

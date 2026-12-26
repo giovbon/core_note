@@ -5,7 +5,9 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
+	"os"
 	"strings"
 	"time"
 )
@@ -285,16 +287,181 @@ func (s *Server) updateNote(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) deleteNote(w http.ResponseWriter, r *http.Request) {
-	now := time.Now().UTC().Format(time.RFC3339Nano)
-	result, err := s.db.ExecContext(r.Context(), `UPDATE notes SET is_deleted = 1, updated_at = ? WHERE id = ? AND is_deleted = 0`, now, r.PathValue("id"))
+	id := r.PathValue("id")
+
+	// Serializes blob deletion with uploads, attachment removal and backups.
+	s.blobMu.Lock()
+	defer s.blobMu.Unlock()
+
+	tx, err := s.db.BeginTx(r.Context(), nil)
 	if err != nil {
+		writeError(w, http.StatusInternalServerError, "database_error", "Could not start note deletion transaction")
+		return
+	}
+	defer tx.Rollback()
+
+	var exists int
+	if err := tx.QueryRowContext(r.Context(), `SELECT 1 FROM notes WHERE id = ? AND is_deleted = 0`, id).Scan(&exists); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			writeError(w, http.StatusNotFound, "note_not_found", "Note not found")
+		} else {
+			writeError(w, http.StatusInternalServerError, "database_error", "Could not load note")
+		}
+		return
+	}
+
+	// Remember the parents whose sibling positions need to be compacted after
+	// every branch of this note is removed. NULL is the notebook root.
+	parentRows, err := tx.QueryContext(r.Context(), `
+		SELECT DISTINCT parent_id FROM branches WHERE child_id = ?
+	`, id)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "database_error", "Could not load note locations")
+		return
+	}
+	parentKeys := make(map[string]*string)
+	for parentRows.Next() {
+		var parent sql.NullString
+		if err := parentRows.Scan(&parent); err != nil {
+			parentRows.Close()
+			writeError(w, http.StatusInternalServerError, "database_error", "Could not read note locations")
+			return
+		}
+		key := ""
+		if parent.Valid {
+			value := parent.String
+			key = value
+			parentKeys[key] = &value
+		} else {
+			parentKeys[key] = nil
+		}
+	}
+	if err := parentRows.Err(); err != nil {
+		parentRows.Close()
+		writeError(w, http.StatusInternalServerError, "database_error", "Could not finish reading note locations")
+		return
+	}
+	parentRows.Close()
+
+	// Children keep their notes. If a child loses its last location because
+	// this parent is gone, it is promoted to a root location so it remains
+	// reachable in the tree instead of becoming an orphan row.
+	childRows, err := tx.QueryContext(r.Context(), `
+		SELECT child_id FROM branches WHERE parent_id = ?
+	`, id)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "database_error", "Could not load child notes")
+		return
+	}
+	children := make([]string, 0)
+	for childRows.Next() {
+		var childID string
+		if err := childRows.Scan(&childID); err != nil {
+			childRows.Close()
+			writeError(w, http.StatusInternalServerError, "database_error", "Could not read child notes")
+			return
+		}
+		children = append(children, childID)
+	}
+	if err := childRows.Err(); err != nil {
+		childRows.Close()
+		writeError(w, http.StatusInternalServerError, "database_error", "Could not finish reading child notes")
+		return
+	}
+	childRows.Close()
+
+	blobRows, err := tx.QueryContext(r.Context(), `
+		SELECT DISTINCT blob_sha256 FROM note_attachments WHERE note_id = ? OR parent_id = ?
+	`, id, id)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "database_error", "Could not load note attachments")
+		return
+	}
+	blobHashes := make([]string, 0)
+	for blobRows.Next() {
+		var hash string
+		if err := blobRows.Scan(&hash); err != nil {
+			blobRows.Close()
+			writeError(w, http.StatusInternalServerError, "database_error", "Could not read note attachments")
+			return
+		}
+		blobHashes = append(blobHashes, hash)
+	}
+	if err := blobRows.Err(); err != nil {
+		blobRows.Close()
+		writeError(w, http.StatusInternalServerError, "database_error", "Could not finish reading note attachments")
+		return
+	}
+	blobRows.Close()
+
+	if _, err := tx.ExecContext(r.Context(), `DELETE FROM notes WHERE id = ?`, id); err != nil {
 		writeError(w, http.StatusInternalServerError, "database_error", "Could not delete note")
 		return
 	}
-	rows, err := result.RowsAffected()
-	if err != nil || rows == 0 {
-		writeError(w, http.StatusNotFound, "note_not_found", "Note not found")
+
+	var filesToRemove []string
+	for _, hash := range blobHashes {
+		var references int64
+		if err := tx.QueryRowContext(r.Context(), `SELECT COUNT(*) FROM note_attachments WHERE blob_sha256 = ?`, hash).Scan(&references); err != nil {
+			writeError(w, http.StatusInternalServerError, "database_error", "Could not count blob references")
+			return
+		}
+		if references != 0 {
+			continue
+		}
+		if _, err := tx.ExecContext(r.Context(), `DELETE FROM blobs WHERE sha256 = ?`, hash); err != nil {
+			writeError(w, http.StatusInternalServerError, "database_error", "Could not remove unreferenced blob metadata")
+			return
+		}
+		if filePath := blobStoragePath(s.blobDir, hash); filePath != "" {
+			filesToRemove = append(filesToRemove, filePath)
+		}
+	}
+
+	for _, parentID := range parentKeys {
+		if err := compactBranchPositions(r.Context(), tx, parentID); err != nil {
+			writeError(w, http.StatusInternalServerError, "database_error", "Could not reorder remaining notes")
+			return
+		}
+	}
+
+	now := time.Now().UTC().Format(time.RFC3339Nano)
+	for _, childID := range children {
+		var locations int
+		if err := tx.QueryRowContext(r.Context(), `SELECT COUNT(*) FROM branches WHERE child_id = ?`, childID).Scan(&locations); err != nil {
+			writeError(w, http.StatusInternalServerError, "database_error", "Could not check child note visibility")
+			return
+		}
+		if locations > 0 {
+			continue
+		}
+		branchID, err := newID()
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "id_error", "Could not generate root location")
+			return
+		}
+		position, err := nextPosition(r.Context(), tx, nil)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "database_error", "Could not order promoted note")
+			return
+		}
+		if _, err := tx.ExecContext(r.Context(), `
+			INSERT INTO branches(id, parent_id, child_id, position, created_at)
+			VALUES(?, NULL, ?, ?, ?)
+		`, branchID, childID, position, now); err != nil {
+			writeError(w, http.StatusInternalServerError, "database_error", "Could not make child note visible")
+			return
+		}
+	}
+
+	if err := tx.Commit(); err != nil {
+		writeError(w, http.StatusInternalServerError, "database_error", "Could not save note deletion")
 		return
+	}
+	for _, filePath := range filesToRemove {
+		if err := os.Remove(filePath); err != nil && !errors.Is(err, os.ErrNotExist) {
+			slog.Error("remove unreferenced blob file", "path", filePath, "error", err)
+		}
 	}
 	w.WriteHeader(http.StatusNoContent)
 }
@@ -325,136 +492,4 @@ func defaultMIME(noteType string) string {
 	default:
 		return "text/plain"
 	}
-}
-
-type TrashItem struct {
-	ID        string `json:"id"`
-	Title     string `json:"title"`
-	Type      string `json:"type"`
-	DeletedAt string `json:"deletedAt"`
-}
-
-func (s *Server) listTrash(w http.ResponseWriter, r *http.Request) {
-	page, err := parsePagination(r, defaultPageSize)
-	if err != nil {
-		writeError(w, http.StatusBadRequest, "invalid_pagination", err.Error())
-		return
-	}
-	var total int64
-	if err := s.db.QueryRowContext(r.Context(), `SELECT COUNT(*) FROM notes WHERE is_deleted = 1`).Scan(&total); err != nil {
-		writeError(w, http.StatusInternalServerError, "database_error", "Could not count deleted notes")
-		return
-	}
-	rows, err := s.db.QueryContext(r.Context(), `
-		SELECT id, title, type, updated_at
-		FROM notes
-		WHERE is_deleted = 1
-		ORDER BY updated_at DESC, title COLLATE NOCASE
-		LIMIT ? OFFSET ?
-	`, page.Limit, page.Offset)
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "database_error", "Could not list deleted notes")
-		return
-	}
-	defer rows.Close()
-
-	items := make([]TrashItem, 0)
-	for rows.Next() {
-		var item TrashItem
-		if err := rows.Scan(&item.ID, &item.Title, &item.Type, &item.DeletedAt); err != nil {
-			writeError(w, http.StatusInternalServerError, "database_error", "Could not read deleted notes")
-			return
-		}
-		items = append(items, item)
-	}
-	if err := rows.Err(); err != nil {
-		writeError(w, http.StatusInternalServerError, "database_error", "Could not finish reading deleted notes")
-		return
-	}
-	writePageHeaders(w, page, total)
-	writeJSON(w, http.StatusOK, items)
-}
-
-func (s *Server) restoreNote(w http.ResponseWriter, r *http.Request) {
-	tx, err := s.db.BeginTx(r.Context(), nil)
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "database_error", "Could not start restore transaction")
-		return
-	}
-	defer tx.Rollback()
-
-	noteID := r.PathValue("id")
-	now := time.Now().UTC().Format(time.RFC3339Nano)
-	result, err := tx.ExecContext(r.Context(), `
-		UPDATE notes SET is_deleted = 0, updated_at = ?
-		WHERE id = ? AND is_deleted = 1
-	`, now, noteID)
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "database_error", "Could not restore note")
-		return
-	}
-	rows, err := result.RowsAffected()
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "database_error", "Could not verify restored note")
-		return
-	}
-	if rows == 0 {
-		var exists int
-		if err := tx.QueryRowContext(r.Context(), `SELECT 1 FROM notes WHERE id = ?`, noteID).Scan(&exists); errors.Is(err, sql.ErrNoRows) {
-			writeError(w, http.StatusNotFound, "note_not_found", "Deleted note not found")
-		} else if err != nil {
-			writeError(w, http.StatusInternalServerError, "database_error", "Could not find note")
-		} else {
-			writeError(w, http.StatusConflict, "note_not_deleted", "Note is not in the trash")
-		}
-		return
-	}
-
-	// Keep existing branches. If every path to the note runs through a deleted
-	// ancestor (or it has no branch), create a root location so restoration is
-	// immediately visible and the note cannot become unreachable.
-	var reachable int
-	err = tx.QueryRowContext(r.Context(), `
-		WITH RECURSIVE reachable(id) AS (
-			SELECT b.child_id
-			FROM branches b
-			JOIN notes n ON n.id = b.child_id AND n.is_deleted = 0
-			WHERE b.parent_id IS NULL
-			UNION
-			SELECT b.child_id
-			FROM branches b
-			JOIN reachable p ON p.id = b.parent_id
-			JOIN notes n ON n.id = b.child_id AND n.is_deleted = 0
-		)
-		SELECT EXISTS(SELECT 1 FROM reachable WHERE id = ?)
-	`, noteID).Scan(&reachable)
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "database_error", "Could not check restored note visibility")
-		return
-	}
-	if reachable == 0 {
-		branchID, err := newID()
-		if err != nil {
-			writeError(w, http.StatusInternalServerError, "id_error", "Could not generate root location")
-			return
-		}
-		position, err := nextPosition(r.Context(), tx, nil)
-		if err != nil {
-			writeError(w, http.StatusInternalServerError, "database_error", "Could not order restored note")
-			return
-		}
-		if _, err := tx.ExecContext(r.Context(), `
-			INSERT INTO branches(id, parent_id, child_id, position, created_at)
-			VALUES(?, NULL, ?, ?, ?)
-		`, branchID, noteID, position, now); err != nil {
-			writeError(w, http.StatusInternalServerError, "database_error", "Could not make restored note visible")
-			return
-		}
-	}
-
-	if err := tx.Commit(); err != nil {
-		writeError(w, http.StatusInternalServerError, "database_error", "Could not commit note restoration")
-		return
-	}
-	w.WriteHeader(http.StatusNoContent)
 }

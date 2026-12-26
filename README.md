@@ -54,6 +54,12 @@ cd ../backend && mkdir -p ../dist && go build -o ../dist/notes-core ./cmd/server
 
 A aplicação integrada fica em `http://127.0.0.1:8080`.
 
+## Testes e regressão
+
+- `make test` executa os testes Go (com SQLite real e migrações) e os testes unitários/de integração do frontend com Vitest.
+- `make test-e2e` executa os smoke tests de navegador com Playwright contra o binário Go real, banco temporário e autenticação ativada. Na primeira execução, instale o Chromium com `cd frontend && npx playwright install chromium`.
+- O CI também executa `go vet ./...`, `go test -race ./...`, `npm test`, o build do frontend e os testes Playwright.
+
 ## Docker
 
 O projeto pode ser executado como imagem Docker. O build é multi-stage: compila o frontend, incorpora os assets no binário Go e produz uma imagem de runtime sem Node.js nem ferramentas de compilação. São publicadas imagens para `linux/amd64` e `linux/arm64`.
@@ -116,16 +122,16 @@ Defina a variável no ambiente do serviço (por exemplo, em um arquivo de ambien
 - Controle otimista de versão: gravações baseadas em conteúdo desatualizado são rejeitadas e permitem escolher entre manter a versão local ou carregar a versão remota.
 - Árvore hierárquica virtualizada: filhos carregados ao expandir, páginas adicionais buscadas perto do fim da lista e somente as linhas visíveis (com pequena margem) renderizadas no DOM. A barra lateral pode ser recolhida pelo botão no topo, é redimensionável e tanto a largura quanto o estado recolhido ficam salvos no navegador.
 - Mover ramificações para outro pai por arrastar e soltar; mover para a raiz pelo alvo da seção Notas.
-- Ações de hierarquia em um menu discreto por nota (nova subnota, mover para cima/baixo, clonar a nota selecionada e desvincular a localização), com atalho de clonagem também visível na linha de destino quando há outra nota selecionada.
+- Ações de hierarquia em um menu discreto por nota (nova subnota, clonar a nota selecionada, excluir a nota permanentemente e desvincular a localização apenas quando a nota é clonada), com atalho de clonagem também visível na linha de destino quando há outra nota selecionada; a reordenação para cima/baixo fica nos controles da própria linha.
 - Vincular a nota aberta em outro local (clone por referência, sem duplicar o conteúdo).
-- Desvincular uma localização sem apagar a nota; a API impede remover a última localização e perder o acesso pela árvore.
+- Desvincular uma localização de uma nota clonada sem apagar a nota; a API impede remover a última localização e a interface só oferece a ação quando a nota tem mais de uma localização.
 - Impedir ciclos na hierarquia.
 - Criar, listar e remover atributos `label`; aplicar herança dos ancestrais ativos e exibir os herdados como somente leitura, com indicação da nota de origem em um painel de detalhes.
 - Anexar, baixar e remover arquivos de até 16 MiB; cada anexo comum aparece na árvore como uma nota de arquivo independente, com visualização própria (imagens e PDFs são exibidos dentro da interface) e pode ser arrastado para qualquer outra nota ou para a raiz; conteúdos idênticos compartilham blobs SHA-256 entre notas. Em PDFs, o cabeçalho com título e metadados pode ser recolhido para ampliar o conteúdo, e o estado escolhido é lembrado no navegador.
-- Links internos no editor rico: digite `[[` para abrir a lista de notas e filtrar pelo título enquanto escreve; setas navegam, Enter insere e Esc fecha. Também é possível aplicar o link ao texto selecionado. Ao renomear uma nota, o texto dos links internos que apontam para ela é atualizado nos documentos salvos.
+- Links internos no editor rico: digite `[[` para abrir a lista de notas e filtrar pelo título enquanto escreve; setas navegam, Enter insere e Esc fecha. Quando o título digitado ainda não existe, o popup oferece **Criar nota** e insere o vínculo com a nova nota. Também é possível aplicar o link ao texto selecionado, e o painel de detalhes lista os **links de saída** da nota. Ao renomear uma nota, o texto dos links internos que apontam para ela é atualizado nos documentos salvos.
 - Baixar backup ZIP consistente com snapshot SQLite e blobs ou exportação portátil JSON com notas, ramificações, atributos, anexos e blobs.
-- Excluir notas logicamente (soft delete), listar a lixeira e restaurar notas sem perder conteúdo ou relações hierárquicas. Excluir uma nota não troca o painel lateral para a lixeira; ele continua mostrando as notas.
-- Pesquisa textual FTS5 por título e conteúdo; documentos ricos mantêm uma projeção textual para indexação.
+- Excluir notas permanentemente após um aviso explícito de que a ação é irreversível (não há lixeira nem restauração). A exclusão apaga a nota, seus atributos, visualizações e anexos em transação, remove o índex FTS e apaga blobs somente quando não restam outras referências; notas filhas são preservadas e promovidas à raiz quando perdem a última localização.
+- Pesquisa textual FTS5 por título e conteúdo, combinável com filtros por operador: `title:termo`, `label:nome=valor` (ou `label:nome` para presença), `parent:<id>` (filhos diretos), `in:<id>` (nota e descendentes) e valores entre aspas (`title:"termo exato"`). Documentos ricos mantêm uma projeção textual para indexação.
 - Editor rico para notas de texto com parágrafos, títulos, negrito, itálico, tachado, imagens inline (botão, colagem ou arrastar e soltar), código em linha/bloco, listas, citações e linha horizontal; a barra de formatação é inline e aparece só com texto selecionado; autossalvamento e controle de conflito preservados.
 - Editor de código com numeração de linhas, destaque de sintaxe para JavaScript, TypeScript, Python, Go, JSON, HTML, CSS, SQL e YAML, além de seleção manual de linguagem; conteúdo continua em texto simples e ocupa toda a área disponível do editor.
 - Schema de documento ProseMirror v1 validado no backend, com armazenamento separado e compatibilidade com notas de texto existentes.
@@ -143,12 +149,10 @@ Defina a variável no ambiente do serviço (por exemplo, em um arquivo de ambien
 | POST | `/api/auth/logout` | Encerrar a sessão atual |
 | GET | `/api/tree` | Nós da raiz |
 | GET | `/api/tree?parentId=<id>` | Filhos diretos de uma nota |
-| GET | `/api/trash` | Listar notas excluídas logicamente |
-| POST | `/api/notes/{id}/restore` | Restaurar uma nota; cria localização na raiz se necessário |
 | POST | `/api/notes` | Criar nota; `parentId` opcional |
 | GET | `/api/notes/{id}` | Obter nota |
 | PATCH | `/api/notes/{id}` | Atualizar título/conteúdo/tipo; `expectedUpdatedAt` protege contra sobrescrita concorrente |
-| DELETE | `/api/notes/{id}` | Excluir logicamente |
+| DELETE | `/api/notes/{id}` | Excluir permanentemente a nota, seus atributos/anexos e limpar o blob se ficar órfão |
 | POST | `/api/branches` | Associar nota existente a outro pai (clone por referência) |
 | PATCH | `/api/branches/{id}` | Mover ou reordenar uma ramificação |
 | DELETE | `/api/branches/{id}` | Remover uma localização; a última é protegida com HTTP 409 |
@@ -164,12 +168,14 @@ Defina a variável no ambiente do serviço (por exemplo, em um arquivo de ambien
 | DELETE | `/api/attachments/{id}` | Remover a referência e apagar o blob se não houver outras notas usando-o |
 | POST | `/api/notes/{id}/attributes` | Criar atributo |
 | DELETE | `/api/attributes/{id}` | Remover atributo |
-| GET | `/api/search?q=<termo>` | Pesquisa FTS5 |
+| GET | `/api/notes/{id}/backlinks` | Listar notas que apontam para esta nota |
+| GET | `/api/notes/{id}/links` | Listar links de saída da nota |
+| GET | `/api/search?q=<termo>` | Pesquisa FTS5 com filtros opcionais (`title:`, `label:`, `parent:`, `in:`) |
 | GET | `/api/notes/suggest?q=<termo>` | Sugestões de notas pelo título para links internos |
 
 ### Paginação, limites e erros
 
-As listagens de árvore, lixeira, atributos locais e herdados e pesquisa aceitam os parâmetros `limit` e `offset`. As respostas continuam sendo arrays JSON para manter a compatibilidade com o frontend. A paginação é informada nos cabeçalhos:
+As listagens de árvore, atributos locais e herdados, backlinks, links de saída e pesquisa aceitam os parâmetros `limit` e `offset`. As respostas continuam sendo arrays JSON para manter a compatibilidade com o frontend. A paginação é informada nos cabeçalhos:
 
 - `X-Total-Count`: quantidade total de registros que correspondem à consulta.
 - `X-Limit` e `X-Offset`: tamanho e posição da página retornada.
@@ -186,7 +192,7 @@ Erros seguem o envelope `{"error":{"code":"...","message":"...","requestId":"...
 A interface oferece **Exportar** e **Backup** no menu superior. As duas operações geram arquivos ZIP sob demanda:
 
 - **Backup (/api/backup)**: contém manifest.json, um snapshot consistente em database.sqlite e todos os blobs em blobs/<prefixo>/<sha256>. O snapshot é criado com VACUUM INTO; não é uma cópia ingênua do arquivo SQLite ativo nem depende de copiar arquivos WAL.
-- **Exportação (/api/export)**: contém manifest.json, export.json e os mesmos blobs. O JSON preserva notas (inclusive as da lixeira), documentos ricos, ramificações, atributos, referências dos anexos e metadados dos blobs. É um formato portátil para leitura e conversão; ainda não existe importador desse formato.
+- **Exportação (/api/export)**: contém manifest.json, export.json e os mesmos blobs. O JSON preserva notas, documentos ricos, ramificações, atributos, referências dos anexos e metadados dos blobs. É um formato portátil para leitura e conversão; ainda não existe importador desse formato.
 
 O manifest informa a versão do formato, data, caminhos, tamanhos e SHA-256 de cada arquivo incluído. A geração verifica os hashes dos blobs antes de entregar o arquivo.
 
@@ -260,4 +266,4 @@ Ainda não há histórico de versões, importador do Trilium, importador da expo
 
 Em notas de texto, digite `/` para abrir o menu de comandos e escolha **Inserir imagem** (também é possível digitar `/image`). A imagem é armazenada como anexo interno e inserida no conteúdo da nota; ela não aparece como arquivo separado na árvore. Colar ou arrastar uma imagem para o editor também a insere no texto.
 
-O backend executa uma coleta de imagens inline sem referência na inicialização e diariamente. Somente uploads com mais de 24 horas são candidatos, e a rotina verifica os documentos de todas as notas (inclusive as enviadas à lixeira) antes de apagar. O prazo protege imagens recém-enviadas enquanto o editor ainda persiste o documento. Blobs compartilhados por qualquer outro anexo são preservados.
+O backend executa uma coleta de imagens inline sem referência na inicialização e diariamente. Somente uploads com mais de 24 horas são candidatos, e a rotina verifica os documentos de todas as notas existentes antes de apagar. O prazo protege imagens recém-enviadas enquanto o editor ainda persiste o documento. Blobs compartilhados por qualquer outro anexo são preservados.

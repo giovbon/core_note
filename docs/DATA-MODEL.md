@@ -2,7 +2,7 @@
 
 ## notes
 
-Representa a nota propriamente dita: identidade, título, tipo, MIME, conteúdo, documento opcional e timestamps. `is_deleted` implementa a exclusão lógica.
+Representa a nota propriamente dita: identidade, título, tipo, MIME, conteúdo, documento opcional e timestamps. A exclusão atual é permanente: a linha é removida fisicamente e operações em cascata eliminam branches, atributos, visualizações e anexos. A coluna `is_deleted` permanece no schema apenas por compatibilidade com migrations existentes; notas ativas continuam com valor `0`.
 
 - `content`: texto simples de notas legadas ou projeção textual do documento rico para pesquisa.
 - `document_json`: JSON ProseMirror v1 para notas ricas; permanece `NULL` em notas de texto simples.
@@ -26,7 +26,7 @@ A herança é calculada na leitura, sem criar cópias na tabela:
 - A busca percorre todas as relações `branches`, portanto considera todos os caminhos quando uma nota possui múltiplos pais. Um ancestral alcançado por mais de um caminho contribui uma única vez por ID de atributo.
 - Um atributo herdado continua pertencendo à nota de origem; o resultado da API informa o título dessa origem e a interface o exibe como somente leitura.
 - A flag pertence ao atributo. Uma nota intermediária não precisa repetir ou reexportar o atributo para que ele continue chegando aos descendentes.
-- Notas excluídas logicamente não transmitem atributos; a travessia não atravessa um ancestral excluído.
+- Notas removidas permanentemente deixam de existir, portanto não transmitem atributos nem participam da hierarquia.
 - Atributos locais da própria nota não aparecem na coleção herdada. Atributos homônimos de ancestrais diferentes permanecem distintos.
 
 O endpoint `GET /api/notes/{id}/inherited-attributes` retorna essa coleção e aceita a mesma paginação das demais listagens.
@@ -41,7 +41,7 @@ O endpoint `GET /api/notes/{id}/inherited-attributes` retorna essa coleção e a
 - O nome recebido é reduzido a um nome de arquivo simples; o download usa `Content-Disposition: attachment` e `X-Content-Type-Options: nosniff`. Para PDFs, `?inline=1` usa `Content-Disposition: inline` e permite a visualização em iframe same-origin dentro da interface.
 - Ao mover um anexo para outra nota, `parent_id` e `note_id` passam a apontar para o novo destino; ao movê-lo para a raiz, apenas `parent_id` fica `NULL` e `note_id` mantém a última nota de origem.
 - Ao remover uma referência, o blob só é apagado quando não restar nenhuma outra referência.
-- A exclusão lógica da nota preserva anexos e blobs. A lixeira impede listar/baixar anexos enquanto a nota que é sua localização atual estiver excluída; restaurá-la reabre o acesso. Anexos na raiz continuam acessíveis mesmo que a nota de origem seja excluída.
+- A exclusão permanente da nota remove as referências de anexo cujo `note_id` ou `parent_id` apontam para ela; o blob só é removido se nenhuma outra referência permanecer. Como `note_id` continua apontando para a última nota proprietária de um anexo movido para a raiz, excluir essa nota também remove o anexo.
 - O diretório de blobs é independente do banco e precisa ser copiado junto com o SQLite para um backup completo.
 
 A migration `003_attachment_blobs.sql` só acrescenta as tabelas e índices; não altera notas ou atributos existentes. A migration `004_attachment_parent.sql` adiciona `parent_id`, preenche as referências existentes com sua `note_id` original e cria o índice de posicionamento na árvore.
@@ -50,7 +50,7 @@ A migration `003_attachment_blobs.sql` só acrescenta as tabelas e índices; nã
 
 O backup completo inclui um snapshot SQLite independente, criado por VACUUM INTO, e todos os blobs referenciados, com manifesto de SHA-256 e tamanho. O endpoint mantém o bloqueio usado por uploads e remoções de anexos durante a captura e cópia dos blobs, evitando misturar referências de uma operação com arquivos de outra.
 
-A exportação portátil inclui todas as notas (inclusive excluídas logicamente), documentos, branches, atributos, anexos e metadados de blobs em export.json, além dos arquivos binários em blobs/. O formato é versionado e não inclui índices derivados como FTS5. Ainda não existe importador de notes-core-export.
+A exportação portátil inclui todas as notas existentes, documentos, branches, atributos, anexos e metadados de blobs em export.json, além dos arquivos binários em blobs/. Notas excluídas permanentemente não aparecem na exportação. O formato é versionado e não inclui índices derivados como FTS5. Ainda não existe importador de notes-core-export.
 
 ## notes_fts
 

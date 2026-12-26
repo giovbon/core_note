@@ -72,8 +72,20 @@ func TestCollectionEndpointsPaginateAndReportTotals(t *testing.T) {
 			t.Fatalf("delete note %q status = %d; body = %s", note.ID, response.Code, response.Body.String())
 		}
 	}
-	assertPage("/api/trash?limit=1&offset=1", "3")
-
+	for _, note := range notes {
+		request := httptest.NewRequest(http.MethodGet, "/api/notes/"+note.ID, nil)
+		response := httptest.NewRecorder()
+		handler.ServeHTTP(response, request)
+		if response.Code != http.StatusNotFound {
+			t.Fatalf("deleted note %q status = %d, want 404", note.ID, response.Code)
+		}
+	}
+	request := httptest.NewRequest(http.MethodGet, "/api/trash?limit=1&offset=1", nil)
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, request)
+	if response.Code != http.StatusNotFound {
+		t.Fatalf("removed trash endpoint status = %d, want 404", response.Code)
+	}
 }
 
 func TestPaginationRejectsInvalidAndExcessiveLimits(t *testing.T) {
@@ -84,7 +96,7 @@ func TestPaginationRejectsInvalidAndExcessiveLimits(t *testing.T) {
 	defer db.Close()
 
 	handler := New(db, fstest.MapFS{})
-	for _, target := range []string{"/api/tree?limit=0", "/api/search?q=test&limit=501", "/api/trash?offset=-1"} {
+	for _, target := range []string{"/api/tree?limit=0", "/api/search?q=test&limit=501", "/api/notes/0123456789abcdef0123456789abcdef/links?offset=-1"} {
 		request := httptest.NewRequest(http.MethodGet, target, nil)
 		response := httptest.NewRecorder()
 		handler.ServeHTTP(response, request)

@@ -11,8 +11,9 @@ type TreeItem struct {
 	Type           string `json:"type"`
 	UpdatedAt      string `json:"updatedAt"`
 	HasChildren    bool   `json:"hasChildren"`
-	Preview string `json:"preview,omitempty"`
+	Preview        string `json:"preview,omitempty"`
 	HasAttachments bool   `json:"hasAttachments"`
+	IsCloned       bool   `json:"isCloned"`
 }
 
 func (s *Server) tree(w http.ResponseWriter, r *http.Request) {
@@ -43,6 +44,7 @@ func (s *Server) tree(w http.ResponseWriter, r *http.Request) {
                 WHERE child.parent_id = n.id
             ),
 		       EXISTS(SELECT 1 FROM note_attachments a WHERE a.parent_id = n.id),
+		       EXISTS(SELECT 1 FROM branches other WHERE other.child_id = n.id AND other.id <> b.id),
  CASE WHEN ? THEN substr(n.content,1,500) ELSE '' END
 		FROM branches b
 		JOIN notes n ON n.id = b.child_id
@@ -60,13 +62,14 @@ func (s *Server) tree(w http.ResponseWriter, r *http.Request) {
 	items := make([]TreeItem, 0)
 	for rows.Next() {
 		var item TreeItem
-		var hasChildren, hasAttachments int
-		if err := rows.Scan(&item.BranchID, &item.NoteID, &item.Title, &item.Type, &item.UpdatedAt, &hasChildren, &hasAttachments, &item.Preview); err != nil {
+		var hasChildren, hasAttachments, isCloned int
+		if err := rows.Scan(&item.BranchID, &item.NoteID, &item.Title, &item.Type, &item.UpdatedAt, &hasChildren, &hasAttachments, &isCloned, &item.Preview); err != nil {
 			writeError(w, http.StatusInternalServerError, "database_error", "Could not read note tree")
 			return
 		}
 		item.HasChildren = hasChildren != 0
 		item.HasAttachments = hasAttachments != 0
+		item.IsCloned = isCloned != 0
 		items = append(items, item)
 	}
 	if err := rows.Err(); err != nil {

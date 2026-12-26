@@ -6,6 +6,7 @@ export default defineConfig({
   plugins: [solid()],
   test: {
     environment: "jsdom",
+    include: ["src/**/*.test.{ts,tsx}"],
   },
   server: {
     proxy: {

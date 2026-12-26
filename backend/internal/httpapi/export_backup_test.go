@@ -124,7 +124,7 @@ func TestBackupArchiveContainsRestorableDatabaseAndBlobs(t *testing.T) {
 	}
 }
 
-func TestPortableExportIncludesTrashHierarchyAttributesAndAttachments(t *testing.T) {
+func TestPortableExportIncludesHierarchyAttributesAndAttachments(t *testing.T) {
 	root := t.TempDir()
 	db, err := database.Open(filepath.Join(root, "notes.db"))
 	if err != nil {
@@ -135,7 +135,7 @@ func TestPortableExportIncludesTrashHierarchyAttributesAndAttachments(t *testing
 	blobDir := filepath.Join(root, "blobs")
 	handler := NewWithBlobDir(db, nil, blobDir)
 	parent := createTestNote(t, handler, "Parent", nil)
-	child := createTestNote(t, handler, "Deleted child", &parent.ID)
+	child := createTestNote(t, handler, "Exported child", &parent.ID)
 	createInheritedTestAttribute(t, handler, parent.ID, "label", "project", "export", true)
 
 	uploaded := uploadAttachmentForTest(t, handler, child.ID, "data.txt", []byte("portable data"))
@@ -145,13 +145,6 @@ func TestPortableExportIncludesTrashHierarchyAttributesAndAttachments(t *testing
 	var attachment Attachment
 	if err := json.Unmarshal(uploaded.Body.Bytes(), &attachment); err != nil {
 		t.Fatalf("decode attachment: %v", err)
-	}
-
-	deleteRequest := httptest.NewRequest(http.MethodDelete, "/api/notes/"+child.ID, nil)
-	deleteResponse := httptest.NewRecorder()
-	handler.ServeHTTP(deleteResponse, deleteRequest)
-	if deleteResponse.Code != http.StatusNoContent {
-		t.Fatalf("soft-delete note status = %d; body = %s", deleteResponse.Code, deleteResponse.Body.String())
 	}
 
 	archive, _ := getArchiveForTest(t, handler, "/api/export")
@@ -180,8 +173,8 @@ func TestPortableExportIncludesTrashHierarchyAttributesAndAttachments(t *testing
 	if len(noteByID) != 2 {
 		t.Fatalf("exported notes = %d, want 2", len(noteByID))
 	}
-	if noteByID[child.ID].Title != "Deleted child" || !noteByID[child.ID].IsDeleted {
-		t.Fatalf("deleted note was not preserved in export: %#v", noteByID[child.ID])
+	if noteByID[child.ID].Title != "Exported child" || noteByID[child.ID].IsDeleted {
+		t.Fatalf("exported child note = %#v, want active Exported child", noteByID[child.ID])
 	}
 
 	foundParentEdge := false

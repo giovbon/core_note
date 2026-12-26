@@ -1,7 +1,18 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render } from "@solidjs/web";
 import RichTextEditor from "./RichTextEditor";
-import type { ProseMirrorDocument } from "../api";
+import { api, type ProseMirrorDocument } from "../api";
+
+vi.mock("../api", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../api")>();
+  return {
+    ...actual,
+    api: {
+      ...actual.api,
+      suggestNotes: vi.fn(),
+    },
+  };
+});
 
 // jsdom does not implement layout APIs used by ProseMirror when it scrolls
 // the selection into view. Zero-sized rectangles are enough for these tests.
@@ -47,6 +58,11 @@ const linkedDocument: ProseMirrorDocument = {
 describe("RichTextEditor internal links", () => {
   let container: HTMLDivElement | undefined;
   let dispose: (() => void) | undefined;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(api.suggestNotes).mockResolvedValue([]);
+  });
 
   afterEach(() => {
     dispose?.();
@@ -115,5 +131,81 @@ describe("RichTextEditor internal links", () => {
     expect(paragraph).not.toBeNull();
     paragraph!.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, button: 0 }));
     expect(onOpenNote).not.toHaveBeenCalled();
+  });
+
+  it("oferece criar nota quando o link [[...]] não existe e insere o vínculo", async () => {
+    container = document.createElement("div");
+    document.body.appendChild(container);
+    const onCreateNote = vi.fn(async (title: string) => ({ noteId: TARGET_ID, title, type: "text" }));
+    const onChange = vi.fn();
+    dispose = render(
+      () => (
+        <RichTextEditor
+          noteId="source-note"
+          document={{ type: "doc", content: [{ type: "paragraph" }] }}
+          text=""
+          onChange={onChange}
+          onOpenNote={() => {}}
+          onCreateNote={onCreateNote}
+        />
+      ),
+      container,
+    );
+
+    await vi.waitFor(() => {
+      expect(container!.querySelector(".tiptap-content")).not.toBeNull();
+    });
+    const editorDom = container.querySelector(".tiptap-content") as HTMLElement & { editor: { commands: { focus: () => void; insertContent: (content: string) => void } } };
+    editorDom.editor.commands.focus();
+    editorDom.editor.commands.insertContent("[[Nova nota");
+
+    let createButton: HTMLButtonElement | undefined;
+    await vi.waitFor(() => {
+      createButton = Array.from(container!.querySelectorAll<HTMLButtonElement>(".suggestion-item"))
+        .find((button) => button.textContent?.includes("Criar nota “Nova nota”"));
+      expect(createButton).toBeTruthy();
+    }, { timeout: 2000 });
+    createButton!.click();
+
+    await vi.waitFor(() => expect(onCreateNote).toHaveBeenCalledWith("Nova nota"));
+    await vi.waitFor(() => {
+      const link = container!.querySelector<HTMLElement>(".internal-note-link");
+      expect(link?.textContent).toBe("Nova nota");
+      expect(link?.dataset.noteId).toBe(TARGET_ID);
+    });
+    expect(container.textContent).not.toContain("[[");
+    expect(onChange).toHaveBeenCalled();
+  });
+
+  it("não oferece criar nota quando já existe uma nota com o título digitado", async () => {
+    vi.mocked(api.suggestNotes).mockResolvedValue([{ noteId: TARGET_ID, title: "Nova nota", type: "text" }]);
+    container = document.createElement("div");
+    document.body.appendChild(container);
+    const onCreateNote = vi.fn(async (title: string) => ({ noteId: TARGET_ID, title, type: "text" }));
+    dispose = render(
+      () => (
+        <RichTextEditor
+          noteId="source-note"
+          document={{ type: "doc", content: [{ type: "paragraph" }] }}
+          text=""
+          onChange={() => {}}
+          onOpenNote={() => {}}
+          onCreateNote={onCreateNote}
+        />
+      ),
+      container,
+    );
+
+    await vi.waitFor(() => {
+      expect(container!.querySelector(".tiptap-content")).not.toBeNull();
+    });
+    const editorDom = container.querySelector(".tiptap-content") as HTMLElement & { editor: { commands: { focus: () => void; insertContent: (content: string) => void } } };
+    editorDom.editor.commands.focus();
+    editorDom.editor.commands.insertContent("[[Nova nota");
+
+    await vi.waitFor(() => {
+      expect(container!.querySelector(".suggestion-item .suggestion-title")?.textContent).toBe("Nova nota");
+    }, { timeout: 2000 });
+    expect(container.querySelector(".suggestion-popup")?.textContent).not.toContain("Criar nota");
   });
 });

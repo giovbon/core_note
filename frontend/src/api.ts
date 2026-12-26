@@ -6,6 +6,7 @@ export interface TreeItem {
   updatedAt: string;
   hasChildren: boolean;
   hasAttachments: boolean;
+  isCloned: boolean;
   preview?: string;
 }
 
@@ -85,13 +86,6 @@ export interface Attachment {
   mediaType: string;
   size: number;
   createdAt: string;
-}
-
-export interface TrashItem {
-  id: string;
-  title: string;
-  type: string;
-  deletedAt: string;
 }
 
 export interface SearchResult {
@@ -254,12 +248,6 @@ export const api = {
   note(id: string): Promise<Note> {
     return request<Note>(`/api/notes/${encodeURIComponent(id)}`);
   },
-  trash(): Promise<TrashItem[]> {
-    return requestAll<TrashItem>("/api/trash");
-  },
-  restoreNote(id: string): Promise<void> {
-    return request<void>(`/api/notes/${encodeURIComponent(id)}/restore`, { method: "POST" });
-  },
   createNote(input: {
     title: string;
     type: string;
@@ -347,6 +335,9 @@ export const api = {
   },
   backlinks(id: string): Promise<SearchResult[]> {
     return requestAll<SearchResult>(`/api/notes/${encodeURIComponent(id)}/backlinks`);
+  },
+  links(id: string): Promise<SearchResult[]> {
+    return requestAll<SearchResult>(`/api/notes/${encodeURIComponent(id)}/links`);
   },
   search(query: string): Promise<SearchResult[]> {
     return request<SearchResult[]>(`/api/search?q=${encodeURIComponent(query)}`);
