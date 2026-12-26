@@ -171,31 +171,15 @@ func (s *Server) buildArchive(ctx context.Context, mode archiveMode) (archivePat
 		}
 		entries = append(entries, entry)
 	case archiveExport:
-		dataPath := filepath.Join(tempDir, "export.json")
 		exported, err := s.loadPortableExport(ctx, createdAt)
 		if err != nil {
 			return "", "", "", fmt.Errorf("read portable export: %w", err)
 		}
-		dataFile, err := os.OpenFile(dataPath, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+		entries, err = writeMarkdownExport(tempDir, exported)
 		if err != nil {
-			return "", "", "", fmt.Errorf("create portable export file: %w", err)
+			return "", "", "", fmt.Errorf("write Markdown export: %w", err)
 		}
-		encodeErr := json.NewEncoder(dataFile).Encode(exported)
-		if encodeErr == nil {
-			encodeErr = dataFile.Sync()
-		}
-		closeErr := dataFile.Close()
-		if encodeErr != nil {
-			return "", "", "", fmt.Errorf("write portable export: %w", encodeErr)
-		}
-		if closeErr != nil {
-			return "", "", "", fmt.Errorf("close portable export: %w", closeErr)
-		}
-		entry, err := describeArchiveFile(dataPath, "export.json")
-		if err != nil {
-			return "", "", "", fmt.Errorf("inspect portable export: %w", err)
-		}
-		entries = append(entries, entry)
+
 	default:
 		return "", "", "", fmt.Errorf("unknown archive mode %q", mode)
 	}
@@ -233,7 +217,7 @@ func (s *Server) buildArchive(ctx context.Context, mode archiveMode) (archivePat
 	if mode == archiveBackup {
 		manifest.DatabaseFile = "database.sqlite"
 	} else {
-		manifest.DataFile = "export.json"
+		manifest.DataFile = "notes/"
 	}
 	for _, entry := range entries {
 		manifest.Files = append(manifest.Files, archiveFile{
