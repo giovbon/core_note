@@ -1,6 +1,5 @@
 import { onMount, onCleanup } from "solid-js";
-import { TabulatorFull as Tabulator } from "tabulator-tables";
-import "tabulator-tables/dist/css/tabulator_midnight.min.css";
+import type { TabulatorFull as Tabulator } from "tabulator-tables";
 import "./SpreadsheetEditor.css";
 
 type Column = { field: string; title: string };
@@ -59,7 +58,16 @@ export default function SpreadsheetEditor(props: { value: string; onChange: (val
   }
 
   onMount(() => {
-    table = new Tabulator(host, {
+    void initialize();
+  });
+  async function initialize() {
+    try {
+      const [module] = await Promise.all([
+        import("tabulator-tables"),
+        import("tabulator-tables/dist/css/tabulator_midnight.min.css"),
+      ]);
+      if (disposed) return;
+      table = new module.TabulatorFull(host, {
       data: sheet.rows, columns: definitions(), layout: "fitDataFill",
       height: "100%", placeholder: "Adicione uma linha",
       rowHeader: { formatter: "rownum", width: 45, headerSort: false, frozen: true },
@@ -70,7 +78,11 @@ export default function SpreadsheetEditor(props: { value: string; onChange: (val
     table.on("cellEdited", save);
     table.on("rowAdded", save);
     table.on("rowDeleted", save);
-  });
+    } catch (error) {
+      console.error("Falha ao carregar planilha", error);
+      if (!disposed && host) host.textContent = "Não foi possível carregar a planilha. Recarregue a página."; 
+    }
+  }
   onCleanup(() => { disposed = true; table?.destroy(); });
 
   function addRow() { if (table) void table.addRow({}); }
