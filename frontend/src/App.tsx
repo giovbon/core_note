@@ -123,6 +123,7 @@ export default function App(props: { onLogout?: () => void } = {}) {
   const [busy, setBusy] = createSignal(false);
   const [saveState, setSaveState] = createSignal<"saved" | "dirty" | "saving" | "error" | "conflict">("saved");
   const [conflictRemote, setConflictRemote] = createSignal<Note | null>(null);
+  const [drawingRevision, setDrawingRevision] = createSignal(0);
   const [message, setMessage] = createSignal("");
 
   let debounceTimer: number | undefined;
@@ -572,6 +573,7 @@ export default function App(props: { onLogout?: () => void } = {}) {
     setNote(remote);
     setTitle(remote.title);
     setContent(remote.content);
+    setDrawingRevision((revision) => revision + 1);
     setRichDocument(remote.document ?? null);
     setTitleOverrides((items) => ({ ...items, [remote.id]: remote.title }));
     setConflictRemote(null);
@@ -1342,8 +1344,8 @@ export default function App(props: { onLogout?: () => void } = {}) {
                     />
                     </Show>
                   }>
-                    <Show when={note()?.id} keyed>{(id) => (
-                      <DrawingEditor noteId={id} value={content()} onChange={(value) => { setContent(value); markDirty(); }} onError={setMessage} />
+                    <Show when={note()?.id ? `${note()!.id}:${drawingRevision()}` : undefined} keyed>{(key) => (
+                      <DrawingEditor noteId={key.slice(0, key.lastIndexOf(":"))} value={content()} onChange={(value) => { setContent(value); markDirty(); }} onError={setMessage} />
                     )}</Show>
                   </Show>
                   <Show when={note()?.type !== "code" && note()?.type !== "drawing" && note()?.id ? `${note()!.id}:${childOrderRevision()}` : undefined} keyed>{(key) => <ChildNotes id={key.slice(0, key.lastIndexOf(":"))} titleOverrides={titleOverrides} onOpen={(child) => void openNote(child)} />}</Show>
