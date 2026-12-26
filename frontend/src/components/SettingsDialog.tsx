@@ -3,7 +3,7 @@ import { api } from "../api";
 
 export default function SettingsDialog(props: { onClose: () => void }) {
   let dialog!: HTMLDialogElement;
-  const [section, setSection] = createSignal<"attachments">("attachments");
+  const [section, setSection] = createSignal<"attachments" | "export">("attachments");
   const [value, setValue] = createSignal("");
   const [loading, setLoading] = createSignal(true);
   const [saving, setSaving] = createSignal(false);
@@ -48,14 +48,21 @@ export default function SettingsDialog(props: { onClose: () => void }) {
           <nav class="settings-sidebar" aria-label="Categorias de configurações">
             <button type="button" class="settings-tab" aria-current={section() === "attachments" ? "page" : undefined}
               onClick={() => setSection("attachments")}>Anexos</button>
+            <button type="button" class="settings-tab" aria-current={section() === "export" ? "page" : undefined} onClick={() => setSection("export")}>Exportação</button>
           </nav>
           <section class="settings-content" aria-labelledby="settings-section-title">
-            <h3 id="settings-section-title">Anexos</h3>
+            <h3 id="settings-section-title">{section() === "attachments" ? "Anexos" : "Exportação"}</h3>
+            {section() === "attachments" && <>
             <label for="attachment-limit">Tamanho máximo por anexo (MiB)</label>
             <input id="attachment-limit" type="number" min="1" max="1024" step="1" required
               value={value()} disabled={loading() || saving()}
               onInput={event => setValue(event.currentTarget.value)} />
             <p>Aplica-se a novos uploads, inclusive imagens inseridas nas notas. Anexos existentes não são afetados.</p>
+            </>}
+            {section() === "export" && <>
+              <p>Exporte as notas em Markdown e os anexos em um arquivo ZIP.</p>
+              <a class="button button-primary" href="/api/export" download>Baixar exportação</a>
+            </>}
             {error() && <p role="alert" class="settings-error">{error()}</p>}
           </section>
         </div>
