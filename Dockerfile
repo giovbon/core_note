@@ -2,7 +2,7 @@ FROM --platform=$BUILDPLATFORM node:22-alpine AS frontend-build
 WORKDIR /src
 COPY frontend/package.json frontend/package-lock.json ./frontend/
 WORKDIR /src/frontend
-RUN npm ci --no-audit --no-fund
+RUN npm install --no-audit --no-fund
 WORKDIR /src
 COPY backend ./backend
 COPY frontend ./frontend
