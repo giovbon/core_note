@@ -6,7 +6,8 @@ import CodeMirrorEditor from "./components/CodeMirrorEditor";
 import { Icon } from "./components/Icons";
 import ChildNotes from "./components/ChildNotes";
 import SettingsDialog from "./components/SettingsDialog";
-import NoteTypeDialog from "./components/NoteTypeDialog";
+import NoteTypeDialog, { type NoteType } from "./components/NoteTypeDialog";
+import DrawingEditor from "./components/DrawingEditor";
 
 const ROOT_TREE_KEY = "__root__";
 const TREE_PAGE_SIZE = 200;
@@ -676,7 +677,7 @@ export default function App(props: { onLogout?: () => void } = {}) {
     setSelectedAttachment(item);
   }
 
-  async function createNote(parentId: string | null, type: "text" | "code" = "text", branchId?: string) {
+  async function createNote(parentId: string | null, type: NoteType = "text", branchId?: string) {
     if (!(await flushPendingSave())) return;
     setSearchResults(null);
     setBusy(true);
@@ -690,7 +691,7 @@ export default function App(props: { onLogout?: () => void } = {}) {
             parentId,
           }
         : {
-            title: "Novo código",
+            title: type === "drawing" ? "Novo desenho" : "Novo código",
             type,
             content: "",
             parentId,
@@ -1310,7 +1311,8 @@ export default function App(props: { onLogout?: () => void } = {}) {
                 <article class={note()?.type === "code" ? "note-editor code-note" : "note-editor"}>
                   <input class="title-input" aria-label="Título da nota" placeholder="Sem título" value={title()} onInput={(event) => { const value = event.currentTarget.value; setTitle(value); const id = selectedId(); if (id) setTitleOverrides((items) => ({ ...items, [id]: value })); markDirty(); }} />
                   <div class="note-meta">{note()?.updatedAt ? `Atualizada em ${new Date(note()!.updatedAt).toLocaleString("pt-BR")}` : ""}</div>
-                  <Show when={note()?.type === "text"} fallback={
+                  <Show when={note()?.type === "drawing"} fallback={
+                    <Show when={note()?.type === "text"} fallback={
                     <Show when={note()?.type === "code"} fallback={
                       <textarea
                         class="content-input"
@@ -1338,8 +1340,13 @@ export default function App(props: { onLogout?: () => void } = {}) {
                       onChange={(document) => { setRichDocument(document); markDirty(); }}
                       onError={(error) => setMessage(error)}
                     />
+                    </Show>
+                  }>
+                    <Show when={note()?.id} keyed>{(id) => (
+                      <DrawingEditor noteId={id} value={content()} onChange={(value) => { setContent(value); markDirty(); }} onError={setMessage} />
+                    )}</Show>
                   </Show>
-                  <Show when={note()?.type !== "code" && note()?.id ? `${note()!.id}:${childOrderRevision()}` : undefined} keyed>{(key) => <ChildNotes id={key.slice(0, key.lastIndexOf(":"))} titleOverrides={titleOverrides} onOpen={(child) => void openNote(child)} />}</Show>
+                  <Show when={note()?.type !== "code" && note()?.type !== "drawing" && note()?.id ? `${note()!.id}:${childOrderRevision()}` : undefined} keyed>{(key) => <ChildNotes id={key.slice(0, key.lastIndexOf(":"))} titleOverrides={titleOverrides} onOpen={(child) => void openNote(child)} />}</Show>
                 </article>
               </Show>
             }>
