@@ -8,6 +8,7 @@ export type IconName =
   | "download"
   | "upload"
   | "archive"
+  | "table"
   | "database"
   | "code"
   | "file-text"
@@ -75,6 +76,7 @@ const paths: Record<IconName, () => JSX.Element> = {
       <path d="M10 12h4" />
     </>
   ),
+  table: () => (<><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M3 9h18M3 14h18M10 9v11" /></>),
   database: () => (
     <>
       <ellipse cx="12" cy="5" rx="8" ry="3" />
