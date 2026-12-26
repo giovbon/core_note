@@ -137,6 +137,17 @@ export default function App(props: { onLogout?: () => void } = {}) {
       onCleanup(() => window.removeEventListener("keydown", close));
     },
   );
+  const [sheetTitleCollapsed, setSheetTitleCollapsed] = createSignal(false);
+  function sheetTitleKey() { return "notes-core.sheet-title-collapsed." + (selectedId() ?? ""); }
+  createEffect(() => {
+    const key = sheetTitleKey();
+    try { setSheetTitleCollapsed(localStorage.getItem(key) === "true"); } catch { setSheetTitleCollapsed(false); }
+  });
+  function toggleSheetTitle() {
+    const next = !sheetTitleCollapsed();
+    setSheetTitleCollapsed(next);
+    try { localStorage.setItem(sheetTitleKey(), String(next)); } catch { /* storage unavailable */ }
+  }
   const [drawingTitleCollapsed, setDrawingTitleCollapsed] = createSignal(
     (() => { try { return localStorage.getItem("drawing-title-collapsed") === "true"; } catch { return false; } })()
   );
@@ -1331,7 +1342,7 @@ export default function App(props: { onLogout?: () => void } = {}) {
                     </Show>
                   </div>
                 </div>
-                <article class={note()?.type === "drawing" ? `note-editor drawing-note${drawingExpanded() ? " drawing-expanded" : ""}` : note()?.type === "code" ? "note-editor code-note" : "note-editor"}>
+                <article class={note()?.type === "drawing" ? `note-editor drawing-note${drawingExpanded() ? " drawing-expanded" : ""}` : note()?.type === "spreadsheet" ? "note-editor spreadsheet-note" : note()?.type === "code" ? "note-editor code-note" : "note-editor"}>
                   <Show when={note()?.type === "drawing"}>
                     <div class="drawing-title-bar">
                       <button class="icon-button" type="button" aria-label={drawingTitleCollapsed() ? "Exibir título" : "Recolher título"} aria-expanded={drawingTitleCollapsed() ? "false" : "true"} title={drawingTitleCollapsed() ? "Exibir título" : "Recolher título"} onClick={toggleDrawingTitle}>
@@ -1347,7 +1358,19 @@ export default function App(props: { onLogout?: () => void } = {}) {
                       </button>
                     </div>
                   </Show>
-                  <Show when={note()?.type !== "drawing"}>
+                  <Show when={note()?.type === "spreadsheet"}>
+                    <div class="drawing-title-bar">
+                      <button class="icon-button" type="button" aria-label={sheetTitleCollapsed() ? "Exibir título" : "Recolher título"} aria-expanded={!sheetTitleCollapsed()} onClick={toggleSheetTitle}>
+                        <Icon name={sheetTitleCollapsed() ? "chevron-down" : "chevron-up"} size={18} />
+                      </button>
+                      <Show when={!sheetTitleCollapsed()}>
+                        <input class="title-input" aria-label="Título da nota" placeholder="Sem título" value={title()} onInput={(event) => { const value = event.currentTarget.value; setTitle(value); const id = selectedId(); if (id) setTitleOverrides((items) => ({ ...items, [id]: value })); markDirty(); }} />
+                        <div class="note-meta">{note()?.updatedAt ? `Atualizada em ${new Date(note()!.updatedAt).toLocaleString("pt-BR")}` : ""}</div>
+                      </Show>
+                      <Show when={sheetTitleCollapsed()}><span class="drawing-title-label">{title()}</span></Show>
+                    </div>
+                  </Show>
+                  <Show when={note()?.type !== "drawing" && note()?.type !== "spreadsheet"}>
                   <input class="title-input" aria-label="Título da nota" placeholder="Sem título" value={title()} onInput={(event) => { const value = event.currentTarget.value; setTitle(value); const id = selectedId(); if (id) setTitleOverrides((items) => ({ ...items, [id]: value })); markDirty(); }} />
                   <div class="note-meta">{note()?.updatedAt ? `Atualizada em ${new Date(note()!.updatedAt).toLocaleString("pt-BR")}` : ""}</div>
                   </Show>
