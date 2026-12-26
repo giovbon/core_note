@@ -38,7 +38,6 @@ export default function DrawingEditor(props: Props) {
     }
     const root = createRoot(host);
     let last = props.value;
-    let first = true;
     root.render(createElement(Excalidraw, {
       initialData: initialData as never,
       langCode: "pt-BR",
@@ -50,7 +49,7 @@ export default function DrawingEditor(props: Props) {
         });
         // Excalidraw emits an initial change when it mounts. Do not mark an
         // empty new note dirty merely because the editor initialized.
-        if (first) { first = false; if (!last) { last = next; return; } }
+        if (!last && elements.length === 0 && Object.keys(files).length === 0) return;
         if (next === last) return;
         if (new TextEncoder().encode(next).length > 4 * 1024 * 1024) {
           props.onError("O desenho excede o limite de 4 MiB. Reduza o conteúdo antes de salvar.");
