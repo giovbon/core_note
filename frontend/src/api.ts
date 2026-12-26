@@ -270,6 +270,7 @@ export const api = {
   },
   updateNote(id: string, input: {
     title: string;
+    type?: "text" | "code";
     expectedUpdatedAt: string;
   } & NoteUpdateContentPayload): Promise<Note> {
     return request<Note>(`/api/notes/${encodeURIComponent(id)}`, {
