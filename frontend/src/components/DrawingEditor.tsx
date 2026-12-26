@@ -41,6 +41,8 @@ export default function DrawingEditor(props: Props) {
     root.render(createElement(Excalidraw, {
       initialData: initialData as never,
       langCode: "pt-BR",
+      theme: "dark",
+      autoFocus: false,
       onChange: (elements, appState, files) => {
         const next = JSON.stringify({
           elements,
