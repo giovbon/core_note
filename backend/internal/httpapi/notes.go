@@ -485,7 +485,7 @@ func nullableParent(parentID *string) any {
 
 func defaultMIME(noteType string) string {
 	switch noteType {
-	case "drawing":
+	case "drawing", "spreadsheet":
 		return "application/json"
 	case "code":
 		return "text/plain"
