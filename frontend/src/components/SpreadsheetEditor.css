@@ -2,3 +2,32 @@
 .spreadsheet-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .spreadsheet-toolbar small { opacity: .7; }
 .spreadsheet-grid { flex: 1; min-height: 360px; height: 60vh; min-width: 0; }
+
+/* Spreadsheet notes use the entire editor pane, not the prose column. */
+.note-editor.spreadsheet-note {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  overflow: hidden;
+}
+.note-editor.spreadsheet-note > * { max-width: none; margin: 0; }
+.note-editor.spreadsheet-note .spreadsheet-editor {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 0;
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+  gap: 0;
+}
+.note-editor.spreadsheet-note .spreadsheet-toolbar { flex: none; padding: 8px 12px; }
+.note-editor.spreadsheet-note .spreadsheet-grid {
+  flex: 1 1 0;
+  width: 100%;
+  height: auto;
+  min-height: 0;
+  overflow: hidden;
+}
