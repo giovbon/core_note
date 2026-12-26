@@ -18,8 +18,6 @@ import (
 )
 
 const (
-	maxAttachmentBytes        int64 = 16 << 20
-	maxAttachmentRequestBytes int64 = maxAttachmentBytes + (1 << 20)
 	attachmentMultipartMemory       = 1 << 20
 )
 
@@ -122,11 +120,17 @@ func (s *Server) listAttachmentsForParent(w http.ResponseWriter, r *http.Request
 }
 
 func (s *Server) uploadAttachment(w http.ResponseWriter, r *http.Request) {
-	r.Body = http.MaxBytesReader(w, r.Body, maxAttachmentRequestBytes)
+	limitMiB, err := s.attachmentLimitMiB(r)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "database_error", "Could not load attachment limit")
+		return
+	}
+	maxAttachmentBytes := limitMiB << 20
+	r.Body = http.MaxBytesReader(w, r.Body, maxAttachmentBytes + (1 << 20))
 	if err := r.ParseMultipartForm(attachmentMultipartMemory); err != nil {
 		var tooLarge *http.MaxBytesError
 		if errors.As(err, &tooLarge) || strings.Contains(strings.ToLower(err.Error()), "request body too large") {
-			writeError(w, http.StatusRequestEntityTooLarge, "attachment_too_large", "Attachment exceeds the 16 MiB limit")
+			writeError(w, http.StatusRequestEntityTooLarge, "attachment_too_large", "Attachment exceeds the configured size limit")
 		} else {
 			writeError(w, http.StatusBadRequest, "invalid_multipart", "Expected multipart data with one file field named 'file'")
 		}
@@ -147,7 +151,7 @@ func (s *Server) uploadAttachment(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if files[0].Size > maxAttachmentBytes {
-		writeError(w, http.StatusRequestEntityTooLarge, "attachment_too_large", "Attachment exceeds the 16 MiB limit")
+		writeError(w, http.StatusRequestEntityTooLarge, "attachment_too_large", "Attachment exceeds the configured size limit")
 		return
 	}
 	file, header, err := r.FormFile("file")
@@ -202,7 +206,7 @@ func (s *Server) uploadAttachment(w http.ResponseWriter, r *http.Request) {
 	}
 	if size > maxAttachmentBytes {
 		temp.Close()
-		writeError(w, http.StatusRequestEntityTooLarge, "attachment_too_large", "Attachment exceeds the 16 MiB limit")
+		writeError(w, http.StatusRequestEntityTooLarge, "attachment_too_large", "Attachment exceeds the configured size limit")
 		return
 	}
 	if err := temp.Sync(); err != nil {
