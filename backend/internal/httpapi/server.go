@@ -71,6 +71,8 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /api/auth/status", s.authStatus)
 	s.mux.HandleFunc("POST /api/auth/login", s.authLogin)
 	s.mux.HandleFunc("POST /api/auth/logout", s.authLogout)
+	s.mux.HandleFunc("GET /api/settings", s.getSettings)
+	s.mux.HandleFunc("PUT /api/settings", s.updateSettings)
 	s.mux.HandleFunc("GET /api/tree", s.tree)
 	s.mux.HandleFunc("GET /api/notes/{id}", s.getNote)
 	s.mux.HandleFunc("GET /api/notes/{id}/view", s.getNoteView)
