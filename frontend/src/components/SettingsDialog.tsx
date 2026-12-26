@@ -1,4 +1,4 @@
-import { createSignal, onMount } from "solid-js";
+import { createSignal, onSettled } from "solid-js";
 import { api } from "../api";
 
 export default function SettingsDialog(props: { onClose: () => void }) {
@@ -9,7 +9,7 @@ export default function SettingsDialog(props: { onClose: () => void }) {
   const [saving, setSaving] = createSignal(false);
   const [error, setError] = createSignal("");
 
-  onMount(() => {
+  onSettled(() => {
     dialog.showModal();
     void api.settings().then(settings => setValue(String(settings.maxAttachmentMiB)))
       .catch(() => setError("Não foi possível carregar as configurações."))
