@@ -1,4 +1,4 @@
-import { onMount, onCleanup } from "solid-js";
+import { onSettled, onCleanup } from "solid-js";
 import type { TabulatorFull as Tabulator } from "tabulator-tables";
 import "./SpreadsheetEditor.css";
 
@@ -57,7 +57,7 @@ export default function SpreadsheetEditor(props: { value: string; onChange: (val
     }));
   }
 
-  onMount(() => {
+  onSettled(() => {
     void initialize();
   });
   async function initialize() {
