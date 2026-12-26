@@ -676,29 +676,6 @@ export default function App(props: { onLogout?: () => void } = {}) {
     setSelectedAttachment(item);
   }
 
-  async function changeNoteType(type: "text" | "code") {
-    if (busy() || note()?.type === type || !(await flushPendingSave())) return;
-    const current = note();
-    if (!current) return;
-    setBusy(true);
-    try {
-      // Use the saved plain-text projection when switching editor formats.
-      const saved = await api.updateNote(current.id, {
-        title: current.title, type, content: current.content,
-        expectedUpdatedAt: current.updatedAt,
-      });
-      setNote(saved);
-      setContent(saved.content);
-      setRichDocument(saved.document ?? null);
-      setSaveState("saved");
-      setMessage("");
-    } catch (error) {
-      setMessage(error instanceof Error ? error.message : "Não foi possível alterar o tipo da nota");
-    } finally {
-      setBusy(false);
-    }
-  }
-
   async function createNote(parentId: string | null, type: "text" | "code" = "text", branchId?: string) {
     if (!(await flushPendingSave())) return;
     setSearchResults(null);
@@ -1279,10 +1256,7 @@ export default function App(props: { onLogout?: () => void } = {}) {
                   <div class="breadcrumbs">
                     <span>Notas</span>
                     <span class="crumb-separator">/</span>
-                    <label>Tipo: <select aria-label="Tipo da nota" value={note()?.type} disabled={busy()} onChange={event => void changeNoteType(event.currentTarget.value as "text" | "code")}>
-                      <option value="text">Texto</option>
-                      <option value="code">Código</option>
-                    </select></label>
+
                   </div>
                   <div class="toolbar-actions">
                     <span class={`save-indicator save-${saveState()}`} role="status">{saveStatusText()}</span>
