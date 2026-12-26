@@ -1100,15 +1100,6 @@ export default function App(props: { onLogout?: () => void } = {}) {
           <kbd>Enter</kbd>
         </form>
         <div class="topbar-actions">
-          <div class="data-actions">
-            <a class="button button-ghost" href="/api/export" title="Exportar notas e anexos em formato JSON">
-              <Icon name="download" size={14} /><span>Exportar</span>
-            </a>
-            <a class="button button-ghost" href="/api/backup" title="Baixar backup completo para restauração">
-              <Icon name="archive" size={14} /><span>Backup</span>
-            </a>
-          </div>
-          <span class="topbar-divider" aria-hidden="true" />
           <button class="button button-ghost" type="button" disabled={busy()} onClick={() => createNote(null, "code")}>
             <Icon name="code" size={14} /><span>Código</span>
           </button>
@@ -1351,7 +1342,7 @@ export default function App(props: { onLogout?: () => void } = {}) {
                       onError={(error) => setMessage(error)}
                     />
                   </Show>
-                  <Show when={note()?.id ? `${note()!.id}:${childOrderRevision()}` : undefined} keyed>{(key) => <ChildNotes id={key.slice(0, key.lastIndexOf(":"))} titleOverrides={titleOverrides} onOpen={(child) => void openNote(child)} />}</Show>
+                  <Show when={note()?.type !== "code" && note()?.id ? `${note()!.id}:${childOrderRevision()}` : undefined} keyed>{(key) => <ChildNotes id={key.slice(0, key.lastIndexOf(":"))} titleOverrides={titleOverrides} onOpen={(child) => void openNote(child)} />}</Show>
                 </article>
               </Show>
             }>
