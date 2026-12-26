@@ -18,6 +18,7 @@ import (
 )
 
 const (
+	maxAttachmentBytes int64 = defaultAttachmentMiB << 20
 	attachmentMultipartMemory       = 1 << 20
 )
 
