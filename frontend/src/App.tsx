@@ -8,6 +8,7 @@ import ChildNotes from "./components/ChildNotes";
 import SettingsDialog from "./components/SettingsDialog";
 import NoteTypeDialog, { type NoteType } from "./components/NoteTypeDialog";
 import DrawingEditor from "./components/DrawingEditor";
+import SpreadsheetEditor from "./components/SpreadsheetEditor";
 
 const ROOT_TREE_KEY = "__root__";
 const TREE_PAGE_SIZE = 200;
@@ -713,7 +714,7 @@ export default function App(props: { onLogout?: () => void } = {}) {
             parentId,
           }
         : {
-            title: type === "drawing" ? "Novo desenho" : "Novo código",
+            title: type === "drawing" ? "Novo desenho" : type === "spreadsheet" ? "Nova planilha" : "Novo código",
             type,
             content: "",
             parentId,
@@ -1350,6 +1351,7 @@ export default function App(props: { onLogout?: () => void } = {}) {
                   <input class="title-input" aria-label="Título da nota" placeholder="Sem título" value={title()} onInput={(event) => { const value = event.currentTarget.value; setTitle(value); const id = selectedId(); if (id) setTitleOverrides((items) => ({ ...items, [id]: value })); markDirty(); }} />
                   <div class="note-meta">{note()?.updatedAt ? `Atualizada em ${new Date(note()!.updatedAt).toLocaleString("pt-BR")}` : ""}</div>
                   </Show>
+                  <Show when={note()?.type === "spreadsheet"} fallback={
                   <Show when={note()?.type === "drawing"} fallback={
                     <Show when={note()?.type === "text"} fallback={
                     <Show when={note()?.type === "code"} fallback={
@@ -1385,7 +1387,12 @@ export default function App(props: { onLogout?: () => void } = {}) {
                       <DrawingEditor noteId={key.slice(0, key.lastIndexOf(":"))} value={content()} onChange={(value) => { setContent(value); markDirty(); }} onError={setMessage} />
                     )}</Show>
                   </Show>
-                  <Show when={note()?.type !== "code" && note()?.type !== "drawing" && note()?.id ? `${note()!.id}:${childOrderRevision()}` : undefined} keyed>{(key) => <ChildNotes id={key.slice(0, key.lastIndexOf(":"))} titleOverrides={titleOverrides} onOpen={(child) => void openNote(child)} />}</Show>
+                  }>
+                    <Show when={note()?.id ? `${note()!.id}:${drawingRevision()}` : undefined} keyed>{(key) => (
+                      <SpreadsheetEditor value={content()} onChange={(value) => { setContent(value); markDirty(); }} />
+                    )}</Show>
+                  </Show>
+                  <Show when={note()?.type !== "code" && note()?.type !== "drawing" && note()?.type !== "spreadsheet" && note()?.id ? `${note()!.id}:${childOrderRevision()}` : undefined} keyed>{(key) => <ChildNotes id={key.slice(0, key.lastIndexOf(":"))} titleOverrides={titleOverrides} onOpen={(child) => void openNote(child)} />}</Show>
                 </article>
               </Show>
             }>
@@ -1583,7 +1590,7 @@ export default function App(props: { onLogout?: () => void } = {}) {
                       <For each={backlinks()}>
                         {(item) => (
                           <button type="button" class="backlink-item" onClick={() => void openNote(item.noteId)}>
-                            <Icon name={item.type === "code" ? "code" : item.type === "drawing" ? "image" : "file-text"} size={13} />
+                            <Icon name={item.type === "code" ? "code" : item.type === "drawing" ? "image" : item.type === "spreadsheet" ? "table" : "file-text"} size={13} />
                             <span>{item.title}</span>
                           </button>
                         )}
