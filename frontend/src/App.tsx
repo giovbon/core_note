@@ -124,6 +124,14 @@ export default function App(props: { onLogout?: () => void } = {}) {
   const [saveState, setSaveState] = createSignal<"saved" | "dirty" | "saving" | "error" | "conflict">("saved");
   const [conflictRemote, setConflictRemote] = createSignal<Note | null>(null);
   const [drawingRevision, setDrawingRevision] = createSignal(0);
+  const [drawingTitleCollapsed, setDrawingTitleCollapsed] = createSignal(
+    (() => { try { return localStorage.getItem("drawing-title-collapsed") === "true"; } catch { return false; } })()
+  );
+  function toggleDrawingTitle() {
+    const next = !drawingTitleCollapsed();
+    setDrawingTitleCollapsed(next);
+    try { localStorage.setItem("drawing-title-collapsed", String(next)); } catch { /* storage unavailable */ }
+  }
   const [message, setMessage] = createSignal("");
 
   let debounceTimer: number | undefined;
@@ -1310,9 +1318,23 @@ export default function App(props: { onLogout?: () => void } = {}) {
                     </Show>
                   </div>
                 </div>
-                <article class={note()?.type === "code" ? "note-editor code-note" : "note-editor"}>
+                <article class={note()?.type === "drawing" ? "note-editor drawing-note" : note()?.type === "code" ? "note-editor code-note" : "note-editor"}>
+                  <Show when={note()?.type === "drawing"}>
+                    <div class="drawing-title-bar">
+                      <button class="icon-button" type="button" aria-label={drawingTitleCollapsed() ? "Exibir título" : "Recolher título"} aria-expanded={!drawingTitleCollapsed()} title={drawingTitleCollapsed() ? "Exibir título" : "Recolher título"} onClick={toggleDrawingTitle}>
+                        <Icon name={drawingTitleCollapsed() ? "chevron-down" : "chevron-up"} size={18} />
+                      </button>
+                      <Show when={!drawingTitleCollapsed()}>
                   <input class="title-input" aria-label="Título da nota" placeholder="Sem título" value={title()} onInput={(event) => { const value = event.currentTarget.value; setTitle(value); const id = selectedId(); if (id) setTitleOverrides((items) => ({ ...items, [id]: value })); markDirty(); }} />
                   <div class="note-meta">{note()?.updatedAt ? `Atualizada em ${new Date(note()!.updatedAt).toLocaleString("pt-BR")}` : ""}</div>
+                      </Show>
+                      <Show when={drawingTitleCollapsed()}><span class="drawing-title-label">{title()}</span></Show>
+                    </div>
+                  </Show>
+                  <Show when={note()?.type !== "drawing"}>
+                  <input class="title-input" aria-label="Título da nota" placeholder="Sem título" value={title()} onInput={(event) => { const value = event.currentTarget.value; setTitle(value); const id = selectedId(); if (id) setTitleOverrides((items) => ({ ...items, [id]: value })); markDirty(); }} />
+                  <div class="note-meta">{note()?.updatedAt ? `Atualizada em ${new Date(note()!.updatedAt).toLocaleString("pt-BR")}` : ""}</div>
+                  </Show>
                   <Show when={note()?.type === "drawing"} fallback={
                     <Show when={note()?.type === "text"} fallback={
                     <Show when={note()?.type === "code"} fallback={
