@@ -6,7 +6,6 @@ import CodeMirrorEditor from "./components/CodeMirrorEditor";
 import { Icon } from "./components/Icons";
 import ChildNotes from "./components/ChildNotes";
 import SettingsDialog from "./components/SettingsDialog";
-import NoteTypeDialog from "./components/NoteTypeDialog";
 
 const ROOT_TREE_KEY = "__root__";
 const TREE_PAGE_SIZE = 200;
@@ -95,7 +94,6 @@ function persistStoredBoolean(key: string, value: boolean) {
 
 export default function App(props: { onLogout?: () => void } = {}) {
   const [settingsOpen, setSettingsOpen] = createSignal(false);
-  const [noteTypeOpen, setNoteTypeOpen] = createSignal(false);
   const [childOrderRevision, setChildOrderRevision] = createSignal(0);
   const [treeCollections, setTreeCollections] = createSignal<Record<string, TreeCollection>>({});
   const rootNodes = createMemo(() => treeCollections()[ROOT_TREE_KEY]?.items ?? []);
@@ -678,6 +676,29 @@ export default function App(props: { onLogout?: () => void } = {}) {
     setSelectedAttachment(item);
   }
 
+  async function changeNoteType(type: "text" | "code") {
+    if (busy() || note()?.type === type || !(await flushPendingSave())) return;
+    const current = note();
+    if (!current) return;
+    setBusy(true);
+    try {
+      // Use the saved plain-text projection when switching editor formats.
+      const saved = await api.updateNote(current.id, {
+        title: current.title, type, content: current.content,
+        expectedUpdatedAt: current.updatedAt,
+      });
+      setNote(saved);
+      setContent(saved.content);
+      setRichDocument(saved.document ?? null);
+      setSaveState("saved");
+      setMessage("");
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Não foi possível alterar o tipo da nota");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function createNote(parentId: string | null, type: "text" | "code" = "text") {
     if (!(await flushPendingSave())) return;
     setSearchResults(null);
@@ -1116,9 +1137,6 @@ export default function App(props: { onLogout?: () => void } = {}) {
         <SettingsDialog onClose={() => setSettingsOpen(false)} />
       </Show>
 
-      <Show when={noteTypeOpen()}>
-        <NoteTypeDialog onClose={() => setNoteTypeOpen(false)} onChoose={(type) => { setNoteTypeOpen(false); void createNote(null, type); }} />
-      </Show>
 
       <div class="workspace">
         <Show when={!sidebarCollapsed()}>
@@ -1126,7 +1144,7 @@ export default function App(props: { onLogout?: () => void } = {}) {
           <div class="sidebar-head">
             <div class="sidebar-heading">
               <span>Espaço de trabalho</span>
-              <button class="icon-button" type="button" title="Nova nota" aria-label="Nova nota" disabled={busy()} onClick={() => setNoteTypeOpen(true)}>
+              <button class="icon-button" type="button" title="Nova nota" aria-label="Nova nota" disabled={busy()} onClick={() => void createNote(null)}>
                 <Icon name="plus" size={15} />
               </button>
             </div>
@@ -1257,7 +1275,10 @@ export default function App(props: { onLogout?: () => void } = {}) {
                   <div class="breadcrumbs">
                     <span>Notas</span>
                     <span class="crumb-separator">/</span>
-                    <span>{note()?.type === "code" ? "código" : "texto"}</span>
+                    <label>Tipo: <select aria-label="Tipo da nota" value={note()?.type} disabled={busy()} onChange={event => void changeNoteType(event.currentTarget.value as "text" | "code")}>
+                      <option value="text">Texto</option>
+                      <option value="code">Código</option>
+                    </select></label>
                   </div>
                   <div class="toolbar-actions">
                     <span class={`save-indicator save-${saveState()}`} role="status">{saveStatusText()}</span>
