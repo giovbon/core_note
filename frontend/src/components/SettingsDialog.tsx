@@ -1,0 +1,55 @@
+import { createSignal, onMount } from "solid-js";
+import { api } from "../api";
+
+export default function SettingsDialog(props: { onClose: () => void }) {
+  let dialog!: HTMLDialogElement;
+  const [value, setValue] = createSignal("");
+  const [loading, setLoading] = createSignal(true);
+  const [saving, setSaving] = createSignal(false);
+  const [error, setError] = createSignal("");
+
+  onMount(() => {
+    dialog.showModal();
+    void api.settings().then(settings => setValue(String(settings.maxAttachmentMiB)))
+      .catch(() => setError("Não foi possível carregar as configurações."))
+      .finally(() => setLoading(false));
+  });
+
+  async function save(event: SubmitEvent) {
+    event.preventDefault();
+    const limit = Number(value());
+    if (!Number.isInteger(limit) || limit < 1 || limit > 1024) {
+      setError("Informe um número inteiro entre 1 e 1024 MiB.");
+      return;
+    }
+    setSaving(true);
+    setError("");
+    try {
+      await api.updateSettings({ maxAttachmentMiB: limit });
+      props.onClose();
+    } catch {
+      setError("Não foi possível salvar as configurações.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <dialog ref={dialog} class="settings-dialog" aria-labelledby="settings-title"
+      onCancel={(event) => { event.preventDefault(); if (!saving()) props.onClose(); }}>
+      <form onSubmit={save}>
+        <h2 id="settings-title">Configurações</h2>
+        <label for="attachment-limit">Tamanho máximo por anexo (MiB)</label>
+        <input id="attachment-limit" type="number" min="1" max="1024" step="1" required
+          value={value()} disabled={loading() || saving()}
+          onInput={event => setValue(event.currentTarget.value)} />
+        <p>Aplica-se a novos uploads, inclusive imagens inseridas nas notas. Anexos existentes não são afetados.</p>
+        {error() && <p role="alert" class="settings-error">{error()}</p>}
+        <div class="settings-actions">
+          <button type="button" class="button button-ghost" disabled={saving()} onClick={props.onClose}>Cancelar</button>
+          <button type="submit" class="button button-primary" disabled={loading() || saving() || !value()}>Salvar</button>
+        </div>
+      </form>
+    </dialog>
+  );
+}
