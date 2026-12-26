@@ -1,0 +1,2 @@
+.drawing-editor { margin-top: 1rem; }
+.drawing-canvas { width: 100%; height: min(70vh, 850px); min-height: 400px; border: 1px solid var(--border, #8885); border-radius: 8px; overflow: hidden; }
