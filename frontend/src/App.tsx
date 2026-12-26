@@ -1546,7 +1546,7 @@ export default function App(props: { onLogout?: () => void } = {}) {
                       <For each={backlinks()}>
                         {(item) => (
                           <button type="button" class="backlink-item" onClick={() => void openNote(item.noteId)}>
-                            <Icon name={item.type === "code" ? "code" : "file-text"} size={13} />
+                            <Icon name={item.type === "code" ? "code" : item.type === "drawing" ? "image" : "file-text"} size={13} />
                             <span>{item.title}</span>
                           </button>
                         )}
@@ -1575,7 +1575,7 @@ export default function App(props: { onLogout?: () => void } = {}) {
                       <For each={outgoingLinks()}>
                         {(item) => (
                           <button type="button" class="backlink-item" onClick={() => void openNote(item.noteId)}>
-                            <Icon name={item.type === "code" ? "code" : "file-text"} size={13} />
+                            <Icon name={item.type === "code" ? "code" : item.type === "drawing" ? "image" : "file-text"} size={13} />
                             <span>{item.title}</span>
                           </button>
                         )}
