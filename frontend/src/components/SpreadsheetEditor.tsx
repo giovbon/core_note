@@ -1,0 +1,94 @@
+import { onMount, onCleanup } from "solid-js";
+import { TabulatorFull as Tabulator } from "tabulator-tables";
+import "tabulator-tables/dist/css/tabulator_midnight.min.css";
+import "./SpreadsheetEditor.css";
+
+type Column = { field: string; title: string };
+type Sheet = { version: 1; columns: Column[]; rows: Record<string, string>[] };
+const initial = (): Sheet => ({
+  version: 1,
+  columns: ["A", "B", "C"].map((title, i) => ({ title, field: "c" + i })),
+  rows: Array.from({ length: 5 }, () => ({})),
+});
+
+function parse(value: string): Sheet {
+  try {
+    const s = JSON.parse(value);
+    if (s.version === 1 && Array.isArray(s.columns) && Array.isArray(s.rows)
+      && s.columns.every((c: Column) => typeof c.field === "string" && typeof c.title === "string")
+      && s.rows.every((r: unknown) => r !== null && typeof r === "object" && !Array.isArray(r))) return s;
+  } catch { /* New, empty sheet. */ }
+  return initial();
+}
+
+export default function SpreadsheetEditor(props: { value: string; onChange: (value: string) => void }) {
+  let host!: HTMLDivElement;
+  let table: Tabulator | undefined;
+  let sheet = parse(props.value);
+  let disposed = false;
+
+  function save() {
+    if (!table || disposed) return;
+    sheet.rows = table.getData() as Record<string, string>[];
+    props.onChange(JSON.stringify(sheet));
+  }
+
+  function definitions() {
+    return sheet.columns.map((column) => ({
+      title: column.title, field: column.field, editor: "input", headerSort: false,
+      minWidth: 100, width: 160, resizable: true,
+      headerContextMenu: [
+        { label: "Renomear coluna", action: () => {
+          const name = window.prompt("Nome da coluna", column.title)?.trim();
+          if (!name || !table) return;
+          column.title = name;
+          table.updateColumnDefinition(column.field, { title: name });
+          save();
+        } },
+        { label: "Excluir coluna", action: () => {
+          if (!table || sheet.columns.length <= 1 || !window.confirm("Excluir esta coluna e seus dados?")) return;
+          sheet.rows = table.getData() as Record<string, string>[];
+          sheet.columns = sheet.columns.filter(c => c.field !== column.field);
+          sheet.rows.forEach(row => delete row[column.field]);
+          table.setColumns(definitions());
+          table.replaceData(sheet.rows);
+          save();
+        } },
+      ],
+    }));
+  }
+
+  onMount(() => {
+    table = new Tabulator(host, {
+      data: sheet.rows, columns: definitions(), layout: "fitDataFill",
+      height: "100%", placeholder: "Adicione uma linha",
+      rowHeader: { formatter: "rownum", width: 45, headerSort: false, frozen: true },
+      rowContextMenu: [{ label: "Excluir linha", action: (_event: unknown, row: { delete: () => void }) => {
+        if (window.confirm("Excluir esta linha?")) row.delete();
+      } }],
+    });
+    table.on("cellEdited", save);
+    table.on("rowAdded", save);
+    table.on("rowDeleted", save);
+  });
+  onCleanup(() => { disposed = true; table?.destroy(); });
+
+  function addRow() { if (table) void table.addRow({}); }
+  function addColumn() {
+    if (!table) return;
+    const title = window.prompt("Nome da nova coluna", "Nova coluna")?.trim();
+    if (!title) return;
+    sheet.columns.push({ field: "c_" + crypto.randomUUID(), title });
+    table.setColumns(definitions());
+    save();
+  }
+
+  return <section class="spreadsheet-editor">
+    <div class="spreadsheet-toolbar">
+      <button class="button" type="button" onClick={addRow}>+ Linha</button>
+      <button class="button" type="button" onClick={addColumn}>+ Coluna</button>
+      <small>Clique direito no cabeçalho ou na linha para opções.</small>
+    </div>
+    <div class="spreadsheet-grid" ref={host} />
+  </section>;
+}
