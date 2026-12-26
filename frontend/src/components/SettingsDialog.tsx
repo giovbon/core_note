@@ -16,29 +16,34 @@ export default function SettingsDialog(props: { onClose: () => void }) {
       .finally(() => setLoading(false));
   });
 
-  async function save(event: SubmitEvent) {
-    event.preventDefault();
+  let pending: Promise<void> = Promise.resolve();
+  let revision = 0;
+
+  function save() {
     const limit = Number(value());
     if (!Number.isInteger(limit) || limit < 1 || limit > 1024) {
       setError("Informe um número inteiro entre 1 e 1024 MiB.");
       return;
     }
+    const current = ++revision;
     setSaving(true);
     setError("");
-    try {
-      await api.updateSettings({ maxAttachmentMiB: limit });
-      props.onClose();
-    } catch {
-      setError("Não foi possível salvar as configurações.");
-    } finally {
-      setSaving(false);
-    }
+    pending = pending.then(async () => {
+      if (current !== revision) return;
+      try {
+        await api.updateSettings({ maxAttachmentMiB: limit });
+      } catch {
+        setError("Não foi possível salvar as configurações.");
+      } finally {
+        if (current === revision) setSaving(false);
+      }
+    });
   }
 
   return (
     <dialog ref={dialog} class="settings-dialog" aria-labelledby="settings-title"
       onCancel={(event) => { event.preventDefault(); if (!saving()) props.onClose(); }}>
-      <form class="settings-layout" onSubmit={save}>
+      <div class="settings-layout">
         <header class="settings-header">
           <h2 id="settings-title">Configurações</h2>
           <button type="button" class="button button-ghost" aria-label="Fechar configurações"
@@ -55,8 +60,8 @@ export default function SettingsDialog(props: { onClose: () => void }) {
             {section() === "attachments" && <>
             <label for="attachment-limit">Tamanho máximo por anexo (MiB)</label>
             <input id="attachment-limit" type="number" min="1" max="1024" step="1" required
-              value={value()} disabled={loading() || saving()}
-              onInput={event => setValue(event.currentTarget.value)} />
+              value={value()} disabled={loading()}
+              onInput={event => { setValue(event.currentTarget.value); save(); }} />
             <p>Aplica-se a novos uploads, inclusive imagens inseridas nas notas. Anexos existentes não são afetados.</p>
             </>}
             {section() === "export" && <>
@@ -67,10 +72,10 @@ export default function SettingsDialog(props: { onClose: () => void }) {
           </section>
         </div>
         <footer class="settings-actions">
-          <button type="button" class="button button-ghost" disabled={saving()} onClick={props.onClose}>Cancelar</button>
-          <button type="submit" class="button button-primary" disabled={loading() || saving() || !value()}>Salvar</button>
+          <span role="status">{saving() ? "Salvando…" : "Salvamento automático"}</span>
+          <button type="button" class="button button-ghost" disabled={saving()} onClick={props.onClose}>Fechar</button>
         </footer>
-      </form>
+      </div>
     </dialog>
   );
 }
