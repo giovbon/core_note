@@ -5,6 +5,7 @@ import RichTextEditor from "./components/RichTextEditor";
 import CodeMirrorEditor from "./components/CodeMirrorEditor";
 import { Icon } from "./components/Icons";
 import ChildNotes from "./components/ChildNotes";
+import SettingsDialog from "./components/SettingsDialog";
 
 const ROOT_TREE_KEY = "__root__";
 const TREE_PAGE_SIZE = 200;
@@ -92,6 +93,7 @@ function persistStoredBoolean(key: string, value: boolean) {
 }
 
 export default function App(props: { onLogout?: () => void } = {}) {
+  const [settingsOpen, setSettingsOpen] = createSignal(false);
   const [childOrderRevision, setChildOrderRevision] = createSignal(0);
   const [treeCollections, setTreeCollections] = createSignal<Record<string, TreeCollection>>({});
   const rootNodes = createMemo(() => treeCollections()[ROOT_TREE_KEY]?.items ?? []);
@@ -1113,6 +1115,9 @@ export default function App(props: { onLogout?: () => void } = {}) {
           <button class="button button-primary" type="button" disabled={busy()} onClick={() => createNote(null)}>
             <Icon name="plus" size={14} /><span>Nova nota</span>
           </button>
+          <button class="button button-ghost" type="button" onClick={() => setSettingsOpen(true)}>
+            Configurações
+          </button>
           <Show when={props.onLogout}>
             <button class="button button-ghost session-logout" type="button" title="Encerrar sessão" onClick={() => void props.onLogout?.()}>
               <Icon name="log-out" size={14} /><span>Sair</span>
@@ -1120,6 +1125,9 @@ export default function App(props: { onLogout?: () => void } = {}) {
           </Show>
         </div>
       </header>
+      <Show when={settingsOpen()}>
+        <SettingsDialog onClose={() => setSettingsOpen(false)} />
+      </Show>
 
       <div class="workspace">
         <Show when={!sidebarCollapsed()}>
