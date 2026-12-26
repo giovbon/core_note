@@ -108,6 +108,10 @@ export interface Attribute {
   updatedAt: string;
 }
 
+export interface AppSettings {
+  maxAttachmentMiB: number;
+}
+
 export interface AuthStatus {
   enabled: boolean;
   authenticated: boolean;
@@ -198,6 +202,12 @@ async function requestAll<T>(path: string): Promise<T[]> {
 }
 
 export const api = {
+  settings(): Promise<AppSettings> {
+    return request<AppSettings>("/api/settings");
+  },
+  updateSettings(settings: AppSettings): Promise<AppSettings> {
+    return request<AppSettings>("/api/settings", { method: "PUT", body: JSON.stringify(settings) });
+  },
   authStatus(): Promise<AuthStatus> {
     return request<AuthStatus>("/api/auth/status");
   },
