@@ -20,7 +20,7 @@ func (s *Server) notePath(w http.ResponseWriter, r *http.Request) {
  WITH RECURSIVE paths(note_id,parent_id,notes,branches,visited,depth) AS (
    SELECT b.child_id,b.parent_id,b.child_id,b.id,'|'||b.child_id||'|',1
    FROM branches b JOIN notes n ON n.id=b.child_id
-   WHERE b.child_id=? AND n.is_deleted=0
+   WHERE b.child_id=? AND n.is_deleted=0 AND (? = '' OR b.id=?)
    UNION ALL
    SELECT b.child_id,b.parent_id,b.child_id||','||p.notes,b.id||','||p.branches,
           p.visited||b.child_id||'|',p.depth+1
@@ -30,7 +30,7 @@ func (s *Server) notePath(w http.ResponseWriter, r *http.Request) {
  )
  SELECT notes,branches FROM paths WHERE parent_id IS NULL
  ORDER BY depth,branches LIMIT 1
- `, r.PathValue("id")).Scan(&notes,&branches)
+ `, r.PathValue("id"), r.URL.Query().Get("branchId"), r.URL.Query().Get("branchId")).Scan(&notes,&branches)
  if errors.Is(err,sql.ErrNoRows) { writeError(w,404,"path_not_found","Caminho da nota não encontrado"); return }
  if err != nil { writeError(w,500,"database_error","Não foi possível localizar a nota"); return }
  ns,bs := strings.Split(notes,","),strings.Split(branches,",")
