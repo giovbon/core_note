@@ -9,6 +9,7 @@ import SettingsDialog from "./components/SettingsDialog";
 import NoteTypeDialog, { type NoteType } from "./components/NoteTypeDialog";
 import DrawingEditor from "./components/DrawingEditor";
 import SpreadsheetEditor from "./components/SpreadsheetEditor";
+import MindMapEditor from "./components/MindMapEditor";
 
 const ROOT_TREE_KEY = "__root__";
 const TREE_PAGE_SIZE = 200;
@@ -137,6 +138,16 @@ export default function App(props: { onLogout?: () => void } = {}) {
       onCleanup(() => window.removeEventListener("keydown", close));
     },
   );
+  const [mapTitleCollapsed, setMapTitleCollapsed] = createSignal(false);
+  function mapTitleKey() { return "notes-core.mindmap-title-collapsed." + (selectedId() ?? ""); }
+  createEffect(() => mapTitleKey(), (key) => {
+    try { setMapTitleCollapsed(localStorage.getItem(key) === "true"); } catch { setMapTitleCollapsed(false); }
+  });
+  function toggleMapTitle() {
+    const next = !mapTitleCollapsed();
+    setMapTitleCollapsed(next);
+    try { localStorage.setItem(mapTitleKey(), String(next)); } catch { /* storage unavailable */ }
+  }
   const [sheetTitleCollapsed, setSheetTitleCollapsed] = createSignal(false);
   function sheetTitleKey() { return "notes-core.sheet-title-collapsed." + (selectedId() ?? ""); }
   createEffect(
@@ -727,7 +738,7 @@ export default function App(props: { onLogout?: () => void } = {}) {
             parentId,
           }
         : {
-            title: type === "drawing" ? "Novo desenho" : type === "spreadsheet" ? "Nova planilha" : "Novo código",
+            title: type === "drawing" ? "Novo desenho" : type === "spreadsheet" ? "Nova planilha" : type === "mindmap" ? "Novo mapa mental" : "Novo código",
             type,
             content: "",
             parentId,
@@ -1344,7 +1355,7 @@ export default function App(props: { onLogout?: () => void } = {}) {
                     </Show>
                   </div>
                 </div>
-                <article class={note()?.type === "drawing" ? `note-editor drawing-note${drawingExpanded() ? " drawing-expanded" : ""}` : note()?.type === "spreadsheet" ? "note-editor spreadsheet-note" : note()?.type === "code" ? "note-editor code-note" : "note-editor"}>
+                <article class={note()?.type === "drawing" ? `note-editor drawing-note${drawingExpanded() ? " drawing-expanded" : ""}` : note()?.type === "mindmap" ? `note-editor mindmap-note${drawingExpanded() ? " mindmap-expanded" : ""}` : note()?.type === "spreadsheet" ? "note-editor spreadsheet-note" : note()?.type === "code" ? "note-editor code-note" : "note-editor"}>
                   <Show when={note()?.type === "drawing"}>
                     <div class="drawing-title-bar">
                       <button class="icon-button" type="button" aria-label={drawingTitleCollapsed() ? "Exibir título" : "Recolher título"} aria-expanded={drawingTitleCollapsed() ? "false" : "true"} title={drawingTitleCollapsed() ? "Exibir título" : "Recolher título"} onClick={toggleDrawingTitle}>
@@ -1356,6 +1367,21 @@ export default function App(props: { onLogout?: () => void } = {}) {
                       </Show>
                       <Show when={drawingTitleCollapsed()}><span class="drawing-title-label">{title()}</span></Show>
                       <button class="icon-button drawing-expand-button" type="button" aria-label={drawingExpanded() ? "Sair da nota cheia" : "Editar em nota cheia"} title={drawingExpanded() ? "Sair da nota cheia (Esc)" : "Editar em nota cheia"} aria-pressed={drawingExpanded() ? "true" : "false"} onClick={() => setDrawingExpanded(!drawingExpanded())}>
+                        <Icon name={drawingExpanded() ? "minimize" : "maximize"} size={18} />
+                      </button>
+                    </div>
+                  </Show>
+                  <Show when={note()?.type === "mindmap"}>
+                    <div class="drawing-title-bar">
+                      <button class="icon-button" type="button" aria-label={mapTitleCollapsed() ? "Exibir título" : "Recolher título"} aria-expanded={!mapTitleCollapsed()} onClick={toggleMapTitle}>
+                        <Icon name={mapTitleCollapsed() ? "chevron-down" : "chevron-up"} size={18} />
+                      </button>
+                      <Show when={!mapTitleCollapsed()}>
+                        <input class="title-input" aria-label="Título da nota" placeholder="Sem título" value={title()} onInput={(event) => { const value = event.currentTarget.value; setTitle(value); const id = selectedId(); if (id) setTitleOverrides((items) => ({ ...items, [id]: value })); markDirty(); }} />
+                        <div class="note-meta">{note()?.updatedAt ? `Atualizada em ${new Date(note()!.updatedAt).toLocaleString("pt-BR")}` : ""}</div>
+                      </Show>
+                      <Show when={mapTitleCollapsed()}><span class="drawing-title-label">{title()}</span></Show>
+                      <button class="icon-button drawing-expand-button" type="button" aria-label={drawingExpanded() ? "Sair da nota cheia" : "Editar em nota cheia"} title={drawingExpanded() ? "Sair da nota cheia (Esc)" : "Editar em nota cheia"} onClick={() => setDrawingExpanded(!drawingExpanded())}>
                         <Icon name={drawingExpanded() ? "minimize" : "maximize"} size={18} />
                       </button>
                     </div>
@@ -1372,10 +1398,11 @@ export default function App(props: { onLogout?: () => void } = {}) {
                       <Show when={sheetTitleCollapsed()}><span class="drawing-title-label">{title()}</span></Show>
                     </div>
                   </Show>
-                  <Show when={note()?.type !== "drawing" && note()?.type !== "spreadsheet"}>
+                  <Show when={note()?.type !== "drawing" && note()?.type !== "spreadsheet" && note()?.type !== "mindmap"}>
                   <input class="title-input" aria-label="Título da nota" placeholder="Sem título" value={title()} onInput={(event) => { const value = event.currentTarget.value; setTitle(value); const id = selectedId(); if (id) setTitleOverrides((items) => ({ ...items, [id]: value })); markDirty(); }} />
                   <div class="note-meta">{note()?.updatedAt ? `Atualizada em ${new Date(note()!.updatedAt).toLocaleString("pt-BR")}` : ""}</div>
                   </Show>
+                  <Show when={note()?.type === "mindmap"} fallback={
                   <Show when={note()?.type === "spreadsheet"} fallback={
                   <Show when={note()?.type === "drawing"} fallback={
                     <Show when={note()?.type === "text"} fallback={
@@ -1415,6 +1442,11 @@ export default function App(props: { onLogout?: () => void } = {}) {
                   }>
                     <Show when={note()?.id ? `${note()!.id}:${drawingRevision()}` : undefined} keyed>{(key) => (
                       <SpreadsheetEditor value={content()} onChange={(value) => { setContent(value); markDirty(); }} />
+                    )}</Show>
+                  </Show>
+                  }>
+                    <Show when={note()?.id ? `${note()!.id}:${drawingRevision()}` : undefined} keyed>{() => (
+                      <MindMapEditor value={content()} title={title()} onChange={(value) => { setContent(value); markDirty(); }} onError={setMessage} />
                     )}</Show>
                   </Show>
                   <Show when={note()?.type !== "code" && note()?.type !== "drawing" && note()?.type !== "spreadsheet" && note()?.id ? `${note()!.id}:${childOrderRevision()}` : undefined} keyed>{(key) => <ChildNotes id={key.slice(0, key.lastIndexOf(":"))} titleOverrides={titleOverrides} onOpen={(child) => void openNote(child)} />}</Show>
@@ -1615,7 +1647,7 @@ export default function App(props: { onLogout?: () => void } = {}) {
                       <For each={backlinks()}>
                         {(item) => (
                           <button type="button" class="backlink-item" onClick={() => void openNote(item.noteId)}>
-                            <Icon name={item.type === "code" ? "code" : item.type === "drawing" ? "image" : item.type === "spreadsheet" ? "table" : "file-text"} size={13} />
+                            <Icon name={item.type === "code" ? "code" : item.type === "drawing" ? "image" : item.type === "spreadsheet" ? "table" : item.type === "mindmap" ? "link" : "file-text"} size={13} />
                             <span>{item.title}</span>
                           </button>
                         )}
