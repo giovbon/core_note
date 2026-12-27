@@ -625,7 +625,9 @@ export default function App(props: { onLogout?: () => void } = {}) {
     setTitle(remote.title);
     setContent(remote.content);
     setDrawingRevision((revision) => revision + 1);
-    setRichDocument(remote.document ?? null);
+    const parsedFrontmatter = extractFrontmatter(remote.document ?? null);
+    setFrontmatter(parsedFrontmatter.metadata);
+    setRichDocument(parsedFrontmatter.document);
     setTitleOverrides((items) => ({ ...items, [remote.id]: remote.title }));
     setConflictRemote(null);
     editRevision = 0;
@@ -1496,7 +1498,7 @@ export default function App(props: { onLogout?: () => void } = {}) {
                     </Show>
                   }>
                     <>
-                    <FrontmatterEditor value={frontmatter()} onChange={(value) => { setFrontmatter(value); markDirty(); }} />
+                    <FrontmatterEditor noteId={note()?.id ?? ""} value={frontmatter()} onChange={(value) => { setFrontmatter(value); markDirty(); }} />
                     <RichTextEditor
                       onOpenNote={(id) => void openNote(id)}
                       onCreateNote={createNoteFromLink}

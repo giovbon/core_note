@@ -1,11 +1,22 @@
-import { For, Show, createMemo, createSignal } from "solid-js";
+import { For, Show, createMemo, createSignal, createEffect } from "solid-js";
 import { parse, stringify } from "yaml";
 
-type Props = { value: Record<string, unknown>; onChange: (value: Record<string, unknown>) => void };
+type Props = { noteId: string; value: Record<string, unknown>; onChange: (value: Record<string, unknown>) => void };
 const printable = (value: unknown) => value == null ? "" : typeof value === "string" ? value : typeof value === "object" ? Array.isArray(value) ? value.join(", ") : stringify(value).trim() : String(value);
 
 export default function FrontmatterEditor(props: Props) {
   const [collapsed, setCollapsed] = createSignal(false);
+  createEffect(() => {
+    const id = props.noteId;
+    try { setCollapsed(localStorage.getItem("notes-core.frontmatter-collapsed." + id) === "1"); }
+    catch { setCollapsed(false); }
+  });
+  function toggleCollapsed() {
+    const next = !collapsed();
+    setCollapsed(next);
+    try { localStorage.setItem("notes-core.frontmatter-collapsed." + props.noteId, next ? "1" : "0"); }
+    catch { /* storage unavailable */ }
+  }
   const [rawMode, setRawMode] = createSignal(false);
   const [raw, setRaw] = createSignal("");
   const [error, setError] = createSignal("");
@@ -29,7 +40,7 @@ export default function FrontmatterEditor(props: Props) {
   }
   return <section class="frontmatter-panel" aria-label="Propriedades da nota">
     <header class="frontmatter-header">
-      <button class="frontmatter-collapse" type="button" onClick={() => setCollapsed(!collapsed())} aria-expanded={!collapsed()}>
+      <button class="frontmatter-collapse" type="button" onClick={toggleCollapsed} aria-expanded={!collapsed()}>
         <span>{collapsed() ? "▸" : "▾"}</span><span>Propriedades</span><span class="frontmatter-count">{entries().length}</span>
       </button>
       <div class="frontmatter-actions">
