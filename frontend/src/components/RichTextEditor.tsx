@@ -1,6 +1,9 @@
 import { createEffect, createMemo, createSignal, For, onCleanup, onSettled, Show } from "solid-js";
 import { Editor, Mark, Node, mergeAttributes } from "@tiptap/core";
 import StarterKit from "@tiptap/starter-kit";
+import { NoteTable, NoteTableRow, NoteTableHeader, NoteTableCell } from "./NoteTable";
+import { markdownDocument } from "../markdownDocument";
+import "./NoteTable.css";
 import { api, type NoteSuggestion, type ProseMirrorDocument } from "../api";
 import { Icon } from "./Icons";
 
@@ -328,6 +331,7 @@ export default function RichTextEditor(props: Props) {
       extensions: [
         InternalLink,
         InlineImage,
+        NoteTable, NoteTableRow, NoteTableHeader, NoteTableCell,
         StarterKit.configure({
           // External links are supported by the document schema.
           underline: false,
@@ -343,6 +347,13 @@ export default function RichTextEditor(props: Props) {
           event.preventDefault();
           const text = event.clipboardData?.getData("text/plain");
           if (!text) return true;
+          if (text.includes("|")) {
+            const doc = markdownDocument(text, window.location.href);
+            if (doc.content.some(node => node.type === "table")) {
+              view.dispatch(view.state.tr.replaceSelection(view.state.schema.nodeFromJSON(doc).slice(0)).scrollIntoView());
+              return true;
+            }
+          }
           const lines = text.replace(/\r\n?/g, "\n").split("\n");
           const paragraphs = lines.map((line) => ({
             type: "paragraph",
