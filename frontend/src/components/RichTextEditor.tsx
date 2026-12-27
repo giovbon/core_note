@@ -329,8 +329,7 @@ export default function RichTextEditor(props: Props) {
         InternalLink,
         InlineImage,
         StarterKit.configure({
-          // Keep the editor output inside the backend's v1 document schema.
-          link: false,
+          // External links are supported by the document schema.
           underline: false,
         }),
       ],
