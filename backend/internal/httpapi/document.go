@@ -58,7 +58,7 @@ func validateDocumentNode(raw []byte, context string, depth int, state *document
 
 	allowed := []string{"type"}
 	switch nodeType {
-	case "doc", "paragraph", "bulletList", "listItem", "blockquote":
+	case "doc", "paragraph", "bulletList", "listItem", "blockquote", "table", "tableRow", "tableCell", "tableHeader":
 		allowed = append(allowed, "content")
 	case "heading", "orderedList", "codeBlock", "image":
 		allowed = append(allowed, "attrs", "content")
@@ -89,6 +89,16 @@ func validateDocumentNode(raw []byte, context string, depth int, state *document
 				return err
 			}
 		}
+	case "table", "tableRow", "tableCell", "tableHeader":
+		expected := map[string]string{"table":"block", "tableRow":"tableRow", "tableCell":"tableCell", "tableHeader":"tableCell"}[nodeType]
+		if context != expected { return fmt.Errorf("invalid %s position", nodeType) }
+		children, err := documentChildren(object, true)
+		if err != nil { return err }
+		next := map[string]string{"table":"tableRow", "tableRow":"tableCell", "tableCell":"block", "tableHeader":"block"}[nodeType]
+		for _, child := range children {
+			if err := validateDocumentNode(child, next, depth+1, state); err != nil { return err }
+		}
+		appendDocumentNewline(state)
 	case "paragraph", "heading":
 		if context != "block" {
 			return fmt.Errorf("%s node is only valid in a block position", nodeType)
