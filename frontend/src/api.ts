@@ -26,7 +26,8 @@ export interface TreePage {
 
 export type ProseMirrorMark =
   | { type: "bold" | "italic" | "strike" | "code" }
-  | { type: "internalLink"; attrs: { noteId: string } };
+  | { type: "internalLink"; attrs: { noteId: string } }
+  | { type: "link"; attrs: { href: string; target?: string; rel?: string } };
 
 export interface ProseMirrorNode {
   type:
