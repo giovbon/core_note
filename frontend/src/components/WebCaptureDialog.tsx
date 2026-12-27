@@ -1,5 +1,5 @@
 import "./WebCaptureDialog.css";
-import { createSignal, Show } from "solid-js";
+import { createSignal, Show, onSettled } from "solid-js";
 import { api, type ProseMirrorDocument, type Note } from "../api";
 
 function documentFromMarkdown(markdown: string, source: string): ProseMirrorDocument {
@@ -15,6 +15,8 @@ function documentFromMarkdown(markdown: string, source: string): ProseMirrorDocu
 }
 
 export default function WebCaptureDialog(props: { onClose: () => void; onCaptured: (note: Note) => Promise<void> }) {
+  let dialog!: HTMLDialogElement;
+  onSettled(() => dialog.showModal());
   const [url, setUrl] = createSignal("");
   const [busy, setBusy] = createSignal(false);
   const [error, setError] = createSignal("");
@@ -52,15 +54,25 @@ export default function WebCaptureDialog(props: { onClose: () => void; onCapture
     } catch (e) { setError(e instanceof Error ? e.message : "Falha na captura"); }
     finally { setBusy(false); }
   }
-  return <div class="web-capture-backdrop" onClick={() => { if (!busy()) props.onClose(); }}>
-    <section class="web-capture-dialog" role="dialog" aria-modal="true" aria-label="Capturar página web" onClick={e => e.stopPropagation()}>
-      <h2>Capturar página web</h2>
-      <p>A página será salva em jornal/AAAA/MM/DD.</p>
+  return <dialog ref={dialog} class="web-capture-dialog" aria-labelledby="capture-title"
+    onCancel={e => { e.preventDefault(); if (!busy()) props.onClose(); }}
+    onClick={e => { if (e.target === dialog && !busy()) props.onClose(); }}>
+    <div class="capture-panel">
+      <header class="capture-header">
+        <div class="capture-symbol" aria-hidden="true">↗</div>
+        <div><h2 id="capture-title">Capturar página web</h2><p>Salve o conteúdo de uma página como nota.</p></div>
+        <button class="capture-close" type="button" aria-label="Fechar" disabled={busy()} onClick={props.onClose}>×</button>
+      </header>
       <form onSubmit={e => { e.preventDefault(); void capture(); }}>
-        <input type="url" required placeholder="https://..." value={url()} onInput={e => setUrl(e.currentTarget.value)} disabled={busy()} autofocus />
+        <label for="capture-url">Endereço da página</label>
+        <input id="capture-url" type="url" required placeholder="https://exemplo.com/artigo" value={url()} onInput={e => setUrl(e.currentTarget.value)} disabled={busy()} autofocus />
+        <div class="capture-destination"><span>Destino</span><code>jornal/AAAA/MM/DD</code></div>
         <Show when={error()}><p role="alert">{error()}</p></Show>
-        <div class="dialog-actions"><button type="button" disabled={busy()} onClick={props.onClose}>Cancelar</button><button type="submit" disabled={busy()}>{busy() ? "Capturando..." : "Capturar"}</button></div>
+        <footer class="capture-actions">
+          <button class="capture-cancel" type="button" disabled={busy()} onClick={props.onClose}>Cancelar</button>
+          <button class="capture-submit" type="submit" disabled={busy()}>{busy() ? "Capturando..." : "Capturar página"}</button>
+        </footer>
       </form>
-    </section>
-  </div>;
+    </div>
+  </dialog>;
 }
