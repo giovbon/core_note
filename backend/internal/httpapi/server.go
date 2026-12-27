@@ -68,6 +68,7 @@ func newServerHandler(db *sql.DB, static fs.FS, blobDir string, auth *authManage
 
 func (s *Server) routes() {
 	s.mux.HandleFunc("GET /api/health", s.health)
+	s.mux.HandleFunc("POST /api/web/capture", s.fetchWebPage)
 	s.mux.HandleFunc("GET /api/auth/status", s.authStatus)
 	s.mux.HandleFunc("POST /api/auth/login", s.authLogin)
 	s.mux.HandleFunc("POST /api/auth/logout", s.authLogout)
