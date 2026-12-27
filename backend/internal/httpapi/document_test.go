@@ -187,3 +187,11 @@ func TestValidateAndProjectDocumentWithInlineImage(t *testing.T) {
 	if err != nil { t.Fatalf("validate inline image document: %v", err) }
 	if projection != "Before diagram.png after" { t.Fatalf("projection = %q", projection) }
 }
+
+func TestCapturedExternalLinkDocument(t *testing.T) {
+ raw := json.RawMessage(`{"type":"doc","content":[{"type":"paragraph","content":[{"type":"text","text":"Oasis","marks":[{"type":"bold"},{"type":"link","attrs":{"href":"https://pt.wikipedia.org/wiki/Oasis","target":"_blank","rel":"noopener noreferrer"}}]}]}]}`)
+ _, text, err := validateAndProjectDocument(raw)
+ if err != nil || text != "Oasis" { t.Fatalf("external link rejected: %v, text=%q", err, text) }
+ bad := json.RawMessage(`{"type":"doc","content":[{"type":"paragraph","content":[{"type":"text","text":"bad","marks":[{"type":"link","attrs":{"href":"javascript:alert(1)"}}]}]}]}`)
+ if _, _, err := validateAndProjectDocument(bad); err == nil { t.Fatal("unsafe link accepted") }
+}
