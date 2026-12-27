@@ -31,6 +31,7 @@
     "@excalidraw/excalidraw": "0.18.0",
     "react": "18.3.1",
     "react-dom": "18.3.1",
+    "mind-elixir": "6.0.4",
     "tabulator-tables": "6.3.1"
   },
   "devDependencies": {
