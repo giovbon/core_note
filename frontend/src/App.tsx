@@ -113,6 +113,7 @@ export default function App(props: { onLogout?: () => void } = {}) {
   const [pdfHeaderCollapsed, setPdfHeaderCollapsed] = createSignal(initialStoredBoolean(PDF_HEADER_COLLAPSED_STORAGE_KEY));
   const [inspectorOpen, setInspectorOpen] = createSignal(typeof window === "undefined" || window.innerWidth >= 1180);
   const [selectedId, setSelectedId] = createSignal<string | null>(null);
+  const [selectedBranchId, setSelectedBranchId] = createSignal<string | null>(null);
   const [selectedAttachment, setSelectedAttachment] = createSignal<Attachment | null>(null);
   const [treeMenu, setTreeMenu] = createSignal<TreeMenuAnchor | null>(null);
   const [expandedBranches, setExpandedBranches] = createSignal<Set<string>>(new Set());
@@ -661,8 +662,59 @@ export default function App(props: { onLogout?: () => void } = {}) {
     }
   }
 
+  async function revealNote(id: string, request: number, preferredBranch?: string) {
+    try {
+      const path = await api.notePath(id);
+      if (request !== openRequest) return;
+      let parent: string | null = null;
+      for (const step of path) {
+        const key = treeKey(parent);
+        // A refresh may already be in flight. Wait for it before paging.
+        while (treeCollections()[key]?.loading) {
+          await new Promise<void>(resolve => window.setTimeout(resolve, 20));
+          if (request !== openRequest) return;
+        }
+        let collection = treeCollections()[key];
+        if (!collection?.loaded) {
+          await loadTreePage(parent);
+          collection = treeCollections()[key];
+        }
+        while (collection && !collection.items.some(item => item.branchId === step.branchId) &&
+               !collection.error && collection.items.length < collection.total) {
+          const before = collection.items.length;
+          await loadTreePage(parent);
+          if (request !== openRequest) return;
+          collection = treeCollections()[key];
+          if (!collection || collection.items.length <= before) break;
+        }
+        if (!collection?.items.some(item => item.branchId === step.branchId)) return;
+        if (step.noteId !== id) setBranchExpanded(step.branchId, true);
+        parent = step.noteId;
+      }
+      if (request !== openRequest) return;
+      setSelectedBranchId(path[path.length - 1]?.branchId ?? null);
+      window.requestAnimationFrame(() => {
+        if (request !== openRequest || !treeViewport) return;
+        const index = visibleTreeEntries().findIndex(entry => entry.kind === "note" && entry.node.branchId === selectedBranchId());
+        if (index < 0) return;
+        const top = index * TREE_ROW_HEIGHT;
+        const height = treeViewport.clientHeight;
+        if (top < treeViewport.scrollTop || top + TREE_ROW_HEIGHT > treeViewport.scrollTop + height) {
+          treeViewport.scrollTop = Math.max(0, top - height / 2);
+          setScrollTop(treeViewport.scrollTop);
+        }
+      });
+    } catch (error) {
+      if (request === openRequest) setMessage(error instanceof Error ? error.message : "Não foi possível localizar a nota na árvore");
+    }
+  }
+
   async function openNote(id: string) {
-    if (id === selectedId() && !selectedAttachment()) return;
+    if (id === selectedId() && !selectedAttachment()) {
+      const request = ++openRequest;
+      await revealNote(id, request);
+      return;
+    }
     const request = ++openRequest;
     if (!(await flushPendingSave())) return;
     if (request !== openRequest) return;
@@ -698,6 +750,7 @@ export default function App(props: { onLogout?: () => void } = {}) {
       setConflictRemote(null);
       setSaveState("saved");
       setSearchResults(null);
+      await revealNote(id, request);
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "Não foi possível abrir a nota");
     }
@@ -1227,7 +1280,7 @@ export default function App(props: { onLogout?: () => void } = {}) {
                         isExpanded={expandedBranches().has(entry.node.branchId)}
                         canExpand={entry.node.hasChildren || entry.node.hasAttachments || (treeCollections()[entry.node.noteId]?.total ?? 0) > 0}
                         loading={treeCollections()[entry.node.noteId]?.loading ?? false}
-                        selectedId={selectedId}
+                        selectedId={() => selectedBranchId() === entry.node.branchId ? selectedId() : null}
                         titleOverrides={titleOverrides}
                         onExpandedChange={toggleTreeBranch}
                         onSelect={(id) => void openNote(id)}
