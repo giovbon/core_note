@@ -60,6 +60,22 @@ function toDocument(document: ProseMirrorDocument | null | undefined, text: stri
   };
 }
 
+// Tiptap adds default presentation attributes (notably link.class) to JSON.
+// Persist only attributes supported by the note document schema.
+function toPersistedDocument(document: ProseMirrorDocument): ProseMirrorDocument {
+  function clean(node: any): any {
+    const result = { ...node };
+    if (node.content) result.content = node.content.map(clean);
+    if (node.marks) result.marks = node.marks.map((mark: any) => {
+      if (mark.type !== "link") return mark;
+      const { href, target, rel } = mark.attrs ?? {};
+      return { type: "link", attrs: { href, ...(target != null ? { target } : {}), ...(rel != null ? { rel } : {}) } };
+    });
+    return result;
+  }
+  return clean(document) as ProseMirrorDocument;
+}
+
 type SuggestMode = "trigger" | "wrap" | "slash";
 
 export default function RichTextEditor(props: Props) {
@@ -432,7 +448,7 @@ export default function RichTextEditor(props: Props) {
         },
       },
       onUpdate: ({ editor: current }) => {
-        props.onChange(current.getJSON() as ProseMirrorDocument);
+        props.onChange(toPersistedDocument(current.getJSON() as ProseMirrorDocument));
         syncTriggerSuggestion(current);
       },
       onSelectionUpdate: ({ editor: current }) => {
