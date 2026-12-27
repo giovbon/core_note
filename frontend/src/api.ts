@@ -256,6 +256,10 @@ export const api = {
   setNoteView(id: string, view: NoteView): Promise<{ view: NoteView }> {
     return request(`/api/notes/${encodeURIComponent(id)}/view`, { method: "PUT", body: JSON.stringify({ view }) });
   },
+  notePath(id: string, branchId?: string): Promise<{ noteId: string; branchId: string }[]> {
+    const query = branchId ? `?branchId=${encodeURIComponent(branchId)}` : "";
+    return request(`/api/notes/${encodeURIComponent(id)}/path${query}`);
+  },
   note(id: string): Promise<Note> {
     return request<Note>(`/api/notes/${encodeURIComponent(id)}`);
   },
