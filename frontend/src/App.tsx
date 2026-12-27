@@ -664,7 +664,7 @@ export default function App(props: { onLogout?: () => void } = {}) {
 
   async function revealNote(id: string, request: number, preferredBranch?: string) {
     try {
-      const path = await api.notePath(id);
+      const path = await api.notePath(id, preferredBranch);
       if (request !== openRequest) return;
       let parent: string | null = null;
       for (const step of path) {
@@ -709,10 +709,10 @@ export default function App(props: { onLogout?: () => void } = {}) {
     }
   }
 
-  async function openNote(id: string) {
+  async function openNote(id: string, branchId?: string) {
     if (id === selectedId() && !selectedAttachment()) {
       const request = ++openRequest;
-      await revealNote(id, request);
+      await revealNote(id, request, branchId);
       return;
     }
     const request = ++openRequest;
@@ -757,6 +757,7 @@ export default function App(props: { onLogout?: () => void } = {}) {
   }
 
   async function openAttachment(item: Attachment) {
+    ++openRequest;
     if (!(await flushPendingSave())) return;
     cancelAutoSaveTimer();
     noteSession += 1;
@@ -1283,7 +1284,7 @@ export default function App(props: { onLogout?: () => void } = {}) {
                         selectedId={() => selectedBranchId() === entry.node.branchId ? selectedId() : null}
                         titleOverrides={titleOverrides}
                         onExpandedChange={toggleTreeBranch}
-                        onSelect={(id) => void openNote(id)}
+                        onSelect={(id, branchId) => void openNote(id, branchId)}
                         onOpenMenu={setTreeMenu}
                         onMoveBranch={moveBranch}
                         onMoveAttachment={(attachmentId, parentId) => moveAttachmentById(attachmentId, parentId)}
