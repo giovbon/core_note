@@ -135,7 +135,7 @@ export default function TreeItem(props: Props) {
           title={nodeTitle()}
         >
           <span class="tree-icon">
-            <Icon name={props.node.type === "code" ? "code" : props.node.type === "drawing" ? "image" : props.node.type === "spreadsheet" ? "table" : "file-text"} size={14} />
+            <Icon name={props.node.type === "code" ? "code" : props.node.type === "drawing" ? "image" : props.node.type === "spreadsheet" ? "table" : props.node.type === "mindmap" ? "link" : "file-text"} size={14} />
           </span>
           <span class="tree-title">{nodeTitle()}</span>
         </button>
