@@ -1,8 +1,9 @@
-import { onSettled, onCleanup } from "solid-js";
+import { onMount, onCleanup, createSignal } from "solid-js";
 import "./MindMapEditor.css";
 
 export default function MindMapEditor(props: { value: string; title: string; onChange: (value: string) => void; onError: (message: string) => void }) {
   let host!: HTMLDivElement;
+  const [ready, setReady] = createSignal(false);
   let disposed = false;
   let instance: InstanceType<typeof import("mind-elixir").default> | undefined;
   let timer: number | undefined;
@@ -37,7 +38,10 @@ export default function MindMapEditor(props: { value: string; title: string; onC
           cssVar: { "--main-color": "#ffffff", "--main-bgcolor": "#39435c", "--color": "#d5d9e2", "--bgcolor": "#171a21" },
         },
       });
-      instance.init(data);
+      const initError = await instance.init(data);
+      if (disposed) return;
+      if (initError) throw initError;
+      setReady(true);
       instance.bus.addListener("operation", changed);
       instance.bus.addListener("expandNode", changed);
       if (!props.value.trim()) save();
@@ -49,12 +53,23 @@ export default function MindMapEditor(props: { value: string; title: string; onC
       }
     }
   }
-  onSettled(() => { void initialize(); });
+  async function addBranch() {
+    if (!instance || !ready()) return;
+    try {
+      const target = instance.currentNode ?? instance.findEle(instance.nodeData.id);
+      if (!target) return;
+      await instance.addChild(target);
+      changed();
+    } catch (error) {
+      props.onError("Não foi possível criar a ramificação: " + String(error));
+    }
+  }
+  onMount(() => { void initialize(); });
   onCleanup(() => {
     if (timer !== undefined) { window.clearTimeout(timer); save(); }
     disposed = true;
     instance?.destroy();
     instance = undefined;
   });
-  return <section class="mindmap-editor"><div class="mindmap-canvas" ref={host} /></section>;
+  return <section class="mindmap-editor"><div class="mindmap-toolbar"><button type="button" disabled={!ready()} onMouseDown={(e) => e.preventDefault()} onClick={() => void addBranch()}>+ Ramificação</button><small>Selecione um nó para adicionar um filho · Tab</small></div><div class="mindmap-canvas" ref={host} /></section>;
 }
