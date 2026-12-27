@@ -42,7 +42,8 @@ export interface ProseMirrorNode {
     | "horizontalRule"
     | "text"
     | "hardBreak"
-    | "image";
+    | "image"
+    | "table" | "tableRow" | "tableCell" | "tableHeader";
   attrs?: { level?: number; start?: number; language?: string | null; attachmentId?: string; alt?: string | null; title?: string | null };
   content?: ProseMirrorNode[];
   text?: string;
