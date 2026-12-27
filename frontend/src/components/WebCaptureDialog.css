@@ -1,0 +1,6 @@
+.web-capture-backdrop { position:fixed; inset:0; z-index:1200; background:rgba(0,0,0,.55); display:flex; align-items:center; justify-content:center; }
+.web-capture-dialog { width:min(480px, calc(100vw - 32px)); padding:24px; border:1px solid var(--border, #555); border-radius:12px; background:var(--background, #222); color:var(--foreground, #eee); box-shadow:0 12px 40px #0005; }
+.web-capture-dialog h2 { margin:0 0 8px; }
+.web-capture-dialog input { width:100%; box-sizing:border-box; padding:10px; margin:8px 0; }
+.web-capture-dialog .dialog-actions { display:flex; justify-content:flex-end; gap:8px; margin-top:12px; }
+.web-capture-dialog [role="alert"] { color:#e66; }
