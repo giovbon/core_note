@@ -1,3 +1,4 @@
+import "./WebCaptureDialog.css";
 import { createSignal, Show } from "solid-js";
 import { api, type ProseMirrorDocument, type Note } from "../api";
 
@@ -51,8 +52,8 @@ export default function WebCaptureDialog(props: { onClose: () => void; onCapture
     } catch (e) { setError(e instanceof Error ? e.message : "Falha na captura"); }
     finally { setBusy(false); }
   }
-  return <div class="dialog-backdrop" onClick={() => { if (!busy()) props.onClose(); }}>
-    <section class="dialog" role="dialog" aria-modal="true" aria-label="Capturar página web" onClick={e => e.stopPropagation()}>
+  return <div class="web-capture-backdrop" onClick={() => { if (!busy()) props.onClose(); }}>
+    <section class="web-capture-dialog" role="dialog" aria-modal="true" aria-label="Capturar página web" onClick={e => e.stopPropagation()}>
       <h2>Capturar página web</h2>
       <p>A página será salva em jornal/AAAA/MM/DD.</p>
       <form onSubmit={e => { e.preventDefault(); void capture(); }}>
