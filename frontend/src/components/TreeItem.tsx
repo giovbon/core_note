@@ -23,7 +23,7 @@ interface Props {
   selectedId: () => string | null;
   titleOverrides: () => Record<string, string>;
   onExpandedChange: (branchId: string, noteId: string, expanded: boolean) => void;
-  onSelect: (id: string) => void;
+  onSelect: (id: string, branchId: string) => void;
   onOpenMenu: (anchor: TreeMenuAnchor) => void;
   onMoveBranch: (branchId: string, parentId: string | null, position?: number) => Promise<void>;
   onMoveAttachment: (attachmentId: string, parentId: string | null) => Promise<void>;
@@ -131,7 +131,7 @@ export default function TreeItem(props: Props) {
         <button
           class="tree-label"
           type="button"
-          onClick={() => props.onSelect(props.node.noteId)}
+          onClick={() => props.onSelect(props.node.noteId, props.node.branchId)}
           title={nodeTitle()}
         >
           <span class="tree-icon">
