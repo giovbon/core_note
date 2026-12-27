@@ -10,6 +10,7 @@ import NoteTypeDialog, { type NoteType } from "./components/NoteTypeDialog";
 import DrawingEditor from "./components/DrawingEditor";
 import SpreadsheetEditor from "./components/SpreadsheetEditor";
 import MindMapEditor from "./components/MindMapEditor";
+import WebCaptureDialog from "./components/WebCaptureDialog";
 
 const ROOT_TREE_KEY = "__root__";
 const TREE_PAGE_SIZE = 200;
@@ -98,6 +99,7 @@ function persistStoredBoolean(key: string, value: boolean) {
 
 export default function App(props: { onLogout?: () => void } = {}) {
   const [settingsOpen, setSettingsOpen] = createSignal(false);
+  const [captureOpen, setCaptureOpen] = createSignal(false);
   const [newNoteTarget, setNewNoteTarget] = createSignal<{ parentId: string | null; branchId?: string } | null>(null);
   const [childOrderRevision, setChildOrderRevision] = createSignal(0);
   const [treeCollections, setTreeCollections] = createSignal<Record<string, TreeCollection>>({});
@@ -1152,6 +1154,7 @@ export default function App(props: { onLogout?: () => void } = {}) {
           <kbd>Enter</kbd>
         </form>
         <div class="topbar-actions">
+          <button class="button button-ghost" type="button" onClick={() => setCaptureOpen(true)}>Capturar web</button>
           <button class="button button-ghost" type="button" onClick={() => setSettingsOpen(true)}>
             Configurações
           </button>
@@ -1162,6 +1165,13 @@ export default function App(props: { onLogout?: () => void } = {}) {
           </Show>
         </div>
       </header>
+      <Show when={captureOpen()}>
+        <WebCaptureDialog onClose={() => setCaptureOpen(false)} onCaptured={async (created) => {
+          setChildOrderRevision(revision => revision + 1);
+          await refreshTree();
+          await openNote(created.id);
+        }} />
+      </Show>
       <Show when={settingsOpen()}>
         <SettingsDialog onClose={() => setSettingsOpen(false)} />
       </Show>
