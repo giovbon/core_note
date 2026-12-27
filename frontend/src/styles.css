@@ -1296,3 +1296,21 @@ kbd {
 .settings-content p { margin: 0; color: var(--text-soft); font-size: 0.9rem; }
 .settings-content .settings-error { color: var(--danger); }
 .settings-actions { display: flex; justify-content: flex-end; gap: 8px; padding: 12px 20px; border-top: 1px solid var(--border); }
+
+
+.frontmatter-panel{margin:18px 0 22px;border:1px solid var(--border);border-radius:9px;background:var(--panel);overflow:hidden}
+.frontmatter-header{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:38px;padding:4px 10px;border-bottom:1px solid var(--border)}
+.frontmatter-collapse{display:flex;align-items:center;gap:8px;padding:4px 0;border:0;color:var(--text-soft);background:transparent;font:inherit;font-size:12px;cursor:pointer}
+.frontmatter-count{display:grid;min-width:18px;height:18px;place-items:center;border-radius:10px;color:var(--muted);background:var(--panel-3);font-size:10px}
+.frontmatter-actions{display:flex;gap:6px}
+.frontmatter-action,.frontmatter-add button{padding:5px 8px;border:1px solid var(--border);border-radius:5px;color:var(--text-soft);background:var(--bg-elevated);font-size:10px;cursor:pointer}
+.frontmatter-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:8px 18px;padding:12px}
+.frontmatter-field{min-width:0}.frontmatter-field label{display:block;margin:0 0 5px;color:var(--muted);font-size:10px;font-weight:600}
+.frontmatter-value{display:flex;align-items:center;gap:5px}
+.frontmatter-value input,.frontmatter-value select,.frontmatter-value textarea,.frontmatter-add input,.frontmatter-raw{box-sizing:border-box;width:100%;min-width:0;padding:7px 9px;border:1px solid var(--border);border-radius:6px;outline:0;color:var(--text);background:var(--bg-elevated);font:inherit;font-size:11px}
+.frontmatter-value select{width:auto;min-width:90px}.frontmatter-remove{flex:none;width:25px;height:27px;border:0;border-radius:5px;color:var(--muted);background:transparent;font-size:17px;cursor:pointer}
+.frontmatter-remove:hover{color:var(--danger);background:var(--panel-3)}
+.frontmatter-add{display:flex;gap:6px;padding:10px 12px 0}.frontmatter-add button{flex:none}.frontmatter-empty{padding:14px 12px;color:var(--muted);font-size:11px}
+.frontmatter-raw{display:block;min-height:130px;margin:12px;width:calc(100% - 24px);resize:vertical;font:12px/1.6 ui-monospace,SFMono-Regular,Menlo,monospace}
+.frontmatter-error{margin:0 12px 12px;color:var(--danger);font-size:11px}
+

@@ -25,6 +25,24 @@ func writeMarkdownExport(dir string, data portableExport) ([]archiveSource, erro
         } else {
             var doc map[string]any
             if len(note.Document) > 0 && json.Unmarshal(note.Document, &doc) == nil && doc != nil {
+                if children, ok := doc["content"].([]any); ok && len(children) > 0 {
+                    if first, ok := children[0].(map[string]any); ok && first["type"] == "codeBlock" {
+                        attrs, _ := first["attrs"].(map[string]any)
+                        nodes, _ := first["content"].([]any)
+                        if attrs["language"] == "yaml" && len(nodes) == 1 {
+                            if textNode, ok := nodes[0].(map[string]any); ok {
+                                if raw, ok := textNode["text"].(string); ok {
+                                    trimmed := strings.TrimSpace(raw)
+                                    if strings.HasPrefix(trimmed, "---") && strings.HasSuffix(trimmed, "---") {
+                                        body.WriteString(trimmed)
+                                        body.WriteString("\n\n")
+                                        doc["content"] = children[1:]
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
                 body.WriteString(markdownNode(doc, data.Attachments))
             } else {
                 body.WriteString(note.Content)

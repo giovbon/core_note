@@ -11,6 +11,8 @@ import DrawingEditor from "./components/DrawingEditor";
 import SpreadsheetEditor from "./components/SpreadsheetEditor";
 import MindMapEditor from "./components/MindMapEditor";
 import WebCaptureDialog from "./components/WebCaptureDialog";
+import FrontmatterEditor from "./components/FrontmatterEditor";
+import { extractFrontmatter, withFrontmatter } from "./frontmatter";
 
 const ROOT_TREE_KEY = "__root__";
 const TREE_PAGE_SIZE = 200;
@@ -123,6 +125,7 @@ export default function App(props: { onLogout?: () => void } = {}) {
   const [title, setTitle] = createSignal("");
   const [content, setContent] = createSignal("");
   const [richDocument, setRichDocument] = createSignal<import("./api").ProseMirrorDocument | null>(null);
+  const [frontmatter, setFrontmatter] = createSignal<Record<string, unknown>>({});
   const [searchQuery, setSearchQuery] = createSignal("");
   const [searchResults, setSearchResults] = createSignal<SearchResult[] | null>(null);
   const [busy, setBusy] = createSignal(false);
@@ -539,14 +542,14 @@ export default function App(props: { onLogout?: () => void } = {}) {
 
     const session = noteSession;
     const revision = editRevision;
-    const snapshot = { title: title(), content: content(), document: richDocument() };
+    const snapshot = { title: title(), content: content(), document: richDocument(), frontmatter: frontmatter() };
     setSaveState("saving");
     setMessage("");
 
     const task = (async () => {
       try {
         const payload = snapshot.document
-          ? { title: snapshot.title, document: snapshot.document, expectedUpdatedAt: current.updatedAt }
+          ? { title: snapshot.title, document: withFrontmatter(snapshot.document, snapshot.frontmatter), expectedUpdatedAt: current.updatedAt }
           : { title: snapshot.title, content: snapshot.content, expectedUpdatedAt: current.updatedAt };
         const saved = await api.updateNote(current.id, payload);
         if (session === noteSession && selectedId() === current.id) {
@@ -736,7 +739,9 @@ export default function App(props: { onLogout?: () => void } = {}) {
       setNote(result);
       setTitle(result.title);
       setContent(result.content);
-      setRichDocument(result.document ?? null);
+      const parsedFrontmatter = extractFrontmatter(result.document ?? null);
+      setFrontmatter(parsedFrontmatter.metadata);
+      setRichDocument(parsedFrontmatter.document);
       setAttributes(loadedAttributes);
       setInheritedAttributes(loadedInheritedAttributes);
       setInheritedAttributeError("");
@@ -768,6 +773,7 @@ export default function App(props: { onLogout?: () => void } = {}) {
     setTitle("");
     setContent("");
     setRichDocument(null);
+      setFrontmatter({});
     setAttributes([]);
     setInheritedAttributes([]);
     setBacklinks([]);
@@ -870,6 +876,7 @@ export default function App(props: { onLogout?: () => void } = {}) {
         setTitle("");
         setContent("");
         setRichDocument(null);
+      setFrontmatter({});
         setAttributes([]);
         setInheritedAttributes([]);
         setBacklinks([]);
@@ -1488,6 +1495,8 @@ export default function App(props: { onLogout?: () => void } = {}) {
                       />
                     </Show>
                   }>
+                    <>
+                    <FrontmatterEditor value={frontmatter()} onChange={(value) => { setFrontmatter(value); markDirty(); }} />
                     <RichTextEditor
                       onOpenNote={(id) => void openNote(id)}
                       onCreateNote={createNoteFromLink}
@@ -1497,6 +1506,7 @@ export default function App(props: { onLogout?: () => void } = {}) {
                       onChange={(document) => { setRichDocument(document); markDirty(); }}
                       onError={(error) => setMessage(error)}
                     />
+                    </>
                     </Show>
                   }>
                     <Show when={note()?.id ? `${note()!.id}:${drawingRevision()}` : undefined} keyed>{(key) => (
