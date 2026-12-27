@@ -1373,7 +1373,7 @@ export default function App(props: { onLogout?: () => void } = {}) {
                   </Show>
                   <Show when={note()?.type === "mindmap"}>
                     <div class="drawing-title-bar">
-                      <button class="icon-button" type="button" aria-label={mapTitleCollapsed() ? "Exibir título" : "Recolher título"} aria-expanded={!mapTitleCollapsed()} onClick={toggleMapTitle}>
+                      <button class="icon-button" type="button" aria-label={mapTitleCollapsed() ? "Exibir título" : "Recolher título"} aria-expanded={mapTitleCollapsed() ? "false" : "true"} onClick={toggleMapTitle}>
                         <Icon name={mapTitleCollapsed() ? "chevron-down" : "chevron-up"} size={18} />
                       </button>
                       <Show when={!mapTitleCollapsed()}>
@@ -1445,7 +1445,7 @@ export default function App(props: { onLogout?: () => void } = {}) {
                     )}</Show>
                   </Show>
                   }>
-                    <Show when={note()?.id ? `${note()!.id}:${drawingRevision()}` : undefined} keyed>{() => (
+                    <Show when={note()?.id ? `${note()!.id}:${drawingRevision()}` : undefined} keyed>{(key) => (
                       <MindMapEditor value={content()} title={title()} onChange={(value) => { setContent(value); markDirty(); }} onError={setMessage} />
                     )}</Show>
                   </Show>

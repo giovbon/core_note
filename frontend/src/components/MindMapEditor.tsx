@@ -1,4 +1,4 @@
-import { onMount, onCleanup } from "solid-js";
+import { onSettled, onCleanup } from "solid-js";
 import "./MindMapEditor.css";
 
 export default function MindMapEditor(props: { value: string; title: string; onChange: (value: string) => void; onError: (message: string) => void }) {
@@ -20,8 +20,9 @@ export default function MindMapEditor(props: { value: string; title: string; onC
   async function initialize() {
     try {
       const [{ default: MindElixir }, { pt }] = await Promise.all([
-        import("mind-elixir"), import("mind-elixir/style.css"), import("mind-elixir/i18n"),
+        import("mind-elixir"), import("mind-elixir/i18n"),
       ]);
+      await import("mind-elixir/style.css");
       if (disposed) return;
       const data = props.value.trim() ? JSON.parse(props.value) : MindElixir.new(props.title || "Mapa mental");
       if (!data || !data.nodeData || typeof data.nodeData.topic !== "string") throw new Error("Dados do mapa mental inválidos");
@@ -31,7 +32,6 @@ export default function MindMapEditor(props: { value: string; title: string; onC
         editable: true,
         keypress: true,
         allowUndo: true,
-        draggable: true,
         toolBar: true,
         contextMenu: { locale: pt },
         theme: {
@@ -53,7 +53,7 @@ export default function MindMapEditor(props: { value: string; title: string; onC
       }
     }
   }
-  onMount(() => { void initialize(); });
+  onSettled(() => { void initialize(); });
   onCleanup(() => {
     if (timer !== undefined) { window.clearTimeout(timer); save(); }
     disposed = true;
