@@ -32,7 +32,8 @@
     "react": "18.3.1",
     "react-dom": "18.3.1",
     "mind-elixir": "6.0.4",
-    "tabulator-tables": "6.3.1"
+    "tabulator-tables": "6.3.1",
+    "webxtract": "0.0.7"
   },
   "devDependencies": {
     "@playwright/test": "^1.66.1",
