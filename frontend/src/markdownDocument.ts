@@ -30,7 +30,7 @@ export function markdownDocument(markdown: string, source: string, title?: strin
       case "blockquote": return [{ type: "blockquote", content: children() }];
       case "list": return [{ type: n.ordered ? "orderedList" : "bulletList", ...(n.ordered ? { attrs: { start: n.start ?? 1 } } : {}), content: children() }];
       case "listItem": return [{ type: "listItem", content: children() }];
-      case "code": return [{ type: "codeBlock", attrs: { language: n.lang ?? null }, content: text(n.value ?? "", []) }];
+      case "code": return [{ type: "codeBlock", attrs: { language: n.lang ?? "" }, content: text(n.value ?? "", []) }];
       case "thematicBreak": return [{ type: "horizontalRule" }];
       case "html": return text(n.value ?? "");
       default: return children();
