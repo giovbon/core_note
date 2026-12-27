@@ -2,16 +2,50 @@ import "./WebCaptureDialog.css";
 import { createSignal, Show, onSettled } from "solid-js";
 import { api, type ProseMirrorDocument, type Note } from "../api";
 
-function documentFromMarkdown(markdown: string, source: string): ProseMirrorDocument {
-  const content: ProseMirrorDocument["content"] = [
-    { type: "paragraph", content: [{ type: "text", text: "Fonte: " + source }] },
-  ];
-  for (const line of markdown.split(/\r?\n/)) {
-    const heading = /^(#{1,6})\s+(.+)$/.exec(line);
-    if (heading) content.push({ type: "heading", attrs: { level: Math.min(3, heading[1].length) }, content: [{ type: "text", text: heading[2] }] });
-    else if (line.trim()) content.push({ type: "paragraph", content: [{ type: "text", text: line }] });
+import { fromMarkdown } from "mdast-util-from-markdown";
+import type { ProseMirrorNode, ProseMirrorMark } from "../api";
+
+type Md = { type: string; value?: string; url?: string; alt?: string | null; depth?: number; ordered?: boolean; start?: number | null; lang?: string | null; children?: Md[] };
+
+function documentFromMarkdown(markdown: string, source: string, title: string): ProseMirrorDocument {
+  const safeUrl = (url: string | undefined) => {
+    if (!url) return "";
+    try { const u = new URL(url, source); return /^https?:$/.test(u.protocol) ? u.href : ""; } catch { return ""; }
+  };
+  function convert(n: Md, marks: ProseMirrorMark[] = []): ProseMirrorNode[] {
+    const children = (m = marks): ProseMirrorNode[] => (n.children ?? []).flatMap(c => convert(c, m));
+    const text = (value: string, m = marks): ProseMirrorNode[] => value ? [{ type: "text", text: value, ...(m.length ? { marks: m } : {}) }] : [];
+    switch (n.type) {
+      case "text": return text(n.value ?? "");
+      case "strong": return children([...marks, { type: "bold" }]);
+      case "emphasis": return children([...marks, { type: "italic" }]);
+      case "inlineCode": return text(n.value ?? "", [...marks, { type: "code" }]);
+      case "link": {
+        const href = safeUrl(n.url);
+        return children(href ? [...marks, { type: "link", attrs: { href } }] : marks);
+      }
+      case "image": {
+        const href = safeUrl(n.url);
+        return text(n.alt || "Imagem", href ? [...marks, { type: "link", attrs: { href } }] : marks);
+      }
+      case "break": return [{ type: "hardBreak" }];
+      case "paragraph": return [{ type: "paragraph", content: children() }];
+      case "heading": return [{ type: "heading", attrs: { level: Math.min(3, n.depth ?? 1) }, content: children() }];
+      case "blockquote": return [{ type: "blockquote", content: children() }];
+      case "list": return [{ type: n.ordered ? "orderedList" : "bulletList", ...(n.ordered ? { attrs: { start: n.start ?? 1 } } : {}), content: children() }];
+      case "listItem": return [{ type: "listItem", content: children() }];
+      case "code": return [{ type: "codeBlock", attrs: { language: n.lang ?? null }, content: text(n.value ?? "", []) }];
+      case "thematicBreak": return [{ type: "horizontalRule" }];
+      case "html": return text(n.value ?? "");
+      default: return children();
+    }
   }
-  return { type: "doc", content };
+  const root = fromMarkdown(markdown) as unknown as Md;
+  const frontmatter = ["---", "title: " + JSON.stringify(title), "source: " + JSON.stringify(source), "captured_at: " + JSON.stringify(new Date().toISOString()), "---"].join("\\n");
+  return { type: "doc", content: [
+    { type: "codeBlock", attrs: { language: "yaml" }, content: [{ type: "text", text: frontmatter }] },
+    ...convert(root),
+  ] };
 }
 
 export default function WebCaptureDialog(props: { onClose: () => void; onCaptured: (note: Note) => Promise<void> }) {
@@ -48,7 +82,7 @@ export default function WebCaptureDialog(props: { onClose: () => void; onCapture
         }
       }
       const title = article.title?.trim() || new URL(payload.url).hostname;
-      const note = await api.createNote({ title, type: "text", parentId, document: documentFromMarkdown(article.markdown, payload.url) });
+      const note = await api.createNote({ title, type: "text", parentId, document: documentFromMarkdown(article.markdown, payload.url, title) });
       await props.onCaptured(note);
       props.onClose();
     } catch (e) { setError(e instanceof Error ? e.message : "Falha na captura"); }
