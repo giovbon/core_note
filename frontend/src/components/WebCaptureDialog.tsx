@@ -41,7 +41,7 @@ function documentFromMarkdown(markdown: string, source: string, title: string): 
     }
   }
   const root = fromMarkdown(markdown) as unknown as Md;
-  const frontmatter = ["---", "title: " + JSON.stringify(title), "source: " + JSON.stringify(source), "captured_at: " + JSON.stringify(new Date().toISOString()), "---"].join("\\n");
+  const frontmatter = ["---", "title: " + JSON.stringify(title), "source: " + JSON.stringify(source), "captured_at: " + JSON.stringify(new Date().toISOString()), "---"].join("\n");
   return { type: "doc", content: [
     { type: "codeBlock", attrs: { language: "yaml" }, content: [{ type: "text", text: frontmatter }] },
     ...convert(root),
