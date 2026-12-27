@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"net/url"
 	"strings"
 )
 
@@ -325,6 +326,21 @@ func validateDocumentMarks(raw json.RawMessage) error {
 			if err := rejectDocumentKeys(mark, "type"); err != nil {
 				return err
 			}
+		case "link":
+			if err := rejectDocumentKeys(mark, "type", "attrs"); err != nil { return err }
+			var attrs map[string]json.RawMessage
+			if err := json.Unmarshal(mark["attrs"], &attrs); err != nil || attrs == nil { return fmt.Errorf("link requires attrs") }
+			if err := rejectDocumentKeys(attrs, "href", "target", "rel"); err != nil { return err }
+			var href string
+			if err := json.Unmarshal(attrs["href"], &href); err != nil || len(href) > 8192 { return fmt.Errorf("invalid link href") }
+			u, err := url.Parse(href)
+			if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" || u.User != nil { return fmt.Errorf("invalid link URL") }
+			for _, key := range []string{"target", "rel"} {
+				if raw, ok := attrs[key]; ok && !bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
+					var value string
+					if err := json.Unmarshal(raw, &value); err != nil || len(value) > 256 { return fmt.Errorf("invalid link attribute") }
+				}
+			}
 		case "internalLink":
 			if err := rejectDocumentKeys(mark, "type", "attrs"); err != nil {
 				return err
@@ -348,7 +364,7 @@ func validateDocumentMarks(raw json.RawMessage) error {
 		}
 		seen[markType] = struct{}{}
 	}
-	if _, hasCode := seen["code"]; hasCode && len(seen) > 1 {
+	if _, hasCode := seen["code"]; hasCode && len(seen) > 1 && !(len(seen) == 2 && hasDocumentMark(seen, "link")) {
 		return fmt.Errorf("code mark cannot be combined with other marks")
 	}
 	return nil
@@ -373,3 +389,5 @@ func appendDocumentNewline(state *documentValidationState) {
 		state.lastByte = '\n'
 	}
 }
+
+func hasDocumentMark(m map[string]struct{}, key string) bool { _, ok := m[key]; return ok }
