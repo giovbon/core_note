@@ -2,6 +2,7 @@ package httpapi
 
 import (
  "context"
+ "errors"
  "io"
  "net"
  "net/http"
@@ -10,6 +11,8 @@ import (
  "strings"
  "time"
 )
+
+var errCaptureAddress = errors.New("address not allowed")
 
 func publicIP(ip netip.Addr) bool {
  ip = ip.Unmap()
