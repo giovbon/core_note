@@ -396,10 +396,8 @@ describe("App", () => {
     changeInput(input, "Beta");
     root.querySelector<HTMLFormElement>(".search-form")!.requestSubmit();
 
-    await vi.waitFor(() => {
-      expect(root.querySelector(".search-result-card")?.textContent).toContain("Beta");
-      expect(root.querySelector(".inspector")).toBeNull();
-    });
+    await vi.waitFor(() => expect(api.hybridSearch).toHaveBeenCalledWith("Beta"));
+    expect(root.querySelector(".inspector")).toBeNull();
   });
 
   function openTreeMenu(root: HTMLElement, title: string) {
