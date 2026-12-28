@@ -1,8 +1,12 @@
 package semantic
 
 import (
+	"database/sql"
 	"math"
+	"path/filepath"
 	"testing"
+
+	_ "modernc.org/sqlite"
 )
 
 func TestVectorEncodingRoundTrip(t *testing.T) {
@@ -62,5 +66,114 @@ func TestStructuredTextSkipsPresentationFields(t *testing.T) {
 	}, "", &values)
 	if len(values) != 2 || values[0] != "Volumes" || values[1] != "Docker" {
 		t.Fatalf("structured text = %#v, want Volumes and Docker", values)
+	}
+}
+
+func TestHasMeaningfulContent(t *testing.T) {
+	tests := []struct {
+		name     string
+		noteType string
+		content  string
+		want     bool
+	}{
+		{"text with body", "text", "Corpo da nota", true},
+		{"text with whitespace only", "text", " \n\t ", false},
+		{"code with body", "code", "fmt.Println()", true},
+		{"code empty", "code", "", false},
+		{"empty drawing", "drawing", `{"elements":[],"appState":{},"files":{}}`, false},
+		{"drawing with text", "drawing", `{"elements":[{"type":"rectangle","text":"caixa"}]}`, true},
+		{"empty spreadsheet", "spreadsheet", `{"columns":[],"rows":[]}`, false},
+		{"mind map with topic", "mindmap", `{"nodeData":{"topic":"Mapa"}}`, true},
+		{"invalid structured json", "drawing", "não é json", true},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			if got := HasMeaningfulContent(test.noteType, test.content); got != test.want {
+				t.Fatalf("HasMeaningfulContent(%q, %q) = %v, want %v", test.noteType, test.content, got, test.want)
+			}
+		})
+	}
+}
+
+func TestProcessBatchSkipsEmptyNotesWithoutCallingWorker(t *testing.T) {
+	db, err := sql.Open("sqlite", filepath.Join(t.TempDir(), "indexer.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	for _, statement := range []string{
+		`CREATE TABLE notes (
+			id TEXT PRIMARY KEY, title TEXT NOT NULL, type TEXT NOT NULL,
+			content TEXT NOT NULL, updated_at TEXT NOT NULL, is_deleted INTEGER NOT NULL
+		)`,
+		`CREATE TABLE note_embeddings (
+			note_id TEXT PRIMARY KEY, model_id TEXT NOT NULL, dimensions INTEGER NOT NULL,
+			vector BLOB NOT NULL, note_updated_at TEXT NOT NULL, embedded_at TEXT NOT NULL
+		)`,
+		`CREATE TABLE note_embedding_skips (
+			note_id TEXT PRIMARY KEY, note_updated_at TEXT NOT NULL
+		)`,
+	} {
+		if _, err := db.Exec(statement); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := db.Exec(`
+		INSERT INTO notes(id, title, type, content, updated_at, is_deleted)
+		VALUES('empty', '12', 'text', '  ', '2025-01-02', 0)
+	`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`
+		INSERT INTO note_embeddings(note_id, model_id, dimensions, vector, note_updated_at, embedded_at)
+		VALUES('empty', ?, ?, ?, '2025-01-01', '2025-01-01')
+	`, ModelID, Dimensions, EncodeVector(make([]float32, Dimensions))); err != nil {
+		t.Fatal(err)
+	}
+
+	indexer := &Indexer{db: db, workerPath: "/nonexistent/worker"}
+	notes, err := indexer.pendingBatch()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(notes) != 1 || notes[0].ID != "empty" {
+		t.Fatalf("pending notes = %#v, want the stale empty note", notes)
+	}
+	if err := indexer.processBatch(notes); err != nil {
+		t.Fatalf("process empty batch: %v", err)
+	}
+
+	var embeddings int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM note_embeddings WHERE note_id = 'empty'`).Scan(&embeddings); err != nil {
+		t.Fatal(err)
+	}
+	if embeddings != 0 {
+		t.Fatalf("empty note embeddings = %d, want 0", embeddings)
+	}
+	var skippedAt string
+	if err := db.QueryRow(`SELECT note_updated_at FROM note_embedding_skips WHERE note_id = 'empty'`).Scan(&skippedAt); err != nil {
+		t.Fatal(err)
+	}
+	if skippedAt != "2025-01-02" {
+		t.Fatalf("skip updated_at = %q, want 2025-01-02", skippedAt)
+	}
+	notes, err = indexer.pendingBatch()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(notes) != 0 {
+		t.Fatalf("pending notes after skip = %#v, want none", notes)
+	}
+
+	// Editing the note must make it eligible for indexing again.
+	if _, err := db.Exec(`UPDATE notes SET content = 'agora tem corpo', updated_at = '2025-01-03' WHERE id = 'empty'`); err != nil {
+		t.Fatal(err)
+	}
+	notes, err = indexer.pendingBatch()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(notes) != 1 || notes[0].ID != "empty" {
+		t.Fatalf("pending notes after edit = %#v, want the updated note", notes)
 	}
 }

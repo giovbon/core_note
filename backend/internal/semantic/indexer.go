@@ -135,8 +135,10 @@ func (i *Indexer) pendingBatch() ([]noteSnapshot, error) {
 		SELECT n.id, n.title, n.type, n.content, n.updated_at
 		FROM notes n
 		LEFT JOIN note_embeddings e ON e.note_id = n.id
+		LEFT JOIN note_embedding_skips s ON s.note_id = n.id
 		WHERE n.is_deleted = 0
 		  AND (e.note_id IS NULL OR e.model_id <> ? OR e.note_updated_at <> n.updated_at)
+		  AND (s.note_id IS NULL OR s.note_updated_at <> n.updated_at)
 		ORDER BY n.updated_at ASC, n.id
 		LIMIT ?
 	`, ModelID, batchSize)
@@ -156,58 +158,67 @@ func (i *Indexer) pendingBatch() ([]noteSnapshot, error) {
 }
 
 func (i *Indexer) processBatch(notes []noteSnapshot) error {
-	input := workerRequest{Items: make([]workerInput, 0, len(notes))}
+	indexable := make([]noteSnapshot, 0, len(notes))
 	for _, note := range notes {
-		input.Items = append(input.Items, workerInput{ID: note.ID, Text: embeddingText(note)})
-	}
-	payload, err := json.Marshal(input)
-	if err != nil {
-		return fmt.Errorf("encode worker request: %w", err)
+		if HasMeaningfulContent(note.Type, note.Content) {
+			indexable = append(indexable, note)
+		}
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), workerTimeout)
-	defer cancel()
-	command := exec.CommandContext(ctx, i.workerPath)
-	// Keep semantic indexing from monopolizing small home-server CPUs.
-	command.Env = append(os.Environ(), "RAYON_NUM_THREADS=2")
-	command.Stdin = bytes.NewReader(payload)
-	var stdout bytes.Buffer
-	var stderr bytes.Buffer
-	command.Stdout = &stdout
-	command.Stderr = &stderr
-	if err := command.Run(); err != nil {
-		detail := strings.TrimSpace(stderr.String())
-		if detail == "" {
-			detail = err.Error()
+	byID := make(map[string][]float32, len(indexable))
+	if len(indexable) > 0 {
+		input := workerRequest{Items: make([]workerInput, 0, len(indexable))}
+		for _, note := range indexable {
+			input.Items = append(input.Items, workerInput{ID: note.ID, Text: embeddingText(note)})
 		}
-		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-			return fmt.Errorf("embedding worker timed out after %s", workerTimeout)
+		payload, err := json.Marshal(input)
+		if err != nil {
+			return fmt.Errorf("encode worker request: %w", err)
 		}
-		return fmt.Errorf("embedding worker failed: %s", detail)
-	}
 
-	var response workerResponse
-	if err := json.Unmarshal(stdout.Bytes(), &response); err != nil {
-		return fmt.Errorf("decode embedding worker response: %w", err)
-	}
-	if response.ModelID != ModelID || response.Dimensions != Dimensions {
-		return fmt.Errorf("embedding worker returned incompatible model %q with %d dimensions", response.ModelID, response.Dimensions)
-	}
-	if len(response.Items) != len(notes) {
-		return fmt.Errorf("embedding worker returned %d vectors for %d notes", len(response.Items), len(notes))
-	}
-
-	byID := make(map[string][]float32, len(response.Items))
-	for _, item := range response.Items {
-		if len(item.Embedding) != Dimensions {
-			return fmt.Errorf("embedding for note %s has %d dimensions", item.ID, len(item.Embedding))
-		}
-		for _, value := range item.Embedding {
-			if math.IsNaN(float64(value)) || math.IsInf(float64(value), 0) {
-				return fmt.Errorf("embedding for note %s contains a non-finite value", item.ID)
+		ctx, cancel := context.WithTimeout(context.Background(), workerTimeout)
+		defer cancel()
+		command := exec.CommandContext(ctx, i.workerPath)
+		// Keep semantic indexing from monopolizing small home-server CPUs.
+		command.Env = append(os.Environ(), "RAYON_NUM_THREADS=2")
+		command.Stdin = bytes.NewReader(payload)
+		var stdout bytes.Buffer
+		var stderr bytes.Buffer
+		command.Stdout = &stdout
+		command.Stderr = &stderr
+		if err := command.Run(); err != nil {
+			detail := strings.TrimSpace(stderr.String())
+			if detail == "" {
+				detail = err.Error()
 			}
+			if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+				return fmt.Errorf("embedding worker timed out after %s", workerTimeout)
+			}
+			return fmt.Errorf("embedding worker failed: %s", detail)
 		}
-		byID[item.ID] = item.Embedding
+
+		var response workerResponse
+		if err := json.Unmarshal(stdout.Bytes(), &response); err != nil {
+			return fmt.Errorf("decode embedding worker response: %w", err)
+		}
+		if response.ModelID != ModelID || response.Dimensions != Dimensions {
+			return fmt.Errorf("embedding worker returned incompatible model %q with %d dimensions", response.ModelID, response.Dimensions)
+		}
+		if len(response.Items) != len(indexable) {
+			return fmt.Errorf("embedding worker returned %d vectors for %d notes", len(response.Items), len(indexable))
+		}
+
+		for _, item := range response.Items {
+			if len(item.Embedding) != Dimensions {
+				return fmt.Errorf("embedding for note %s has %d dimensions", item.ID, len(item.Embedding))
+			}
+			for _, value := range item.Embedding {
+				if math.IsNaN(float64(value)) || math.IsInf(float64(value), 0) {
+					return fmt.Errorf("embedding for note %s contains a non-finite value", item.ID)
+				}
+			}
+			byID[item.ID] = item.Embedding
+		}
 	}
 
 	tx, err := i.db.Begin()
@@ -216,10 +227,6 @@ func (i *Indexer) processBatch(notes []noteSnapshot) error {
 	}
 	defer tx.Rollback()
 	for _, note := range notes {
-		vector, ok := byID[note.ID]
-		if !ok {
-			return fmt.Errorf("embedding worker omitted note %s", note.ID)
-		}
 		var currentUpdatedAt string
 		err := tx.QueryRow(`SELECT updated_at FROM notes WHERE id = ? AND is_deleted = 0`, note.ID).Scan(&currentUpdatedAt)
 		if errors.Is(err, sql.ErrNoRows) {
@@ -230,6 +237,25 @@ func (i *Indexer) processBatch(notes []noteSnapshot) error {
 		}
 		if currentUpdatedAt != note.UpdatedAt {
 			continue
+		}
+		if !HasMeaningfulContent(note.Type, note.Content) {
+			// Notes without body text must not feed recommendations. Remove any
+			// stale embedding and remember this version so it is not retried.
+			if _, err := tx.Exec(`DELETE FROM note_embeddings WHERE note_id = ?`, note.ID); err != nil {
+				return fmt.Errorf("delete embedding for empty note %s: %w", note.ID, err)
+			}
+			if _, err := tx.Exec(`
+				INSERT INTO note_embedding_skips(note_id, note_updated_at)
+				VALUES(?, ?)
+				ON CONFLICT(note_id) DO UPDATE SET note_updated_at = excluded.note_updated_at
+			`, note.ID, note.UpdatedAt); err != nil {
+				return fmt.Errorf("remember skipped note %s: %w", note.ID, err)
+			}
+			continue
+		}
+		vector, ok := byID[note.ID]
+		if !ok {
+			return fmt.Errorf("embedding worker omitted note %s", note.ID)
 		}
 		_, err = tx.Exec(`
 			INSERT INTO note_embeddings(note_id, model_id, dimensions, vector, note_updated_at, embedded_at)
@@ -244,26 +270,39 @@ func (i *Indexer) processBatch(notes []noteSnapshot) error {
 		if err != nil {
 			return fmt.Errorf("store embedding for note %s: %w", note.ID, err)
 		}
+		if _, err := tx.Exec(`DELETE FROM note_embedding_skips WHERE note_id = ?`, note.ID); err != nil {
+			return fmt.Errorf("clear skip for note %s: %w", note.ID, err)
+		}
 	}
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("commit note embeddings: %w", err)
 	}
-	slog.Info("semantic index: note embeddings updated", "count", len(notes), "model", ModelID)
+	slog.Info("semantic index: note embeddings updated", "count", len(indexable), "skipped", len(notes)-len(indexable), "model", ModelID)
 	return nil
 }
 
-func embeddingText(note noteSnapshot) string {
-	body := strings.TrimSpace(note.Content)
-	if note.Type != "text" && note.Type != "code" {
+// HasMeaningfulContent reports whether a note has body text to index. Titles
+// alone are not enough: embedding them produces vectors for empty notes that
+// then show up as unrelated recommendations.
+func HasMeaningfulContent(noteType, content string) bool {
+	return noteBody(noteType, content) != ""
+}
+
+func noteBody(noteType, content string) string {
+	body := strings.TrimSpace(content)
+	if noteType != "text" && noteType != "code" {
 		var structured any
-		if json.Unmarshal([]byte(note.Content), &structured) == nil {
+		if json.Unmarshal([]byte(content), &structured) == nil {
 			var values []string
 			collectStructuredText(structured, "", &values)
-			if len(values) > 0 {
-				body = strings.Join(values, "\n")
-			}
+			body = strings.Join(values, "\n")
 		}
 	}
+	return strings.TrimSpace(body)
+}
+
+func embeddingText(note noteSnapshot) string {
+	body := noteBody(note.Type, note.Content)
 	text := "Título: " + note.Title + "\nTipo: " + note.Type + "\n\n" + body
 	return truncateUTF8(text, maxInputBytes)
 }

@@ -1,14 +1,49 @@
 package httpapi
 
 import (
+	"bytes"
+	"database/sql"
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"path/filepath"
 	"testing"
 
 	"example.com/notes-core/backend/internal/database"
 	"example.com/notes-core/backend/internal/semantic"
 )
+
+func createNoteWithContent(t *testing.T, handler http.Handler, title, content string) Note {
+	t.Helper()
+	body, err := json.Marshal(map[string]any{
+		"title": title, "type": "text", "content": content,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	request := httptest.NewRequest(http.MethodPost, "/api/notes", bytes.NewReader(body))
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, request)
+	if response.Code != http.StatusCreated {
+		t.Fatalf("create note %q status = %d; body = %s", title, response.Code, response.Body.String())
+	}
+	var note Note
+	if err := json.Unmarshal(response.Body.Bytes(), &note); err != nil {
+		t.Fatalf("decode created note: %v", err)
+	}
+	return note
+}
+
+func insertTestEmbedding(t *testing.T, db *sql.DB, note Note, vector []float32) {
+	t.Helper()
+	_, err := db.Exec(`
+		INSERT INTO note_embeddings(note_id, model_id, dimensions, vector, note_updated_at, embedded_at)
+		VALUES(?, ?, ?, ?, ?, ?)
+	`, note.ID, semantic.ModelID, semantic.Dimensions, semantic.EncodeVector(vector), note.UpdatedAt, note.CreatedAt)
+	if err != nil {
+		t.Fatal(err)
+	}
+}
 
 func TestNoteRecommendationsUsesNearestNotesAndTheirLabels(t *testing.T) {
 	db, err := database.Open(filepath.Join(t.TempDir(), "recommendations.db"))
@@ -28,7 +63,8 @@ func TestNoteRecommendationsUsesNearestNotesAndTheirLabels(t *testing.T) {
 	currentVector[0] = 1
 	nearestVector[0], nearestVector[1] = 0.9, 0.1
 	// Weakly positive similarity, like the unrelated notes returned by the
-	// embedding model. Its labels must not leak into the suggestions.
+	// embedding model. It must not appear as related nor leak its labels into
+	// the suggestions.
 	fartherVector[0], fartherVector[2] = 0.2, 1
 
 	for _, item := range []struct {
@@ -39,13 +75,7 @@ func TestNoteRecommendationsUsesNearestNotesAndTheirLabels(t *testing.T) {
 		{nearest, nearestVector},
 		{farther, fartherVector},
 	} {
-		_, err := db.Exec(`
-			INSERT INTO note_embeddings(note_id, model_id, dimensions, vector, note_updated_at, embedded_at)
-			VALUES(?, ?, ?, ?, ?, ?)
-		`, item.note.ID, semantic.ModelID, semantic.Dimensions, semantic.EncodeVector(item.vec), item.note.UpdatedAt, item.note.CreatedAt)
-		if err != nil {
-			t.Fatal(err)
-		}
+		insertTestEmbedding(t, db, item.note, item.vec)
 	}
 
 	for _, item := range []struct {
@@ -76,8 +106,8 @@ func TestNoteRecommendationsUsesNearestNotesAndTheirLabels(t *testing.T) {
 	if result.Status != "ready" || result.IndexedNotes != 3 {
 		t.Fatalf("unexpected recommendation status/count: %#v", result)
 	}
-	if len(result.RelatedNotes) != 2 || result.RelatedNotes[0].NoteID != nearest.ID {
-		t.Fatalf("related notes = %#v, want nearest note first", result.RelatedNotes)
+	if len(result.RelatedNotes) != 1 || result.RelatedNotes[0].NoteID != nearest.ID {
+		t.Fatalf("related notes = %#v, want only the nearest note", result.RelatedNotes)
 	}
 	if len(result.SuggestedTags) != 2 || result.SuggestedTags[0].Name != "docker" {
 		t.Fatalf("suggested tags = %#v, want only labels from the nearest notes", result.SuggestedTags)
@@ -108,5 +138,99 @@ func TestNoteRecommendationsReportsUnavailableWithoutWorkerOrEmbedding(t *testin
 	}
 	if result.Status != "unavailable" {
 		t.Fatalf("status = %q, want unavailable", result.Status)
+	}
+}
+
+func TestNoteRecommendationsExcludeEmptyAndWeakMatches(t *testing.T) {
+	db, err := database.Open(filepath.Join(t.TempDir(), "recommendations-filtered.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	handler := New(db, nil)
+
+	current := createTestNote(t, handler, "Docker Compose", nil)
+	nearest := createTestNote(t, handler, "Docker volumes", nil)
+	empty := createNoteWithContent(t, handler, "Docker Compose vazio", "")
+	weak := createTestNote(t, handler, "Outro assunto", nil)
+
+	currentVector := make([]float32, semantic.Dimensions)
+	nearestVector := make([]float32, semantic.Dimensions)
+	emptyVector := make([]float32, semantic.Dimensions)
+	weakVector := make([]float32, semantic.Dimensions)
+	currentVector[0] = 1
+	nearestVector[0], nearestVector[1] = 0.9, 0.1
+	// Stale embeddings from an old version must be ignored even when the
+	// similarity is perfect.
+	emptyVector[0] = 1
+	// Weakly similar, below the relative cutoff for the nearest match.
+	weakVector[0], weakVector[2] = 0.3, 1
+
+	for _, item := range []struct {
+		note Note
+		vec  []float32
+	}{
+		{current, currentVector},
+		{nearest, nearestVector},
+		{empty, emptyVector},
+		{weak, weakVector},
+	} {
+		insertTestEmbedding(t, db, item.note, item.vec)
+	}
+
+	response := doJSONRequest(t, handler, http.MethodGet, "/api/notes/"+current.ID+"/recommendations", nil)
+	if response.Code != http.StatusOK {
+		t.Fatalf("recommendations status = %d, body = %s", response.Code, response.Body.String())
+	}
+	var result NoteRecommendations
+	if err := json.Unmarshal(response.Body.Bytes(), &result); err != nil {
+		t.Fatal(err)
+	}
+	if result.Status != "ready" || result.IndexedNotes != 3 {
+		t.Fatalf("unexpected recommendation status/count: %#v", result)
+	}
+	if len(result.RelatedNotes) != 1 || result.RelatedNotes[0].NoteID != nearest.ID {
+		t.Fatalf("related notes = %#v, want only the nearest non-empty note", result.RelatedNotes)
+	}
+
+	response = doJSONRequest(t, handler, http.MethodGet, "/api/notes/"+empty.ID+"/recommendations", nil)
+	if response.Code != http.StatusOK {
+		t.Fatalf("empty note recommendations status = %d, body = %s", response.Code, response.Body.String())
+	}
+	if err := json.Unmarshal(response.Body.Bytes(), &result); err != nil {
+		t.Fatal(err)
+	}
+	if result.Status != "ready" || len(result.RelatedNotes) != 0 || len(result.SuggestedTags) != 0 {
+		t.Fatalf("empty note recommendations = %#v, want ready with no results", result)
+	}
+}
+
+func TestNoteRecommendationsIgnoreWeakBestMatch(t *testing.T) {
+	db, err := database.Open(filepath.Join(t.TempDir(), "recommendations-weak.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	handler := New(db, nil)
+
+	current := createTestNote(t, handler, "Docker Compose", nil)
+	other := createTestNote(t, handler, "Outro assunto", nil)
+	currentVector := make([]float32, semantic.Dimensions)
+	otherVector := make([]float32, semantic.Dimensions)
+	currentVector[0] = 1
+	otherVector[0], otherVector[1] = 0.1, 0.99
+	insertTestEmbedding(t, db, current, currentVector)
+	insertTestEmbedding(t, db, other, otherVector)
+
+	response := doJSONRequest(t, handler, http.MethodGet, "/api/notes/"+current.ID+"/recommendations", nil)
+	if response.Code != http.StatusOK {
+		t.Fatalf("recommendations status = %d, body = %s", response.Code, response.Body.String())
+	}
+	var result NoteRecommendations
+	if err := json.Unmarshal(response.Body.Bytes(), &result); err != nil {
+		t.Fatal(err)
+	}
+	if result.Status != "ready" || len(result.RelatedNotes) != 0 {
+		t.Fatalf("related notes = %#v, want none for a weak best match", result.RelatedNotes)
 	}
 }

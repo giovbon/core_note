@@ -14,9 +14,10 @@ const (
 	relatedNotesLimit   = 6
 	tagSuggestionLimit  = 5
 	tagSourceNotesLimit = 10
-	// Tag suggestions only use notes reasonably close to the best match. The
-	// embedding model gives weakly positive scores to unrelated notes, so a
-	// zero cutoff lets tags from other subjects leak into the suggestions.
+	// The embedding model gives weakly positive scores even to unrelated
+	// notes, so related notes and their tags need a meaningful cutoff.
+	relatedMinScore        = 0.2
+	relatedMinScoreRatio   = 0.6
 	tagSourceMinScoreRatio = 0.6
 )
 
@@ -58,16 +59,23 @@ type tagScore struct {
 
 func (s *Server) noteRecommendations(w http.ResponseWriter, r *http.Request) {
 	noteID := r.PathValue("id")
-	var updatedAt string
+	var noteType, noteContent string
 	err := s.db.QueryRowContext(r.Context(),
-		`SELECT updated_at FROM notes WHERE id = ? AND is_deleted = 0`, noteID,
-	).Scan(&updatedAt)
+		`SELECT type, content FROM notes WHERE id = ? AND is_deleted = 0`, noteID,
+	).Scan(&noteType, &noteContent)
 	if errors.Is(err, sql.ErrNoRows) {
 		writeError(w, http.StatusNotFound, "note_not_found", "Note not found")
 		return
 	}
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "database_error", "Could not load note for recommendations")
+		return
+	}
+	if !semantic.HasMeaningfulContent(noteType, noteContent) {
+		writeJSON(w, http.StatusOK, NoteRecommendations{
+			Status: "ready", RelatedNotes: []RelatedNote{}, SuggestedTags: []SuggestedTag{},
+			IndexedNotes: s.countIndexedNotes(r),
+		})
 		return
 	}
 
@@ -120,7 +128,7 @@ func (s *Server) noteRecommendations(w http.ResponseWriter, r *http.Request) {
 	}
 
 	rows, err := s.db.QueryContext(r.Context(), `
-		SELECT n.id, n.title, n.type, e.vector
+		SELECT n.id, n.title, n.type, n.content, e.vector
 		FROM notes n
 		JOIN note_embeddings e ON e.note_id = n.id
 		WHERE n.id <> ? AND n.is_deleted = 0
@@ -134,11 +142,15 @@ func (s *Server) noteRecommendations(w http.ResponseWriter, r *http.Request) {
 	scored := make([]scoredRelatedNote, 0)
 	for rows.Next() {
 		var candidate scoredRelatedNote
+		var content string
 		var blob []byte
-		if err := rows.Scan(&candidate.NoteID, &candidate.Title, &candidate.Type, &blob); err != nil {
+		if err := rows.Scan(&candidate.NoteID, &candidate.Title, &candidate.Type, &content, &blob); err != nil {
 			rows.Close()
 			writeError(w, http.StatusInternalServerError, "database_error", "Could not read related note embeddings")
 			return
+		}
+		if !semantic.HasMeaningfulContent(candidate.Type, content) {
+			continue
 		}
 		vector, valid := semantic.DecodeVector(blob, semantic.Dimensions)
 		if !valid {
@@ -162,11 +174,20 @@ func (s *Server) noteRecommendations(w http.ResponseWriter, r *http.Request) {
 	})
 
 	related := make([]RelatedNote, 0, relatedNotesLimit)
-	for index, candidate := range scored {
-		if index >= relatedNotesLimit {
-			break
+	if len(scored) > 0 {
+		minScore := scored[0].score * relatedMinScoreRatio
+		if minScore < relatedMinScore {
+			minScore = relatedMinScore
 		}
-		related = append(related, candidate.RelatedNote)
+		for _, candidate := range scored {
+			if len(related) >= relatedNotesLimit {
+				break
+			}
+			if candidate.score < minScore {
+				break
+			}
+			related = append(related, candidate.RelatedNote)
+		}
 	}
 
 	suggested, err := s.suggestTagsFromRelated(r, noteID, scored)
@@ -199,6 +220,7 @@ func (s *Server) countIndexedNotes(r *http.Request) int {
 		JOIN notes n ON n.id = e.note_id
 		WHERE n.is_deleted = 0 AND e.model_id = ?
 		  AND e.dimensions = ? AND e.note_updated_at = n.updated_at
+		  AND trim(n.content, char(9, 10, 13, 32)) <> ''
 	`, semantic.ModelID, semantic.Dimensions).Scan(&count); err != nil {
 		return 0
 	}
