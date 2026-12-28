@@ -16,13 +16,13 @@ const settingRelatedNotesLimit = "related_notes_limit"
 
 type appSettings struct {
 	MaxAttachmentMiB             int64 `json:"maxAttachmentMiB"`
-	MaxRelatedNotes               int64 `json:"maxRelatedNotes"`
+	MaxRelatedNotes              int64 `json:"maxRelatedNotes"`
 	UnloadSemanticWorkerWhenIdle bool  `json:"unloadSemanticWorkerWhenIdle"`
 }
 
 type settingsUpdate struct {
 	MaxAttachmentMiB             *int64 `json:"maxAttachmentMiB"`
-	MaxRelatedNotes               *int64 `json:"maxRelatedNotes"`
+	MaxRelatedNotes              *int64 `json:"maxRelatedNotes"`
 	UnloadSemanticWorkerWhenIdle *bool  `json:"unloadSemanticWorkerWhenIdle"`
 }
 
