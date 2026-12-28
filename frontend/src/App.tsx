@@ -1876,7 +1876,7 @@ export default function App(props: { onLogout?: () => void } = {}) {
             </Show>
           </main>
 
-          <Show when={inspectorOpen() && note()}>
+          <Show when={mainView() === "note" && inspectorOpen() && note()}>
             <aside class="inspector" aria-label="Detalhes da nota">
               <div class="inspector-head">
                 <div class="inspector-title">
