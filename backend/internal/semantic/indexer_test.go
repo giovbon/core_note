@@ -5,6 +5,7 @@ import (
 	"math"
 	"path/filepath"
 	"testing"
+	"strings"
 
 	_ "modernc.org/sqlite"
 )
@@ -72,6 +73,23 @@ func TestEmbeddingTextIncludesLocalLabels(t *testing.T) {
 	}
 	if !HasMeaningfulContent("text", " ", []NoteAttribute{{Name: "assunto", Value: "infraestrutura"}}) {
 		t.Fatal("a note with a descriptive label must be indexable")
+	}
+}
+
+func TestEmbeddingTextBoundsMetadataWithoutDroppingBody(t *testing.T) {
+	attributes := make([]NoteAttribute, 10)
+	for index := range attributes {
+		attributes[index] = NoteAttribute{Name: "tag", Value: strings.Repeat("x", 500)}
+	}
+	text := embeddingText(noteSnapshot{
+		Title: "Nota", Type: "text", Content: "O corpo deve continuar presente.",
+		Attributes: attributes,
+	})
+	if len(text) > maxInputBytes {
+		t.Fatalf("embedding input has %d bytes, limit is %d", len(text), maxInputBytes)
+	}
+	if !strings.Contains(text, "O corpo deve continuar presente.") {
+		t.Fatal("large metadata crowded the note body out of the embedding input")
 	}
 }
 
