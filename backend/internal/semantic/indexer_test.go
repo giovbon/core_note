@@ -52,9 +52,26 @@ func TestEmbeddingTextPrioritizesNoteTitle(t *testing.T) {
 		Title: "Docker volumes", Type: "text",
 		Content: "Volumes persist data outside the container.",
 	})
-	want := "Título: Docker volumes\nTipo: text\n\nVolumes persist data outside the container."
+	want := "Título: Docker volumes\nTipo: text\n\nConteúdo:\nVolumes persist data outside the container."
 	if text != want {
 		t.Fatalf("unexpected embedding text: %q", text)
+	}
+}
+
+func TestEmbeddingTextIncludesLocalLabels(t *testing.T) {
+	text := embeddingText(noteSnapshot{
+		Title: "Containers", Type: "text", Content: "Docker isolates processes.",
+		Attributes: []NoteAttribute{
+			{Name: "assunto", Value: "infraestrutura"},
+			{Name: "status", Value: "ativo"},
+		},
+	})
+	want := "Título: Containers\nTipo: text\n\nMetadados:\n- assunto: infraestrutura\n- status: ativo\n\nConteúdo:\nDocker isolates processes."
+	if text != want {
+		t.Fatalf("unexpected embedding text: %q", text)
+	}
+	if !HasMeaningfulContent("text", " ", []NoteAttribute{{Name: "assunto", Value: "infraestrutura"}}) {
+		t.Fatal("a note with a descriptive label must be indexable")
 	}
 }
 
@@ -120,6 +137,10 @@ func TestProcessBatchSkipsEmptyNotesWithoutCallingWorker(t *testing.T) {
 		`CREATE TABLE note_embedding_skips (
 			note_id TEXT PRIMARY KEY, note_updated_at TEXT NOT NULL
 		)`,
+		`CREATE TABLE attributes (
+			id TEXT PRIMARY KEY, note_id TEXT NOT NULL, kind TEXT NOT NULL,
+			name TEXT NOT NULL, value TEXT NOT NULL, position INTEGER NOT NULL DEFAULT 0
+		)`,
 	} {
 		if _, err := db.Exec(statement); err != nil {
 			t.Fatal(err)
@@ -182,5 +203,22 @@ func TestProcessBatchSkipsEmptyNotesWithoutCallingWorker(t *testing.T) {
 	}
 	if len(notes) != 1 || notes[0].ID != "empty" {
 		t.Fatalf("pending notes after edit = %#v, want the updated note", notes)
+	}
+
+	// A label change also invalidates the previous semantic snapshot.
+	if _, err := db.Exec(`INSERT INTO attributes(id, note_id, kind, name, value, position)
+		VALUES('label-1', 'empty', 'label', 'assunto', 'infraestrutura', 0)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`UPDATE notes SET updated_at = '2025-01-04' WHERE id = 'empty'`); err != nil {
+		t.Fatal(err)
+	}
+	notes, err = indexer.pendingBatch()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(notes) != 1 || len(notes[0].Attributes) != 1 ||
+		notes[0].Attributes[0] != (NoteAttribute{Name: "assunto", Value: "infraestrutura"}) {
+		t.Fatalf("pending note labels = %#v, want the local semantic label", notes)
 	}
 }
