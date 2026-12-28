@@ -134,7 +134,8 @@ func (s *Server) hybridSearch(w http.ResponseWriter, r *http.Request) {
 			entry = &rankedHybridResult{result: candidate.result}
 			merged[candidate.result.NoteID] = entry
 		} else {
-			entry.result.Highlights = mergeSearchHighlights(entry.result.Highlights, candidate.result.Highlights)
+			rebased := rebaseSemanticHighlights(candidate.result.Snippet, candidate.result.Highlights, entry.result.Snippet)
+			entry.result.Highlights = mergeSearchHighlights(entry.result.Highlights, rebased)
 		}
 		entry.semanticRank = rank + 1
 		if entry.textRank > 0 {
@@ -472,6 +473,27 @@ func truncateSearchSnippet(value string, limit int) string {
 		return string(runes)
 	}
 	return string(runes[:limit]) + "…"
+}
+
+func rebaseSemanticHighlights(source string, highlights []SearchHighlight, destination string) []SearchHighlight {
+	sourceRunes := []rune(source)
+	words := make(map[string]struct{}, len(highlights))
+	for _, highlight := range highlights {
+		if highlight.Kind != "semantic" || highlight.Start < 0 || highlight.End <= highlight.Start || highlight.End > len(sourceRunes) {
+			continue
+		}
+		words[strings.ToLower(string(sourceRunes[highlight.Start:highlight.End]))] = struct{}{}
+	}
+	if len(words) == 0 {
+		return nil
+	}
+	rebased := make([]SearchHighlight, 0, len(words))
+	for _, token := range searchTokens(destination, "") {
+		if _, ok := words[strings.ToLower(token.word)]; ok {
+			rebased = append(rebased, SearchHighlight{Start: token.start, End: token.end, Kind: "semantic"})
+		}
+	}
+	return rebased
 }
 
 func mergeSearchHighlights(left, right []SearchHighlight) []SearchHighlight {
