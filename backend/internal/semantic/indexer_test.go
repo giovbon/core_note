@@ -76,21 +76,27 @@ func TestEmbeddingTextIncludesLocalLabels(t *testing.T) {
 }
 
 func TestStructuredTextSkipsPresentationFields(t *testing.T) {
- got := noteBody("mindmap", `{"nodeData":{"topic":"Docker","id":"node-1","children":[{"topic":"Volumes"}]},"style":"dark"}`)
- if got != "Docker\nVolumes" { t.Fatalf("unexpected text: %q", got) }
+	got := noteBody("mindmap", `{"nodeData":{"topic":"Docker","id":"node-1","children":[{"topic":"Volumes"}]},"style":"dark"}`)
+	if got != "Docker\nVolumes" {
+		t.Fatalf("unexpected text: %q", got)
+	}
 }
 
 func TestStructuredNoteExtraction(t *testing.T) {
- tests := []struct{ kind, content, want string }{
-  {"drawing", `{"elements":[{"type":"rectangle","text":"ignore"},{"type":"text","text":"Olá"},{"type":"text","text":"deleted","isDeleted":true}],"files":{"x":"base64"}}`, "Olá"},
-  {"spreadsheet", `{"columns":[{"field":"c1","title":"Preço"},{"field":"c2","title":"Item"}],"rows":[{"c1":12,"c2":"Livro","other":"ignore"}]}`, "Preço\nItem\n12\nLivro"},
-  {"drawing", `{"elements":[],"appState":{"color":"red"}}`, ""},
-  {"mindmap", "invalid json", ""},
-  {"unknown", `{"text":"ignore"}`, ""},
- }
- for _, tt := range tests {
-  if got := noteBody(tt.kind, tt.content); got != tt.want { t.Errorf("%s: got %q, want %q", tt.kind, got, tt.want) }
- }
+	tests := []struct {
+		kind, content, want string
+	}{
+		{"drawing", `{"elements":[{"type":"rectangle","text":"ignore"},{"type":"text","text":"Olá"},{"type":"text","text":"deleted","isDeleted":true}],"files":{"x":"base64"}}`, "Olá"},
+		{"spreadsheet", `{"columns":[{"field":"c1","title":"Preço"},{"field":"c2","title":"Item"}],"rows":[{"c1":12,"c2":"Livro","other":"ignore"}]}`, "Preço\nItem\n12\nLivro"},
+		{"drawing", `{"elements":[],"appState":{"color":"red"}}`, ""},
+		{"mindmap", "invalid json", ""},
+		{"unknown", `{"text":"ignore"}`, ""},
+	}
+	for _, test := range tests {
+		if got := noteBody(test.kind, test.content); got != test.want {
+			t.Errorf("%s: got %q, want %q", test.kind, got, test.want)
+		}
+	}
 }
 
 func TestHasMeaningfulContent(t *testing.T) {
