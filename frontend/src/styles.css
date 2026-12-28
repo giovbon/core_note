@@ -667,7 +667,8 @@ kbd {
 .attribute-inherit-option { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: 10.5px; }
 .attribute-inherit-option input { accent-color: var(--accent); }
 
-.backlinks-panel { margin: 0; padding: 0; border: 0; }\n.backlinks-panel.links-panel { margin-top: 24px; }
+.backlinks-panel { margin: 0; padding: 0; border: 0; }
+.backlinks-panel.links-panel { margin-top: 24px; }
 .backlink-list { display: flex; flex-direction: column; gap: 2px; margin-top: 8px; }
 .backlink-item {
   display: flex;
@@ -969,7 +970,8 @@ kbd {
   text-underline-offset: 2px;
   cursor: pointer;
 }
-.internal-note-link:hover { background: rgba(130, 180, 255, 0.13); text-decoration-color: currentColor; }\n.tiptap-content a[href] { cursor: pointer; }
+.internal-note-link:hover { background: rgba(130, 180, 255, 0.13); text-decoration-color: currentColor; }
+.tiptap-content a[href] { cursor: pointer; }
 
 /* Wiki-link suggestion popup */
 .suggestion-popup {
