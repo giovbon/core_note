@@ -138,7 +138,10 @@ func (s *Server) noteRecommendations(w http.ResponseWriter, r *http.Request) {
 	}
 
 	rows, err := s.db.QueryContext(r.Context(), `
-		SELECT n.id, n.title, n.type, e.vector
+		SELECT n.id, n.title, n.type, n.content,
+		       EXISTS(SELECT 1 FROM attributes a WHERE a.note_id = n.id AND a.kind = 'label'
+		              AND (trim(a.name) <> '' OR trim(a.value) <> '')),
+		       e.vector
 		FROM notes n
 		JOIN note_embeddings e ON e.note_id = n.id
 		WHERE n.id <> ? AND n.is_deleted = 0
@@ -152,11 +155,16 @@ func (s *Server) noteRecommendations(w http.ResponseWriter, r *http.Request) {
 	scored := make([]scoredRelatedNote, 0)
 	for rows.Next() {
 		var candidate scoredRelatedNote
+		var content string
+		var hasLabels bool
 		var blob []byte
-		if err := rows.Scan(&candidate.NoteID, &candidate.Title, &candidate.Type, &blob); err != nil {
+		if err := rows.Scan(&candidate.NoteID, &candidate.Title, &candidate.Type, &content, &hasLabels, &blob); err != nil {
 			rows.Close()
 			writeError(w, http.StatusInternalServerError, "database_error", "Could not read related note embeddings")
 			return
+		}
+		if !semantic.HasMeaningfulContent(candidate.Type, content, hasLabels) {
+			continue
 		}
 		vector, valid := semantic.DecodeVector(blob, semantic.Dimensions)
 		if !valid {
@@ -219,14 +227,31 @@ func sourceSimilarity(related []scoredRelatedNote, noteID string, limit int) flo
 	return 0
 }
 func (s *Server) countIndexedNotes(r *http.Request) int {
-	var count int
-	if err := s.db.QueryRowContext(r.Context(), `
-		SELECT COUNT(*)
+	rows, err := s.db.QueryContext(r.Context(), `
+		SELECT n.type, n.content,
+		       EXISTS(SELECT 1 FROM attributes a WHERE a.note_id = n.id AND a.kind = 'label'
+		              AND (trim(a.name) <> '' OR trim(a.value) <> ''))
 		FROM note_embeddings e
 		JOIN notes n ON n.id = e.note_id
 		WHERE n.is_deleted = 0 AND e.model_id = ?
 		  AND e.dimensions = ? AND e.note_updated_at = n.updated_at
-	`, semantic.ModelID, semantic.Dimensions).Scan(&count); err != nil {
+	`, semantic.ModelID, semantic.Dimensions)
+	if err != nil {
+		return 0
+	}
+	defer rows.Close()
+	count := 0
+	for rows.Next() {
+		var noteType, content string
+		var hasLabels bool
+		if err := rows.Scan(&noteType, &content, &hasLabels); err != nil {
+			return 0
+		}
+		if semantic.HasMeaningfulContent(noteType, content, hasLabels) {
+			count++
+		}
+	}
+	if rows.Err() != nil {
 		return 0
 	}
 	return count
