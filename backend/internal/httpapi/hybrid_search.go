@@ -145,17 +145,25 @@ func (s *Server) hybridSearch(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	textWeight := settings.SearchTextWeight
+	semanticWeight := settings.SearchSemanticWeight
+	if semanticStatus != "ready" {
+		// A disabled/unavailable model must not suppress ordinary term search,
+		// even when the saved preference strongly favors semantic ranking.
+		textWeight = 100
+		semanticWeight = 0
+	}
 	results := make([]HybridSearchResult, 0, len(merged))
 	for _, entry := range merged {
 		score := 0.0
 		if entry.textRank > 0 {
-			score += float64(settings.SearchTextWeight) / float64(hybridRRFConstant+entry.textRank)
+			score += float64(textWeight) / float64(hybridRRFConstant+entry.textRank)
 			if entry.semanticRank == 0 {
 				entry.result.MatchType = "text"
 			}
 		}
 		if entry.semanticRank > 0 && semanticStatus == "ready" {
-			score += float64(settings.SearchSemanticWeight) / float64(hybridRRFConstant+entry.semanticRank)
+			score += float64(semanticWeight) / float64(hybridRRFConstant+entry.semanticRank)
 		}
 		entry.result.Score = score
 		results = append(results, entry.result)
