@@ -1,5 +1,5 @@
 import { createMemo, createSignal, createEffect, onCleanup, For, onSettled, Show } from "solid-js";
-import { APIError, api, type Attachment, type Attribute, type Note, type NoteSuggestion, type SearchResult, type TreeItem as TreeNodeData } from "./api";
+import { APIError, api, type Attachment, type Attribute, type Note, type NoteRecommendations, type SuggestedTag, type NoteSuggestion, type SearchResult, type TreeItem as TreeNodeData } from "./api";
 import TreeItem, { ATTACHMENT_DRAG_MIME, type TreeMenuAnchor } from "./components/TreeItem";
 import RichTextEditor from "./components/RichTextEditor";
 import CodeMirrorEditor from "./components/CodeMirrorEditor";
@@ -195,6 +195,10 @@ export default function App(props: { onLogout?: () => void } = {}) {
   const [attributeName, setAttributeName] = createSignal("");
   const [attributeValue, setAttributeValue] = createSignal("");
   const [attributeInheritable, setAttributeInheritable] = createSignal(false);
+  const [noteRecommendations, setNoteRecommendations] = createSignal<NoteRecommendations | null>(null);
+  const [recommendationError, setRecommendationError] = createSignal("");
+  let recommendationRequest = 0;
+  let recommendationTimer: number | undefined;
 
   function setBranchExpanded(branchId: string, expanded: boolean) {
     setExpandedBranches((current) => {
@@ -554,6 +558,7 @@ export default function App(props: { onLogout?: () => void } = {}) {
         const saved = await api.updateNote(current.id, payload);
         if (session === noteSession && selectedId() === current.id) {
           setNote(saved);
+          loadNoteRecommendations(saved.id);
           setTitleOverrides((items) => ({ ...items, [saved.id]: saved.title }));
           if (editRevision === revision) {
             setSaveState("saved");
@@ -666,6 +671,37 @@ export default function App(props: { onLogout?: () => void } = {}) {
       if (selectedId() === id) setOutgoingLinkError(error instanceof Error ? error.message : "Falha ao carregar links de saída");
     }
   }
+  function clearRecommendationTimer() {
+    if (recommendationTimer !== undefined) {
+      window.clearTimeout(recommendationTimer);
+      recommendationTimer = undefined;
+    }
+  }
+
+  function loadNoteRecommendations(id: string) {
+    const request = ++recommendationRequest;
+    clearRecommendationTimer();
+    setNoteRecommendations(null);
+    setRecommendationError("");
+    void fetchNoteRecommendations(id, request, 0);
+  }
+
+  async function fetchNoteRecommendations(id: string, request: number, attempt: number) {
+    try {
+      const result = await api.noteRecommendations(id);
+      if (request !== recommendationRequest || selectedId() !== id) return;
+      setNoteRecommendations(result);
+      if (result.status === "indexing" && attempt < 120) {
+        recommendationTimer = window.setTimeout(() => {
+          recommendationTimer = undefined;
+          void fetchNoteRecommendations(id, request, attempt + 1);
+        }, 2000);
+      }
+    } catch (error) {
+      if (request !== recommendationRequest || selectedId() !== id) return;
+      setRecommendationError(error instanceof Error ? error.message : "Falha ao carregar recomendações");
+    }
+  }
 
   async function revealNote(id: string, request: number, preferredBranch?: string) {
     try {
@@ -739,6 +775,7 @@ export default function App(props: { onLogout?: () => void } = {}) {
       setInspectorOpen(false);
       setSelectedAttachment(null);
       setSelectedId(id);
+      loadNoteRecommendations(id);
       setNote(result);
       setTitle(result.title);
       setContent(result.content);
@@ -773,6 +810,10 @@ export default function App(props: { onLogout?: () => void } = {}) {
     editRevision = 0;
     setTreeMenu(null);
     setSelectedId(null);
+    recommendationRequest += 1;
+    clearRecommendationTimer();
+    setNoteRecommendations(null);
+    setRecommendationError("");
     setNote(null);
     setTitle("");
     setContent("");
@@ -1024,6 +1065,7 @@ export default function App(props: { onLogout?: () => void } = {}) {
       setAttributeName("");
       setAttributeValue("");
       setAttributeInheritable(false);
+      loadNoteRecommendations(current.id);
       setMessage("Atributo adicionado");
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "Não foi possível adicionar o atributo");
@@ -1034,9 +1076,30 @@ export default function App(props: { onLogout?: () => void } = {}) {
     try {
       await api.deleteAttribute(attributeId);
       setAttributes((items) => items.filter((item) => item.id !== attributeId));
+      const currentId = selectedId();
+      if (currentId) loadNoteRecommendations(currentId);
       setMessage("Atributo removido");
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "Não foi possível remover o atributo");
+    }
+  }
+
+  async function addSuggestedTag(tag: SuggestedTag) {
+    const current = note();
+    if (!current) return;
+    const alreadyExists = attributes().some((item) =>
+      item.name.trim().toLocaleLowerCase() === tag.name.trim().toLocaleLowerCase() &&
+      item.value.trim().toLocaleLowerCase() === tag.value.trim().toLocaleLowerCase(),
+    );
+    if (alreadyExists) return;
+    try {
+      const created = await api.createAttribute(current.id, { name: tag.name, value: tag.value, isInheritable: false });
+      if (selectedId() !== current.id) return;
+      setAttributes((items) => [...items, created]);
+      loadNoteRecommendations(current.id);
+      setMessage("Tag adicionada");
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Não foi possível adicionar a tag sugerida");
     }
   }
 
