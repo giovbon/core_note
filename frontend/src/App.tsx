@@ -1050,8 +1050,9 @@ export default function App(props: { onLogout?: () => void } = {}) {
 
     const isTagsAttribute = name.toLocaleLowerCase() === "tags";
     const values = isTagsAttribute
-      ? [...new Map(rawValue.split(",").map((value) => value.trim()).filter(Boolean)
-          .map((value) => [value.toLocaleLowerCase(), value])).values()]
+      ? rawValue.split(",").map((value) => value.trim()).filter((value, index, items) =>
+          value !== "" && items.findIndex((item) => item.toLocaleLowerCase() === value.toLocaleLowerCase()) === index,
+        )
       : [rawValue];
 
     if (isTagsAttribute && values.length === 0) return;
