@@ -147,7 +147,7 @@ test("search opens a note and permanently deletes it after confirmation", async 
   const searchInput = page.getByLabel("Pesquisar notas");
   await searchInput.fill(`title:${title}`);
   await searchInput.press("Enter");
-  const result = page.locator(".search-result").filter({ hasText: title });
+  const result = page.locator(".search-result-card").filter({ hasText: title });
   await expect(result).toBeVisible();
   await result.click();
   await expect(page.locator(".title-input")).toHaveValue(title);
@@ -166,7 +166,7 @@ test("search opens a note and permanently deletes it after confirmation", async 
 
   await searchInput.fill(title);
   await searchInput.press("Enter");
-  await expect(page.locator(".search-result").filter({ hasText: title })).toHaveCount(0);
+  await expect(page.locator(".search-result-card").filter({ hasText: title })).toHaveCount(0);
 });
 
 test("creates a note from a missing [[link]] in the rich editor", async ({ page }) => {
