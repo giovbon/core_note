@@ -19,6 +19,8 @@ const defaults: AppSettings = {
   maxAttachmentMiB: 16,
   maxRelatedNotes: 6,
   unloadSemanticWorkerWhenIdle: true,
+  searchTextWeight: 60,
+  searchSemanticWeight: 40,
 };
 
 describe("SettingsDialog", () => {
@@ -77,6 +79,8 @@ describe("SettingsDialog", () => {
         maxAttachmentMiB: 16,
         maxRelatedNotes: 6,
         unloadSemanticWorkerWhenIdle: false,
+        searchTextWeight: 60,
+        searchSemanticWeight: 40,
       });
     });
   });
@@ -86,6 +90,8 @@ describe("SettingsDialog", () => {
       maxAttachmentMiB: 16,
       maxRelatedNotes: 6,
       unloadSemanticWorkerWhenIdle: false,
+      searchTextWeight: 60,
+      searchSemanticWeight: 40,
     });
     const root = await renderDialog();
     const input = root.querySelector<HTMLInputElement>("#attachment-limit")!;
@@ -98,6 +104,8 @@ describe("SettingsDialog", () => {
         maxAttachmentMiB: 8,
         maxRelatedNotes: 6,
         unloadSemanticWorkerWhenIdle: false,
+        searchTextWeight: 60,
+        searchSemanticWeight: 40,
       });
     });
   });
@@ -114,6 +122,8 @@ describe("SettingsDialog", () => {
         maxAttachmentMiB: 16,
         maxRelatedNotes: 12,
         unloadSemanticWorkerWhenIdle: true,
+        searchTextWeight: 60,
+        searchSemanticWeight: 40,
       });
       expect(changed).toHaveBeenCalled();
     });
@@ -124,6 +134,8 @@ describe("SettingsDialog", () => {
       maxAttachmentMiB: 16,
       maxRelatedNotes: 6,
       unloadSemanticWorkerWhenIdle: false,
+      searchTextWeight: 60,
+      searchSemanticWeight: 40,
     });
     const root = await renderDialog();
     await openSemanticsTab(root);
