@@ -516,7 +516,7 @@ export default function RichTextEditor(props: Props) {
         noteId,
         incoming,
         incomingJSON: JSON.stringify(incoming),
-        currentJSON: instance ? JSON.stringify(instance.getJSON()) : "",
+        currentJSON: instance ? JSON.stringify(toPersistedDocument(instance.getJSON() as ProseMirrorDocument)) : "",
       };
     },
     (state) => {

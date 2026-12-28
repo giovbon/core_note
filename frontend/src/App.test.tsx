@@ -195,11 +195,7 @@ describe("App", () => {
 
     const titleInput = root.querySelector<HTMLInputElement>(".title-input")!;
     changeInput(titleInput, "Alpha editada");
-    const saveButton = Array.from(root.querySelectorAll<HTMLButtonElement>("button")).find((button) => button.textContent?.includes("Salvar agora"));
-    expect(saveButton).toBeTruthy();
-    await vi.waitFor(() => expect(saveButton!.disabled).toBe(false));
-    saveButton!.click();
-
+    expect(root.textContent).not.toContain("Salvar agora");
     await vi.waitFor(() => {
       expect(api.updateNote).toHaveBeenCalledTimes(1);
       expect(root.querySelector(".save-indicator")?.textContent).toBe("Salvo");
@@ -270,13 +266,9 @@ describe("App", () => {
 
     const titleInput = root.querySelector<HTMLInputElement>(".title-input")!;
     changeInput(titleInput, "Minha versão local");
-    const saveButton = Array.from(root.querySelectorAll<HTMLButtonElement>("button")).find((button) => button.textContent?.includes("Salvar agora"))!;
-    await vi.waitFor(() => expect(saveButton.disabled).toBe(false));
-    saveButton.click();
-
     await vi.waitFor(() => {
       expect(root.querySelector(".save-indicator")?.textContent).toBe("Conflito de edição");
-    });
+    }, { timeout: 2000, interval: 50 });
     const remoteButton = Array.from(root.querySelectorAll<HTMLButtonElement>("button")).find((button) => button.textContent?.includes("Usar versão remota"));
     expect(remoteButton).toBeTruthy();
     remoteButton!.click();
