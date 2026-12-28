@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"example.com/notes-core/backend/internal/database"
@@ -124,7 +125,7 @@ func TestBackupArchiveContainsRestorableDatabaseAndBlobs(t *testing.T) {
 	}
 }
 
-func TestPortableExportIncludesHierarchyAttributesAndAttachments(t *testing.T) {
+func TestPortableExportIncludesMarkdownNotesAndAttachments(t *testing.T) {
 	root := t.TempDir()
 	db, err := database.Open(filepath.Join(root, "notes.db"))
 	if err != nil {
@@ -153,50 +154,40 @@ func TestPortableExportIncludesHierarchyAttributesAndAttachments(t *testing.T) {
 	if err := json.Unmarshal(manifestBytes, &manifest); err != nil {
 		t.Fatalf("decode export manifest: %v", err)
 	}
-	if manifest.Format != "notes-core-export" || manifest.Version != 1 || manifest.DataFile != "export.json" {
+	if manifest.Format != "notes-core-export" || manifest.Version != 1 || manifest.DataFile != "notes/" {
 		t.Fatalf("unexpected export manifest: %#v", manifest)
 	}
-
-	exportBytes := readArchiveEntry(t, archive, "export.json")
-	var exported portableExport
-	if err := json.Unmarshal(exportBytes, &exported); err != nil {
-		t.Fatalf("decode portable export: %v", err)
-	}
-	if exported.Format != "notes-core-export" || exported.Version != 1 {
-		t.Fatalf("unexpected portable export header: %#v", exported)
+	if len(manifest.Files) != 3 {
+		t.Fatalf("export manifest file count = %d, want 2 notes + 1 blob", len(manifest.Files))
 	}
 
-	noteByID := make(map[string]portableNote)
-	for _, note := range exported.Notes {
-		noteByID[note.ID] = note
+	markdownByPath := make(map[string]string)
+	for _, file := range manifest.Files {
+		if !strings.HasPrefix(file.Path, "notes/") {
+			continue
+		}
+		markdownByPath[file.Path] = string(readArchiveEntry(t, archive, file.Path))
 	}
-	if len(noteByID) != 2 {
-		t.Fatalf("exported notes = %d, want 2", len(noteByID))
+	if len(markdownByPath) != 2 {
+		t.Fatalf("exported markdown notes = %d, want 2", len(markdownByPath))
 	}
-	if noteByID[child.ID].Title != "Exported child" || noteByID[child.ID].IsDeleted {
-		t.Fatalf("exported child note = %#v, want active Exported child", noteByID[child.ID])
-	}
-
-	foundParentEdge := false
-	for _, branch := range exported.Branches {
-		if branch.ParentID != nil && *branch.ParentID == parent.ID && branch.ChildID == child.ID {
-			foundParentEdge = true
+	blobPath := "blobs/" + attachment.SHA256[:2] + "/" + attachment.SHA256
+	noteLink := "[data.txt](../" + blobPath + ")"
+	foundParent, foundChild := false, false
+	for _, content := range markdownByPath {
+		if strings.HasPrefix(content, "# Parent\n") {
+			foundParent = true
+		}
+		if strings.HasPrefix(content, "# Exported child\n") {
+			foundChild = true
+			if !strings.Contains(content, noteLink) {
+				t.Fatalf("exported child markdown missing attachment link %q: %q", noteLink, content)
+			}
 		}
 	}
-	if !foundParentEdge {
-		t.Fatal("export did not preserve the parent-child branch")
+	if !foundParent || !foundChild {
+		t.Fatalf("exported markdown notes missing parent or child: %#v", markdownByPath)
 	}
-	if len(exported.Attributes) != 1 || exported.Attributes[0].Name != "project" || !exported.Attributes[0].IsInheritable {
-		t.Fatalf("exported attributes = %#v", exported.Attributes)
-	}
-	if len(exported.Attachments) != 1 || exported.Attachments[0].ID != attachment.ID {
-		t.Fatalf("exported attachments = %#v", exported.Attachments)
-	}
-	if len(exported.Blobs) != 1 || exported.Blobs[0].SHA256 != attachment.SHA256 {
-		t.Fatalf("exported blob metadata = %#v", exported.Blobs)
-	}
-
-	blobPath := "blobs/" + attachment.SHA256[:2] + "/" + attachment.SHA256
 	if got := readArchiveEntry(t, archive, blobPath); string(got) != "portable data" {
 		t.Fatalf("exported blob data = %q", got)
 	}

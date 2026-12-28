@@ -14,10 +14,15 @@ async function login(page: Page) {
   await expect(page.locator("header.topbar")).toBeVisible();
 }
 
-async function createRootNote(page: Page, kind: "text" | "code" = "text") {
-  const label = kind === "code" ? "Código" : "Nova nota";
-  await page.locator("header.topbar").getByRole("button", { name: label, exact: true }).click();
+async function chooseNoteType(page: Page, kind: "text" | "code" = "text") {
+  const label = kind === "code" ? "Código" : "Texto";
+  await page.locator(".note-type-dialog").getByRole("button", { name: new RegExp(`^${label}`) }).click();
   await expect(page.locator(".title-input")).toHaveValue(kind === "code" ? "Novo código" : "Nova nota");
+}
+
+async function createRootNote(page: Page, kind: "text" | "code" = "text") {
+  await page.getByRole("button", { name: "Nova nota", exact: true }).click();
+  await chooseNoteType(page, kind);
 }
 
 function waitForNoteSave(page: Page) {
@@ -49,7 +54,7 @@ test("login, rich note autosave, child notes and reload", async ({ page }) => {
 
   await page.locator(".tree-row").filter({ hasText: parentTitle }).click({ button: "right" });
   await page.getByRole("menuitem", { name: "Nova subnota" }).click();
-  await expect(page.locator(".title-input")).toHaveValue("Nova nota");
+  await chooseNoteType(page);
 
   const childTitle = uniqueTitle("Filha E2E");
   await renameCurrentNote(page, childTitle);
