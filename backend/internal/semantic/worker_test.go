@@ -142,6 +142,10 @@ func openIndexerTestDB(t testing.TB) *sql.DB {
 		`CREATE TABLE note_embedding_skips (
 			note_id TEXT PRIMARY KEY, note_updated_at TEXT NOT NULL
 		)`,
+		`CREATE TABLE attributes (
+			id TEXT PRIMARY KEY, note_id TEXT NOT NULL, kind TEXT NOT NULL,
+			name TEXT NOT NULL, value TEXT NOT NULL, position INTEGER NOT NULL DEFAULT 0
+		)`,
 	} {
 		if _, err := db.Exec(statement); err != nil {
 			t.Fatal(err)
@@ -193,8 +197,8 @@ func countLogPrefix(entries []string, prefix string) int {
 
 func TestWorkerProcessIsReusedAcrossBatches(t *testing.T) {
 	db := openIndexerTestDB(t)
-	first := noteSnapshot{ID: "note-a", Title: "Nota A", Content: "primeiro corpo", UpdatedAt: "2025-01-01"}
-	second := noteSnapshot{ID: "note-b", Title: "Nota B", Content: "segundo corpo", UpdatedAt: "2025-01-02"}
+	first := noteSnapshot{ID: "note-a", Title: "Nota A", Type: "text", Content: "primeiro corpo", UpdatedAt: "2025-01-01"}
+	second := noteSnapshot{ID: "note-b", Title: "Nota B", Type: "text", Content: "segundo corpo", UpdatedAt: "2025-01-02"}
 	insertIndexerNote(t, db, first)
 	insertIndexerNote(t, db, second)
 
