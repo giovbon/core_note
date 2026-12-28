@@ -1,12 +1,13 @@
 import { createSignal, onSettled } from "solid-js";
 import { api, type AppSettings } from "../api";
 
-export default function SettingsDialog(props: { onClose: () => void }) {
+export default function SettingsDialog(props: { onClose: () => void; onRelatedNotesLimitChange?: () => void }) {
   let dialog!: HTMLDialogElement;
   const [section, setSection] = createSignal<"attachments" | "semantics" | "export">("attachments");
   const [value, setValue] = createSignal("");
   const [settings, setSettings] = createSignal<AppSettings>({
     maxAttachmentMiB: 16,
+    maxRelatedNotes: 6,
     unloadSemanticWorkerWhenIdle: true,
   });
   const [loading, setLoading] = createSignal(true);
@@ -16,7 +17,7 @@ export default function SettingsDialog(props: { onClose: () => void }) {
   onSettled(() => {
     dialog.showModal();
     void api.settings().then(loaded => {
-      setSettings(loaded);
+      setSettings({ maxRelatedNotes: 6, ...loaded });
       setValue(String(loaded.maxAttachmentMiB));
     })
       .catch(() => setError("Não foi possível carregar as configurações."))
@@ -26,7 +27,7 @@ export default function SettingsDialog(props: { onClose: () => void }) {
   let pending: Promise<void> = Promise.resolve();
   let revision = 0;
 
-  function persist(next: AppSettings) {
+  function persist(next: AppSettings, onSaved?: () => void) {
     const current = ++revision;
     setSaving(true);
     setError("");
@@ -34,7 +35,10 @@ export default function SettingsDialog(props: { onClose: () => void }) {
       if (current !== revision) return;
       try {
         const saved = await api.updateSettings(next);
-        if (current === revision) setSettings(saved);
+        if (current === revision) {
+          setSettings(saved);
+          onSaved?.();
+        }
       } catch {
         if (current === revision) setError("Não foi possível salvar as configurações.");
       } finally {
@@ -52,6 +56,14 @@ export default function SettingsDialog(props: { onClose: () => void }) {
     const next = { ...settings(), maxAttachmentMiB: limit };
     setSettings(next);
     persist(next);
+  }
+
+  function saveRelatedNotesLimit(raw: string) {
+    const limit = Number(raw);
+    if (![3, 6, 9, 12, 15].includes(limit)) return;
+    const next = { ...settings(), maxRelatedNotes: limit };
+    setSettings(next);
+    persist(next, () => props.onRelatedNotesLimitChange?.());
   }
 
   function setUnloadWhenIdle(enabled: boolean) {
@@ -95,6 +107,16 @@ export default function SettingsDialog(props: { onClose: () => void }) {
             <p>Aplica-se a novos uploads, inclusive imagens inseridas nas notas. Anexos existentes não são afetados.</p>
             </>}
             {section() === "semantics" && <>
+              <label for="related-notes-limit">Máximo de notas relacionadas</label>
+              <select id="related-notes-limit" value={String(settings().maxRelatedNotes)} disabled={loading() || saving()}
+                onChange={event => saveRelatedNotesLimit(event.currentTarget.value)}>
+                <option value="3">3 notas</option>
+                <option value="6">6 notas (padrão)</option>
+                <option value="9">9 notas</option>
+                <option value="12">12 notas</option>
+                <option value="15">15 notas</option>
+              </select>
+              <p>Define quantas notas semelhantes podem aparecer no painel de detalhes. A alteração é aplicada imediatamente.</p>
               <label class="settings-toggle" for="unload-semantic-worker">
                 <input id="unload-semantic-worker" type="checkbox"
                   checked={settings().unloadSemanticWorkerWhenIdle} disabled={loading()}
