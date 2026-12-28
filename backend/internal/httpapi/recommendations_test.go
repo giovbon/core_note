@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -116,6 +117,43 @@ func TestNoteRecommendationsUsesNearestNotesAndTheirLabels(t *testing.T) {
 		if tag.Name == "linux" {
 			t.Fatalf("suggested tags = %#v, weak match labels must not be suggested", result.SuggestedTags)
 		}
+	}
+}
+
+func TestNoteRecommendationsRespectsConfiguredLimit(t *testing.T) {
+	db, err := database.Open(filepath.Join(t.TempDir(), "recommendations-limit.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	handler := New(db, nil)
+
+	current := createTestNote(t, handler, "Main topic", nil)
+	currentVector := make([]float32, semantic.Dimensions)
+	currentVector[0] = 1
+	insertTestEmbedding(t, db, current, currentVector)
+
+	for index := 0; index < 5; index++ {
+		note := createTestNote(t, handler, fmt.Sprintf("Related %d", index), nil)
+		vector := make([]float32, semantic.Dimensions)
+		vector[0], vector[1] = 0.99-float32(index)*0.001, 0.1
+		insertTestEmbedding(t, db, note, vector)
+	}
+	if response := doJSONRequest(t, handler, http.MethodPut, "/api/settings", map[string]any{
+		"maxAttachmentMiB": 16, "maxRelatedNotes": 3,
+	}); response.Code != http.StatusOK {
+		t.Fatalf("save settings: %d %s", response.Code, response.Body.String())
+	}
+	response := doJSONRequest(t, handler, http.MethodGet, "/api/notes/"+current.ID+"/recommendations", nil)
+	if response.Code != http.StatusOK {
+		t.Fatalf("recommendations status = %d, body = %s", response.Code, response.Body.String())
+	}
+	var result NoteRecommendations
+	if err := json.Unmarshal(response.Body.Bytes(), &result); err != nil {
+		t.Fatal(err)
+	}
+	if len(result.RelatedNotes) != 3 {
+		t.Fatalf("related notes count = %d, want 3", len(result.RelatedNotes))
 	}
 }
 
