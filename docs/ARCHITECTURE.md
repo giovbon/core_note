@@ -40,6 +40,8 @@ A entrada de cada embedding combina título, tipo, texto extraído de acordo com
 
 No WSL, Vite funciona como servidor de desenvolvimento e encaminha `/api` ao Go. Na build, Vite escreve diretamente em `backend/internal/web/dist`; `go:embed` inclui esses assets no executável.
 
+A interface segue os tokens, primitivos e regras de movimento descritos em [DESIGN-SYSTEM.md](DESIGN-SYSTEM.md).
+
 ## Autenticação
 
 O processo recebe a senha por `NOTES_AUTH_PASSWORD`, deriva um verificador PBKDF2-HMAC-SHA256 com salt aleatório e mantém apenas o hash em memória. O navegador recebe cookie de sessão `HttpOnly` e `SameSite=Strict`; sessões têm validade deslizante de 12 horas e são revogadas ao encerrar a sessão ou reiniciar o processo. O middleware protege todos os endpoints de dados, incluindo anexos, exportação e backup; apenas health check, status/login e assets estáticos ficam públicos. Tentativas de login são limitadas por IP e mutações validam a origem da requisição.

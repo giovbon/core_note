@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"context"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
@@ -31,6 +32,7 @@ type Attachment struct {
 	MediaType string  `json:"mediaType"`
 	Size      int64   `json:"size"`
 	CreatedAt string  `json:"createdAt"`
+	Position  int64   `json:"-"`
 }
 
 func (s *Server) listAttachments(w http.ResponseWriter, r *http.Request) {
@@ -74,6 +76,83 @@ func nullableAttachmentParent(parentID *string) any {
 	return *parentID
 }
 
+func compactAttachmentPositions(ctx context.Context, tx *sql.Tx, parentID *string, isInline int) error {
+	rows, err := tx.QueryContext(ctx, `
+		SELECT id FROM note_attachments
+		WHERE parent_id IS ? AND is_inline = ?
+		ORDER BY position, created_at, id
+	`, nullableAttachmentParent(parentID), isInline)
+	if err != nil {
+		return err
+	}
+	ids := make([]string, 0)
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			rows.Close()
+			return err
+		}
+		ids = append(ids, id)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return err
+	}
+	if err := rows.Close(); err != nil {
+		return err
+	}
+	for position, id := range ids {
+		if _, err := tx.ExecContext(ctx, `UPDATE note_attachments SET position = ? WHERE id = ?`, position, id); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func placeAttachmentAt(ctx context.Context, tx *sql.Tx, parentID *string, isInline int, movingAttachmentID string, requested *int64) error {
+	rows, err := tx.QueryContext(ctx, `
+		SELECT id FROM note_attachments
+		WHERE parent_id IS ? AND is_inline = ? AND id <> ?
+		ORDER BY position, created_at, id
+	`, nullableAttachmentParent(parentID), isInline, movingAttachmentID)
+	if err != nil {
+		return err
+	}
+	ids := make([]string, 0)
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			rows.Close()
+			return err
+		}
+		ids = append(ids, id)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return err
+	}
+	if err := rows.Close(); err != nil {
+		return err
+	}
+	position := int64(len(ids))
+	if requested != nil {
+		position = *requested
+		if position > int64(len(ids)) {
+			position = int64(len(ids))
+		}
+	}
+	ordered := make([]string, 0, len(ids)+1)
+	ordered = append(ordered, ids[:position]...)
+	ordered = append(ordered, movingAttachmentID)
+	ordered = append(ordered, ids[position:]...)
+	for index, id := range ordered {
+		if _, err := tx.ExecContext(ctx, `UPDATE note_attachments SET position = ? WHERE id = ?`, index, id); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func (s *Server) listAttachmentsForParent(w http.ResponseWriter, r *http.Request, parentID *string) {
 	page, err := parsePagination(r, defaultPageSize)
 	if err != nil {
@@ -86,11 +165,11 @@ func (s *Server) listAttachmentsForParent(w http.ResponseWriter, r *http.Request
 		return
 	}
 	rows, err := s.db.QueryContext(r.Context(), `
-		SELECT a.id, a.note_id, a.parent_id, a.blob_sha256, a.file_name, b.media_type, b.size, a.created_at
+		SELECT a.id, a.note_id, a.parent_id, a.blob_sha256, a.file_name, b.media_type, b.size, a.created_at, a.position
 		FROM note_attachments a
 		JOIN blobs b ON b.sha256 = a.blob_sha256
 		WHERE a.parent_id IS ? AND a.is_inline = 0
-		ORDER BY a.created_at, a.id
+		ORDER BY a.position, a.created_at, a.id
 		LIMIT ? OFFSET ?
 	`, nullableAttachmentParent(parentID), page.Limit, page.Offset)
 	if err != nil {
@@ -102,7 +181,7 @@ func (s *Server) listAttachmentsForParent(w http.ResponseWriter, r *http.Request
 	for rows.Next() {
 		var item Attachment
 		var parent sql.NullString
-		if err := rows.Scan(&item.ID, &item.NoteID, &parent, &item.SHA256, &item.FileName, &item.MediaType, &item.Size, &item.CreatedAt); err != nil {
+		if err := rows.Scan(&item.ID, &item.NoteID, &parent, &item.SHA256, &item.FileName, &item.MediaType, &item.Size, &item.CreatedAt, &item.Position); err != nil {
 			writeError(w, http.StatusInternalServerError, "database_error", "Could not read attachments")
 			return
 		}
@@ -275,9 +354,16 @@ func (s *Server) uploadAttachment(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "id_error", "Could not generate attachment ID")
 		return
 	}
+	var attachmentPosition int64
+	if err := tx.QueryRowContext(r.Context(), `
+		SELECT COALESCE(MAX(position) + 1, 0) FROM note_attachments WHERE parent_id = ? AND is_inline = ?
+	`, noteID, isInline).Scan(&attachmentPosition); err != nil {
+		writeError(w, http.StatusInternalServerError, "database_error", "Could not order attachment")
+		return
+	}
 	if _, err := tx.ExecContext(r.Context(), `
-		INSERT INTO note_attachments(id, note_id, parent_id, blob_sha256, file_name, created_at, is_inline) VALUES(?, ?, ?, ?, ?, ?, ?)
-	`, id, noteID, noteID, hashHex, fileName, now, isInline); err != nil {
+		INSERT INTO note_attachments(id, note_id, parent_id, blob_sha256, file_name, created_at, is_inline, position) VALUES(?, ?, ?, ?, ?, ?, ?, ?)
+	`, id, noteID, noteID, hashHex, fileName, now, isInline, attachmentPosition); err != nil {
 		writeError(w, http.StatusInternalServerError, "database_error", "Could not attach file to note")
 		return
 	}
@@ -289,12 +375,13 @@ func (s *Server) uploadAttachment(w http.ResponseWriter, r *http.Request) {
 	parentID := noteID
 	writeJSON(w, http.StatusCreated, Attachment{
 		ID: id, NoteID: noteID, ParentID: &parentID, SHA256: hashHex, FileName: fileName,
-		MediaType: mediaType, Size: size, CreatedAt: now,
+		MediaType: mediaType, Size: size, CreatedAt: now, Position: attachmentPosition,
 	})
 }
 
 type moveAttachmentRequest struct {
 	ParentID json.RawMessage `json:"parentId"`
+	Position *int64          `json:"position"`
 }
 
 // moveAttachment repositions an attachment in the tree. A note target also
@@ -320,6 +407,10 @@ func (s *Server) moveAttachment(w http.ResponseWriter, r *http.Request) {
 			newParentID = &value
 		}
 	}
+	if req.Position != nil && *req.Position < 0 {
+		writeError(w, http.StatusBadRequest, "invalid_position", "position must be zero or greater")
+		return
+	}
 
 	tx, err := s.db.BeginTx(r.Context(), nil)
 	if err != nil {
@@ -330,7 +421,9 @@ func (s *Server) moveAttachment(w http.ResponseWriter, r *http.Request) {
 
 	attachmentID := r.PathValue("id")
 	var ownerNoteID string
-	if err := tx.QueryRowContext(r.Context(), `SELECT note_id FROM note_attachments WHERE id = ?`, attachmentID).Scan(&ownerNoteID); err != nil {
+	var oldParent sql.NullString
+	var isInline int
+	if err := tx.QueryRowContext(r.Context(), `SELECT note_id, parent_id, is_inline FROM note_attachments WHERE id = ?`, attachmentID).Scan(&ownerNoteID, &oldParent, &isInline); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			writeError(w, http.StatusNotFound, "attachment_not_found", "Attachment not found")
 		} else {
@@ -338,6 +431,12 @@ func (s *Server) moveAttachment(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
+	var oldParentID *string
+	if oldParent.Valid {
+		value := oldParent.String
+		oldParentID = &value
+	}
+	parentChanged := !sameNullableID(oldParentID, newParentID)
 
 	if newParentID != nil {
 		var active int
@@ -359,6 +458,18 @@ func (s *Server) moveAttachment(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if parentChanged {
+		if err := compactAttachmentPositions(r.Context(), tx, oldParentID, isInline); err != nil {
+			writeError(w, http.StatusInternalServerError, "database_error", "Could not reorder previous attachments")
+			return
+		}
+	}
+	if parentChanged || req.Position != nil {
+		if err := placeAttachmentAt(r.Context(), tx, newParentID, isInline, attachmentID, req.Position); err != nil {
+			writeError(w, http.StatusInternalServerError, "database_error", "Could not order attachment")
+			return
+		}
+	}
 	if err := tx.Commit(); err != nil {
 		writeError(w, http.StatusInternalServerError, "database_error", "Could not save attachment position")
 		return
@@ -367,13 +478,13 @@ func (s *Server) moveAttachment(w http.ResponseWriter, r *http.Request) {
 	var item Attachment
 	var parent sql.NullString
 	err = s.db.QueryRowContext(r.Context(), `
-		SELECT a.id, a.note_id, a.parent_id, a.blob_sha256, a.file_name, b.media_type, b.size, a.created_at
+		SELECT a.id, a.note_id, a.parent_id, a.blob_sha256, a.file_name, b.media_type, b.size, a.created_at, a.position
 		FROM note_attachments a
 		JOIN blobs b ON b.sha256 = a.blob_sha256
 		WHERE a.id = ?
 	`, attachmentID).Scan(
 		&item.ID, &item.NoteID, &parent, &item.SHA256, &item.FileName,
-		&item.MediaType, &item.Size, &item.CreatedAt,
+		&item.MediaType, &item.Size, &item.CreatedAt, &item.Position,
 	)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "database_error", "Could not reload moved attachment")
@@ -461,7 +572,9 @@ func (s *Server) deleteAttachment(w http.ResponseWriter, r *http.Request) {
 	defer tx.Rollback()
 	attachmentID := r.PathValue("id")
 	var hashHex string
-	if err := tx.QueryRowContext(r.Context(), `SELECT blob_sha256 FROM note_attachments WHERE id = ?`, attachmentID).Scan(&hashHex); err != nil {
+	var parent sql.NullString
+	var isInline int
+	if err := tx.QueryRowContext(r.Context(), `SELECT blob_sha256, parent_id, is_inline FROM note_attachments WHERE id = ?`, attachmentID).Scan(&hashHex, &parent, &isInline); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			writeError(w, http.StatusNotFound, "attachment_not_found", "Attachment not found")
 		} else {
@@ -471,6 +584,15 @@ func (s *Server) deleteAttachment(w http.ResponseWriter, r *http.Request) {
 	}
 	if _, err := tx.ExecContext(r.Context(), `DELETE FROM note_attachments WHERE id = ?`, attachmentID); err != nil {
 		writeError(w, http.StatusInternalServerError, "database_error", "Could not remove attachment reference")
+		return
+	}
+	var deletedParentID *string
+	if parent.Valid {
+		value := parent.String
+		deletedParentID = &value
+	}
+	if err := compactAttachmentPositions(r.Context(), tx, deletedParentID, isInline); err != nil {
+		writeError(w, http.StatusInternalServerError, "database_error", "Could not reorder remaining attachments")
 		return
 	}
 	var references int64

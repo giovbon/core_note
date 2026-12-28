@@ -51,6 +51,8 @@ Os recursos abaixo não devem ser implementados neste projeto, salvo se o usuár
 - [x] Drag and drop para mover ramificações e controles para reordenar irmãos.
 - [ ] Atalhos de teclado.
 - [x] Autenticação por senha única, cookie de sessão, proteção CSRF, rate limit e bloqueio de listener não local sem senha.
+- [x] E2E críticos de criação/edição/exclusão, anexos, conflitos, backup restaurável, migração de schema, reinício do servidor e regressão visual de árvore, editores e diálogos.
+- [x] Política de compatibilidade e pinagem rigorosa de dependências, com lockfiles, `npm ci`, `cargo --locked` e verificação no CI.
 - [ ] Sincronização somente se houver necessidade real.
 
 O procedimento e as limitações dos benchmarks estão em PERFORMANCE.md.

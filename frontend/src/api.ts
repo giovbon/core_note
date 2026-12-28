@@ -106,6 +106,7 @@ export interface Attachment {
   mediaType: string;
   size: number;
   createdAt: string;
+  position?: number;
 }
 
 export interface SearchResult {
@@ -361,10 +362,10 @@ export const api = {
     form.append("usage", "inline");
     return requestForm<Attachment>(`/api/notes/${encodeURIComponent(noteId)}/attachments`, form);
   },
-  moveAttachment(id: string, parentId: string | null): Promise<Attachment> {
+  moveAttachment(id: string, parentId: string | null, position?: number): Promise<Attachment> {
     return request<Attachment>(`/api/attachments/${encodeURIComponent(id)}`, {
       method: "PATCH",
-      body: JSON.stringify({ parentId }),
+      body: JSON.stringify({ parentId, ...(position === undefined ? {} : { position }) }),
     });
   },
   deleteAttachment(id: string): Promise<void> {

@@ -238,6 +238,7 @@ export default function CodeMirrorEditor(props: Props) {
         <label class="code-language-control">
           <span>Linguagem</span>
           <select
+            class="ds-input"
             aria-label="Linguagem do código"
             value={language()}
             onChange={(event) => changeLanguage(event.currentTarget.value as CodeLanguage)}

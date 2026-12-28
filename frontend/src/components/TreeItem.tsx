@@ -27,6 +27,7 @@ interface Props {
   onOpenMenu: (anchor: TreeMenuAnchor) => void;
   onMoveBranch: (branchId: string, parentId: string | null, position?: number) => Promise<void>;
   onMoveAttachment: (attachmentId: string, parentId: string | null) => Promise<void>;
+  onDeleteNote?: (noteId: string, noteTitle: string) => void;
   onLinkSelected?: (parentId: string, parentTitle: string) => Promise<void>;
 }
 
@@ -89,6 +90,7 @@ export default function TreeItem(props: Props) {
           "drop-target": dropActive(),
         }}
         style={{ "--depth": props.depth }}
+        data-depth={props.depth}
         draggable="true"
         onContextMenu={(event) => {
           event.preventDefault();
@@ -121,7 +123,11 @@ export default function TreeItem(props: Props) {
             when={props.loading}
             fallback={
               <Show when={props.canExpand}>
-                <Icon name={props.isExpanded ? "chevron-down" : "chevron-right"} size={14} />
+                <Icon
+                  name="chevron-right"
+                  size={14}
+                  class={props.isExpanded ? "tree-chevron expanded" : "tree-chevron"}
+                />
               </Show>
             }
           >
@@ -173,6 +179,18 @@ export default function TreeItem(props: Props) {
               if (props.position < props.siblingCount - 1) void props.onMoveBranch(props.node.branchId, props.parentId, props.position + 1);
             }}
           ><Icon name="arrow-down" size={12} /></button>
+          <Show when={props.onDeleteNote}>
+            <button
+              class="tree-reorder-button danger" type="button" title="Excluir nota"
+              aria-label={`Excluir "${nodeTitle()}"`}
+              draggable="false"
+              onPointerDown={(event) => event.stopPropagation()}
+              onClick={(event) => {
+                event.stopPropagation();
+                props.onDeleteNote?.(props.node.noteId, nodeTitle());
+              }}
+            ><Icon name="trash" size={12} /></button>
+          </Show>
         </div>
         <button
           class="tree-more"

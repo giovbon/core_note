@@ -1,8 +1,8 @@
 FROM --platform=$BUILDPLATFORM node:22-alpine AS frontend-build
 WORKDIR /src
-COPY frontend/package.json frontend/package-lock.json ./frontend/
+COPY frontend/package.json frontend/package-lock.json frontend/.npmrc ./frontend/
 WORKDIR /src/frontend
-RUN npm install --no-audit --no-fund
+RUN npm ci --no-audit --no-fund
 WORKDIR /src
 COPY backend ./backend
 COPY frontend ./frontend
@@ -25,12 +25,12 @@ RUN apk add --no-cache build-base ca-certificates
 WORKDIR /src/embedding-worker
 COPY embedding-worker/Cargo.toml embedding-worker/Cargo.lock ./
 # Compile dependencies in a separate cached layer. Source edits then rebuild only the worker crate.
-RUN mkdir src && printf '%s\n' 'fn main() {}' > src/main.rs && cargo build --release
+RUN mkdir src && printf '%s\n' 'fn main() {}' > src/main.rs && cargo build --locked --release
 RUN rm -rf src
 COPY embedding-worker/src ./src
 # COPY preserves source mtimes, which can be older than the dummy build above.
 # Touch the sources so Cargo replaces the stub binary instead of reusing it.
-RUN find src -type f -exec touch {} + && cargo build --release
+RUN find src -type f -exec touch {} + && cargo build --locked --release
 
 FROM alpine:3.22 AS runtime
 RUN apk add --no-cache ca-certificates \

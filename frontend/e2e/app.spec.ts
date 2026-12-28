@@ -122,7 +122,7 @@ test("attachment upload appears in tree and child panel and can be opened", asyn
   const upload = page.waitForResponse((response) => {
     return response.request().method() === "POST" && /\/api\/notes\/[^/]+\/attachments$/.test(new URL(response.url()).pathname);
   });
-  await page.locator(".editor-toolbar input[type=file]").setInputFiles({
+  await page.locator(".note-actions input[type=file]").setInputFiles({
     name: "e2e-anexo.txt",
     mimeType: "text/plain",
     buffer: Buffer.from("conteudo do anexo e2e"),
@@ -152,15 +152,13 @@ test("search opens a note and permanently deletes it after confirmation", async 
   await result.click();
   await expect(page.locator(".title-input")).toHaveValue(title);
 
-  let dialogMessage = "";
-  page.once("dialog", (dialog) => {
-    dialogMessage = dialog.message();
-    void dialog.accept();
-  });
   await page.locator(".toolbar-actions").getByRole("button", { name: "Excluir", exact: true }).click();
+  const confirmDialog = page.locator(".confirm-dialog");
+  await expect(confirmDialog).toBeVisible();
+  await expect(confirmDialog).toContainText("permanentemente");
+  await expect(confirmDialog).toContainText("não pode ser desfeita");
+  await confirmDialog.getByRole("button", { name: "Excluir permanentemente" }).click();
   await expect(page.getByRole("heading", { name: "Seu espaço de conhecimento" })).toBeVisible();
-  expect(dialogMessage).toContain("permanentemente");
-  expect(dialogMessage).toContain("não pode ser desfeita");
   await expect(page.getByRole("button", { name: /Lixeira/ })).toHaveCount(0);
   await expect(page.locator(".tree-title").filter({ hasText: title })).toHaveCount(0);
 

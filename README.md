@@ -50,7 +50,7 @@ Requisitos: Go 1.23+, Node.js 22.22.2+ e npm. No WSL, prefira manter o projeto n
 Para gerar a versão integrada de produção, compile o frontend e depois o backend:
 
 ```bash
-cd frontend && npm install && npm run build
+cd frontend && npm ci && npm run build
 cd ../backend && mkdir -p ../dist && go build -o ../dist/notes-core ./cmd/server
 ../dist/notes-core -db ../data/notes.db
 ```
@@ -59,9 +59,10 @@ A aplicação integrada fica em `http://127.0.0.1:8080`.
 
 ## Testes e regressão
 
-- `make test` executa os testes Go (com SQLite real e migrações) e os testes unitários/de integração do frontend com Vitest.
-- `make test-e2e` executa os smoke tests de navegador com Playwright contra o binário Go real, banco temporário e autenticação ativada. Na primeira execução, instale o Chromium com `cd frontend && npx playwright install chromium`.
-- O CI também executa `go vet ./...`, `go test -race ./...`, `npm test`, o build do frontend e os testes Playwright.
+- `make test` executa os testes Go (com SQLite real e migrações), os testes unitários/de integração do frontend com Vitest e o worker Rust com `Cargo.lock`.
+- `make test-e2e` executa os testes críticos de navegador com Playwright contra o binário Go real, banco temporário e autenticação ativada: criação/edição/exclusão, anexos, conflitos de edição, backup com restauração em servidor limpo, migração de schema legado, reinício do servidor e regressão visual de árvore, editores e diálogos. Na primeira execução, instale o Chromium com `cd frontend && npx playwright install chromium`. Para atualizar snapshots visuais intencionalmente, rode `cd frontend && npx playwright test e2e/visual.spec.ts --update-snapshots`.
+- O CI também executa `go vet ./...`, `go test -race ./...`, `npm test`, o build do frontend, os testes Playwright e a verificação da política de dependências.
+- Dependências usam versões exatas, lockfiles versionados e instalação com `npm ci`/`cargo --locked`; o processo de atualização está em [`docs/DEPENDENCY-POLICY.md`](docs/DEPENDENCY-POLICY.md) e é verificado por `make check-deps`.
 
 ## Docker
 

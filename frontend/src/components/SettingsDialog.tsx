@@ -1,8 +1,9 @@
 import { createSignal, onSettled } from "solid-js";
 import { api, type AppSettings } from "../api";
+import { Button, Dialog, IconButton } from "../ui";
+import { Icon } from "./Icons";
 
 export default function SettingsDialog(props: { onClose: () => void; onRelatedNotesLimitChange?: () => void }) {
-  let dialog!: HTMLDialogElement;
   const [section, setSection] = createSignal<"attachments" | "semantics" | "export">("attachments");
   const [value, setValue] = createSignal("");
   const [settings, setSettings] = createSignal<AppSettings>({
@@ -17,7 +18,6 @@ export default function SettingsDialog(props: { onClose: () => void; onRelatedNo
   const [error, setError] = createSignal("");
 
   onSettled(() => {
-    dialog.showModal();
     void api.settings().then(loaded => {
       setSettings({ ...loaded, maxRelatedNotes: loaded.maxRelatedNotes ?? 6 });
       setValue(String(loaded.maxAttachmentMiB));
@@ -95,13 +95,18 @@ export default function SettingsDialog(props: { onClose: () => void; onRelatedNo
   };
 
   return (
-    <dialog ref={dialog} class="settings-dialog" aria-labelledby="settings-title"
-      onCancel={(event) => { event.preventDefault(); if (!saving()) props.onClose(); }}>
+    <Dialog
+      class="settings-dialog"
+      labelledBy="settings-title"
+      canClose={() => !saving()}
+      onClose={props.onClose}
+      render={(dialog) => (
       <div class="settings-layout">
         <header class="settings-header">
-          <h2 id="settings-title">Configurações</h2>
-          <button type="button" class="button button-ghost" aria-label="Fechar configurações"
-            disabled={saving()} onClick={props.onClose}>×</button>
+          <h2 id="settings-title" class="ds-dialog-title">Configurações</h2>
+          <IconButton label="Fechar configurações" disabled={saving()} onClick={() => dialog.close()}>
+            <Icon name="x" size={18} />
+          </IconButton>
         </header>
         <div class="settings-body">
           <nav class="settings-sidebar" aria-label="Categorias de configurações">
@@ -115,14 +120,14 @@ export default function SettingsDialog(props: { onClose: () => void; onRelatedNo
             <h3 id="settings-section-title">{sectionTitle()}</h3>
             {section() === "attachments" && <>
             <label for="attachment-limit">Tamanho máximo por anexo (MiB)</label>
-            <input id="attachment-limit" type="number" min="1" max="1024" step="1" required
+            <input id="attachment-limit" class="ds-input" type="number" min="1" max="1024" step="1" required
               value={value()} disabled={loading()}
               onInput={event => { setValue(event.currentTarget.value); saveLimit(event.currentTarget.value); }} />
             <p>Aplica-se a novos uploads, inclusive imagens inseridas nas notas. Anexos existentes não são afetados.</p>
             </>}
             {section() === "semantics" && <>
               <label for="related-notes-limit">Máximo de notas relacionadas</label>
-              <select id="related-notes-limit" value={String(settings().maxRelatedNotes)} disabled={loading() || saving()}
+              <select id="related-notes-limit" class="ds-input" value={String(settings().maxRelatedNotes)} disabled={loading() || saving()}
                 onChange={event => saveRelatedNotesLimit(event.currentTarget.value)}>
                 <option value="3">3 notas</option>
                 <option value="6">6 notas (padrão)</option>
@@ -168,9 +173,10 @@ export default function SettingsDialog(props: { onClose: () => void; onRelatedNo
           </section>
         </div>
         <footer class="settings-actions">
-          <button type="button" class="button button-ghost" disabled={saving()} onClick={props.onClose}>Fechar</button>
+          <Button variant="ghost" disabled={saving()} onClick={() => dialog.close()}>Fechar</Button>
         </footer>
       </div>
-    </dialog>
+      )}
+    />
   );
 }

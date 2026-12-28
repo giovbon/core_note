@@ -92,6 +92,7 @@ export default function AuthGate() {
                 <label for="auth-password">Senha</label>
                 <input
                   id="auth-password"
+                  class="ds-input"
                   type="password"
                   autocomplete="current-password"
                   required
