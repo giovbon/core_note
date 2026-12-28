@@ -9,6 +9,8 @@ export default function SettingsDialog(props: { onClose: () => void; onRelatedNo
     maxAttachmentMiB: 16,
     maxRelatedNotes: 6,
     unloadSemanticWorkerWhenIdle: true,
+    searchTextWeight: 60,
+    searchSemanticWeight: 40,
   });
   const [loading, setLoading] = createSignal(true);
   const [saving, setSaving] = createSignal(false);
@@ -72,6 +74,18 @@ export default function SettingsDialog(props: { onClose: () => void; onRelatedNo
     persist(next);
   }
 
+  function setSearchTextWeight(raw: string) {
+    const weight = Number(raw);
+    if (!Number.isInteger(weight) || weight < 0 || weight > 100) return;
+    const next = {
+      ...settings(),
+      searchTextWeight: weight,
+      searchSemanticWeight: 100 - weight,
+    };
+    setSettings(next);
+    persist(next);
+  }
+
   const sectionTitle = () => {
     switch (section()) {
       case "attachments": return "Anexos";
@@ -117,6 +131,25 @@ export default function SettingsDialog(props: { onClose: () => void; onRelatedNo
                 <option value="15">15 notas</option>
               </select>
               <p>Define quantas notas semelhantes podem aparecer no painel de detalhes. A alteração é aplicada imediatamente.</p>
+              <div class="search-weight-settings">
+                <label for="search-text-weight">Peso da busca textual: {settings().searchTextWeight}%</label>
+                <input
+                  class="search-weight-slider"
+                  id="search-text-weight"
+                  type="range"
+                  min="0"
+                  max="100"
+                  step="5"
+                  value={String(settings().searchTextWeight)}
+                  disabled={loading() || saving()}
+                  onChange={event => setSearchTextWeight(event.currentTarget.value)}
+                />
+                <div class="search-weight-labels">
+                  <span>Textual {settings().searchTextWeight}%</span>
+                  <span>Semântica {settings().searchSemanticWeight}%</span>
+                </div>
+                <p>Define como os resultados textuais e semanticamente semelhantes são combinados. Os pesos sempre totalizam 100%.</p>
+              </div>
               <label class="settings-toggle" for="unload-semantic-worker">
                 <input id="unload-semantic-worker" type="checkbox"
                   checked={settings().unloadSemanticWorkerWhenIdle} disabled={loading()}
