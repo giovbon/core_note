@@ -803,7 +803,6 @@ export default function App(props: { onLogout?: () => void } = {}) {
       void loadTreeAttachments(id);
       setConflictRemote(null);
       setSaveState("saved");
-      setSearchResults(null);
       await revealNote(id, request);
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "Não foi possível abrir a nota");
@@ -835,13 +834,13 @@ export default function App(props: { onLogout?: () => void } = {}) {
     setConflictRemote(null);
     setSaveState("saved");
     setMessage("");
-    setSearchResults(null);
     setSelectedAttachment(item);
   }
 
   async function createNote(parentId: string | null, type: NoteType = "text", branchId?: string) {
+    setMainView("note");
+    setSidebarMode("notes");
     if (!(await flushPendingSave())) return;
-    setSearchResults(null);
     setBusy(true);
     setMessage("");
     try {
@@ -1411,9 +1410,9 @@ export default function App(props: { onLogout?: () => void } = {}) {
           <div class="sidebar-head">
             <div class="sidebar-heading">
               <div class="sidebar-mode-switch" role="tablist" aria-label="Modo da barra lateral">
-                <button type="button" role="tab" aria-selected={sidebarMode() === "notes"} class={sidebarMode() === "notes" ? "sidebar-mode-tab active" : "sidebar-mode-tab"}
+                <button type="button" aria-pressed={sidebarMode() === "notes"} class={sidebarMode() === "notes" ? "sidebar-mode-tab active" : "sidebar-mode-tab"}
                   onClick={() => { setSidebarMode("notes"); if (mainView() === "search") setMainView("note"); }}>Notas</button>
-                <button type="button" role="tab" aria-selected={sidebarMode() === "search"} class={sidebarMode() === "search" ? "sidebar-mode-tab active" : "sidebar-mode-tab"}
+                <button type="button" aria-pressed={sidebarMode() === "search"} class={sidebarMode() === "search" ? "sidebar-mode-tab active" : "sidebar-mode-tab"}
                   onClick={() => { setSidebarMode("search"); if (activeSearchId()) setMainView("search"); }}>Pesquisas</button>
               </div>
               <Show when={sidebarMode() === "notes"}>
@@ -1853,7 +1852,7 @@ export default function App(props: { onLogout?: () => void } = {}) {
                         {(result) => (
                           <button type="button" class="search-result-card" onClick={() => void openNote(result.noteId)}>
                             <div class="search-result-card-heading">
-                              <Icon name={result.type === "code" ? "code" : result.type === "drawing" ? "image" : result.type === "mindmap" ? "git-branch" : "file-text"} size={16} />
+                              <Icon name={result.type === "code" ? "code" : result.type === "drawing" ? "image" : result.type === "mindmap" ? "file-text" : "file-text"} size={16} />
                               <strong>{result.title}</strong>
                               <span class={`search-match-badge ${result.matchType}`}>
                                 {result.matchType === "both" ? "Termos + semântica" : result.matchType === "semantic" ? "Semântica" : "Termos"}
