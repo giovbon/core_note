@@ -6,7 +6,7 @@ Uma reconstrução independente, browser-only, inspirada no modelo funcional do 
 
 ## Stack
 
-- **Backend:** Go 1.23+, `net/http` (roteamento padrão), `database/sql`.
+- **Backend:** Go 1.26+, `net/http` (roteamento padrão), `database/sql`.
 - **Banco:** SQLite via `modernc.org/sqlite` (sem CGO), WAL e FTS5.
 - **Frontend:** SolidJS 2 + TypeScript + Vite.
 - **Editores:** TipTap 3 para notas de texto e CodeMirror 6 para notas de código, ambos integrados diretamente ao SolidJS.
@@ -15,7 +15,7 @@ Uma reconstrução independente, browser-only, inspirada no modelo funcional do 
 
 ## Requisitos
 
-- Go 1.23 ou superior.
+- Go 1.26 ou superior.
 - Node.js 22.22.2 ou superior e npm.
 - Rust 1.88+ e Cargo são opcionais no desenvolvimento local; necessários para compilar o worker semântico. A imagem Docker já inclui o worker.
 
@@ -28,7 +28,7 @@ chmod +x run.sh   # somente na primeira execução, se necessário
 ./run.sh
 ```
 
-O script automatiza a preparação e a inicialização: verifica Go e Node.js, cria uma senha aleatória em `.run/auth.env` (permissão `600`, ignorado pelo Git), executa `go mod tidy`, instala as dependências npm quando necessário e compila o worker Rust quando Cargo 1.88+ está disponível. Depois compila o backend com autenticação, inicia o servidor Go e o Vite, aguarda os health checks e tenta abrir o navegador. Sem Rust/Cargo, o aplicativo inicia normalmente, mas as recomendações semânticas ficam desativadas. A senha fica disponível em `.run/auth.env`; consulte com `cat .run/auth.env`. Pressione `Ctrl+C` para encerrar os dois processos.
+O script automatiza a preparação e a inicialização: verifica Go e Node.js, cria uma senha aleatória em `.run/auth.env` (permissão `600`, ignorado pelo Git), valida as dependências Go com `go mod download`/`go mod verify`, instala as dependências npm com `npm ci` quando necessário e compila o worker Rust com o lockfile quando Cargo 1.88+ está disponível. Depois compila o backend com autenticação, inicia o servidor Go e o Vite, aguarda os health checks e tenta abrir o navegador. Sem Rust/Cargo, o aplicativo inicia normalmente, mas as recomendações semânticas ficam desativadas. A senha fica disponível em `.run/auth.env`; consulte com `cat .run/auth.env`. Pressione `Ctrl+C` para encerrar os dois processos.
 
 Endereços padrão:
 
@@ -45,7 +45,7 @@ NOTES_DB="$HOME/notes.db" ./run.sh           # define outro arquivo SQLite
 NOTES_EMBEDDING_WORKER=off ./run.sh       # desativa explicitamente a indexação semântica
 ```
 
-Requisitos: Go 1.23+, Node.js 22.22.2+ e npm. No WSL, prefira manter o projeto no filesystem Linux (por exemplo, `~/projects/notes-core`) em vez de `/mnt/c/...`, pois operações de arquivos tendem a ser mais rápidas.
+Requisitos: Go 1.26+, Node.js 22.22.2+ e npm. No WSL, prefira manter o projeto no filesystem Linux (por exemplo, `~/projects/notes-core`) em vez de `/mnt/c/...`, pois operações de arquivos tendem a ser mais rápidas.
 
 Para gerar a versão integrada de produção, compile o frontend e depois o backend:
 
