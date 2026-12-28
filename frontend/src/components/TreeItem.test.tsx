@@ -65,11 +65,13 @@ describe("TreeItem", () => {
     document.body.appendChild(container);
     const onOpenMenu = vi.fn();
     const onMoveBranch = vi.fn(async () => {});
+    const onDeleteNote = vi.fn();
     dispose = render(() => (
       <ul><TreeItem node={node} parentId="parent" position={1} siblingCount={3} depth={0}
         isExpanded={false} canExpand={true} loading={false} selectedId={() => null}
         titleOverrides={() => ({})} onExpandedChange={() => {}} onSelect={() => {}}
         onOpenMenu={onOpenMenu} onMoveBranch={onMoveBranch} onMoveAttachment={async () => {}}
+        onDeleteNote={onDeleteNote}
       /></ul>
     ), container);
     const row = container.querySelector(".tree-row")!;
@@ -80,6 +82,8 @@ describe("TreeItem", () => {
     expect(onMoveBranch).toHaveBeenCalledWith("branch-1", "parent", 0);
     container.querySelector<HTMLButtonElement>('[aria-label*="para baixo"]')!.click();
     expect(onMoveBranch).toHaveBeenCalledWith("branch-1", "parent", 2);
+    container.querySelector<HTMLButtonElement>('[aria-label*="Excluir"]')!.click();
+    expect(onDeleteNote).toHaveBeenCalledWith("note-1", "Nota de teste");
   });
 
   it("shows a clone action when another note is selected", () => {

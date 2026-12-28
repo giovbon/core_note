@@ -134,6 +134,9 @@ describe("App", () => {
       return 1;
     }) as typeof window.requestAnimationFrame;
     vi.spyOn(window, "confirm").mockReturnValue(true);
+    if (typeof HTMLDialogElement !== "undefined") {
+      HTMLDialogElement.prototype.showModal = vi.fn();
+    }
   });
 
   afterEach(() => {
@@ -276,6 +279,38 @@ describe("App", () => {
     expect(api.updateNote).toHaveBeenCalledTimes(1);
   });
 
+  it("trata conflito de versão e permite manter a versão local", async () => {
+    const root = await renderApp();
+    await openNote(root, "Alpha");
+
+    const remoteNote: Note = {
+      ...noteA,
+      title: "Alpha remota",
+      content: "alterada em outra janela",
+      updatedAt: "2026-12-24T13:00:00Z",
+    };
+    serverNotes["note-a"] = remoteNote;
+    vi.mocked(api.updateNote).mockRejectedValueOnce(new APIError("A nota mudou em outra janela", 409, "conflict", "req-1"));
+
+    const titleInput = root.querySelector<HTMLInputElement>(".title-input")!;
+    changeInput(titleInput, "Minha versão local");
+    await vi.waitFor(() => {
+      expect(root.querySelector(".save-indicator")?.textContent).toBe("Conflito de edição");
+    }, { timeout: 2000, interval: 50 });
+    const keepButton = Array.from(root.querySelectorAll<HTMLButtonElement>("button")).find((button) => button.textContent?.includes("Manter minha versão"));
+    expect(keepButton).toBeTruthy();
+    keepButton!.click();
+
+    await vi.waitFor(() => {
+      expect(api.updateNote).toHaveBeenCalledTimes(2);
+      expect(root.querySelector(".save-indicator")?.textContent).toBe("Salvo");
+    });
+    expect(vi.mocked(api.updateNote).mock.calls[1][1]).toMatchObject({
+      title: "Minha versão local",
+      expectedUpdatedAt: "2026-12-24T13:00:00Z",
+    });
+  });
+
   it("exclui a nota permanentemente após confirmação com aviso irreversível", async () => {
     vi.mocked(api.deleteNote).mockResolvedValue(undefined);
     const root = await renderApp();
@@ -287,10 +322,16 @@ describe("App", () => {
     expect(deleteButton).toBeTruthy();
     deleteButton!.click();
 
+    await vi.waitFor(() => expect(root.querySelector(".confirm-dialog")).not.toBeNull());
+    const dialog = root.querySelector<HTMLElement>(".confirm-dialog")!;
+    expect(dialog.textContent).toContain("permanentemente");
+    expect(dialog.textContent).toContain("não pode ser desfeita");
+    const confirmButton = Array.from(dialog.querySelectorAll<HTMLButtonElement>("button"))
+      .find((button) => button.textContent?.trim() === "Excluir permanentemente");
+    expect(confirmButton).toBeTruthy();
+    confirmButton!.click();
+
     await vi.waitFor(() => expect(api.deleteNote).toHaveBeenCalledWith("note-a"));
-    const confirmation = vi.mocked(window.confirm).mock.calls.at(-1)?.[0] ?? "";
-    expect(confirmation).toContain("permanentemente");
-    expect(confirmation).toContain("não pode ser desfeita");
     await vi.waitFor(() => {
       expect(root.querySelector(".title-input")).toBeNull();
       expect(root.querySelector(".toast")?.textContent).toContain("excluída permanentemente");
@@ -298,14 +339,85 @@ describe("App", () => {
   });
 
   it("não exclui a nota quando a confirmação é cancelada", async () => {
-    vi.mocked(window.confirm).mockReturnValueOnce(false);
     const root = await renderApp();
     await openNote(root, "Alpha");
     const deleteButton = Array.from(root.querySelectorAll<HTMLButtonElement>(".toolbar-actions button"))
       .find((button) => button.textContent?.trim() === "Excluir");
     deleteButton!.click();
+    await vi.waitFor(() => expect(root.querySelector(".confirm-dialog")).not.toBeNull());
+    const cancelButton = Array.from(root.querySelectorAll<HTMLButtonElement>(".confirm-dialog button"))
+      .find((button) => button.textContent?.trim() === "Cancelar");
+    expect(cancelButton).toBeTruthy();
+    cancelButton!.click();
+    await vi.waitFor(() => expect(root.querySelector(".confirm-dialog")).toBeNull());
     expect(api.deleteNote).not.toHaveBeenCalled();
     expect(root.querySelector<HTMLInputElement>(".title-input")?.value).toBe("Alpha");
+  });
+
+  it("abre a confirmação de exclusão pelo ícone na árvore de notas", async () => {
+    const root = await renderApp();
+    const row = Array.from(root.querySelectorAll<HTMLElement>(".tree-row"))
+      .find((element) => element.querySelector(".tree-title")?.textContent === "Alpha");
+    expect(row).toBeTruthy();
+    const deleteIcon = row!.querySelector<HTMLButtonElement>('button[title="Excluir nota"]');
+    expect(deleteIcon).toBeTruthy();
+    deleteIcon!.click();
+
+    await vi.waitFor(() => expect(root.querySelector(".confirm-dialog")).not.toBeNull());
+    expect(root.querySelector(".confirm-dialog")?.textContent).toContain("Alpha");
+    expect(root.querySelector(".confirm-dialog")?.textContent).toContain("permanentemente");
+  });
+
+  it("reordena anexos irmãos pela árvore", async () => {
+    const attachments: Attachment[] = [
+      { id: "att-1", noteId: "note-a", parentId: null, sha256: "a".repeat(64), fileName: "primeiro.txt", mediaType: "text/plain", size: 10, createdAt: UPDATED_AT, position: 0 },
+      { id: "att-2", noteId: "note-a", parentId: null, sha256: "b".repeat(64), fileName: "segundo.txt", mediaType: "text/plain", size: 20, createdAt: UPDATED_AT, position: 1 },
+    ];
+    vi.mocked(api.attachmentsAt).mockImplementation(async (parentId) => parentId === null ? attachments.map(item => ({ ...item })) : []);
+    vi.mocked(api.moveAttachment).mockImplementation(async (id, parentId, position) => {
+      const index = attachments.findIndex(item => item.id === id);
+      const [moved] = attachments.splice(index, 1);
+      const target = position ?? attachments.length;
+      attachments.splice(target, 0, moved);
+      return { ...moved, parentId };
+    });
+    const root = await renderApp();
+    await vi.waitFor(() => expect(root.querySelectorAll(".attachment-row")).toHaveLength(2));
+
+    const firstRow = Array.from(root.querySelectorAll<HTMLElement>(".attachment-row"))
+      .find(row => row.querySelector(".tree-title")?.textContent === "primeiro.txt")!;
+    const down = firstRow.querySelector<HTMLButtonElement>('button[title="Mover para baixo"]')!;
+    expect(down.disabled).toBe(false);
+    down.click();
+
+    await vi.waitFor(() => expect(api.moveAttachment).toHaveBeenCalledWith("att-1", null, 1));
+    await vi.waitFor(() => {
+      const titles = Array.from(root.querySelectorAll(".attachment-row .tree-title")).map(node => node.textContent);
+      expect(titles).toEqual(["segundo.txt", "primeiro.txt"]);
+    });
+  });
+
+  it("exclui anexo pela árvore com confirmação modal", async () => {
+    const attachments: Attachment[] = [
+      { id: "att-1", noteId: "note-a", parentId: null, sha256: "a".repeat(64), fileName: "primeiro.txt", mediaType: "text/plain", size: 10, createdAt: UPDATED_AT, position: 0 },
+    ];
+    vi.mocked(api.attachmentsAt).mockImplementation(async (parentId) => parentId === null ? attachments.map(item => ({ ...item })) : []);
+    vi.mocked(api.deleteAttachment).mockResolvedValue(undefined);
+    const root = await renderApp();
+    await vi.waitFor(() => expect(root.querySelectorAll(".attachment-row")).toHaveLength(1));
+
+    const deleteIcon = root.querySelector<HTMLButtonElement>('.attachment-row button[title="Excluir anexo"]')!;
+    expect(deleteIcon).toBeTruthy();
+    deleteIcon.click();
+    await vi.waitFor(() => expect(root.querySelector(".confirm-dialog")).not.toBeNull());
+    expect(root.querySelector(".confirm-dialog")?.textContent).toContain("primeiro.txt");
+    expect(root.querySelector(".confirm-dialog")?.textContent).toContain("não pode ser desfeita");
+
+    const confirmButton = Array.from(root.querySelectorAll<HTMLButtonElement>(".confirm-dialog button"))
+      .find((button) => button.textContent?.trim() === "Excluir anexo");
+    expect(confirmButton).toBeTruthy();
+    confirmButton!.click();
+    await vi.waitFor(() => expect(api.deleteAttachment).toHaveBeenCalledWith("att-1"));
   });
 
   it("lista links de saída no painel de detalhes e abre o destino", async () => {
@@ -425,10 +537,16 @@ describe("App", () => {
       .find((button) => button.textContent?.trim() === "Excluir nota");
     deleteButton!.click();
 
-    await vi.waitFor(() => expect(api.deleteNote).toHaveBeenCalledWith("note-a"));
-    const confirmation = vi.mocked(window.confirm).mock.calls.at(-1)?.[0] ?? "";
+    await vi.waitFor(() => expect(root.querySelector(".confirm-dialog")).not.toBeNull());
+    const confirmation = root.querySelector(".confirm-dialog")?.textContent ?? "";
     expect(confirmation).toContain("permanentemente");
     expect(confirmation).toContain("não pode ser desfeita");
+    const confirmButton = Array.from(root.querySelectorAll<HTMLButtonElement>(".confirm-dialog button"))
+      .find((button) => button.textContent?.trim() === "Excluir permanentemente");
+    expect(confirmButton).toBeTruthy();
+    confirmButton!.click();
+
+    await vi.waitFor(() => expect(api.deleteNote).toHaveBeenCalledWith("note-a"));
     await vi.waitFor(() => {
       expect(root.querySelector(".context-menu")).toBeNull();
       expect(root.querySelector(".toast")?.textContent).toContain("excluída permanentemente");

@@ -1,17 +1,20 @@
 APP=notes-core
 DB?=./data/notes.db
 
-.PHONY: dev build test test-backend test-frontend test-rust test-e2e bench bench-embeddings tidy
+.PHONY: dev build test test-backend test-frontend test-rust test-e2e bench bench-embeddings tidy check-deps
 
 dev:
 	./run.sh
 
 tidy:
 	cd backend && go mod tidy
-	cd frontend && npm install
+	cd frontend && npm ci --no-audit --no-fund
+
+check-deps:
+	node scripts/check-dependency-policy.mjs
 
 build:
-	cd frontend && npm install && npm run build
+	cd frontend && npm ci --no-audit --no-fund && npm run build
 	mkdir -p dist
 	cd backend && go build -o ../dist/$(APP) ./cmd/server
 
@@ -22,7 +25,7 @@ test-frontend:
 	cd frontend && npm test
 
 test-rust:
-	cargo test --manifest-path embedding-worker/Cargo.toml
+	cargo test --locked --manifest-path embedding-worker/Cargo.toml
 
 test: test-backend test-frontend test-rust
 
@@ -33,5 +36,5 @@ bench:
 	cd backend && go test -run '^$$' -bench '^BenchmarkSQLiteReadPaths$$' -benchmem -benchtime=2s ./internal/database
 
 bench-embeddings:
-	cd embedding-worker && cargo build --release
+	cd embedding-worker && cargo build --locked --release
 	cd backend && go test -run '^$$' -bench '^BenchmarkEmbeddingPipeline$$' -benchmem -benchtime=1s ./internal/semantic

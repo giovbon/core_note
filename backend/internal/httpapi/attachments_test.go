@@ -267,6 +267,92 @@ func TestAttachmentMoveBetweenNotesAndRoot(t *testing.T) {
 	}
 }
 
+func TestAttachmentReorderAndRepositionBetweenNotes(t *testing.T) {
+	root := t.TempDir()
+	db, err := database.Open(filepath.Join(root, "notes.db"))
+	if err != nil {
+		t.Fatalf("open database: %v", err)
+	}
+	defer db.Close()
+	handler := NewWithBlobDir(db, nil, filepath.Join(root, "blobs"))
+	note := createTestNote(t, handler, "Ordered", nil)
+	other := createTestNote(t, handler, "Other", nil)
+
+	upload := func(name string) Attachment {
+		t.Helper()
+		response := uploadAttachmentForTest(t, handler, note.ID, name, []byte(name))
+		if response.Code != http.StatusCreated {
+			t.Fatalf("upload %s status = %d; body = %s", name, response.Code, response.Body.String())
+		}
+		var item Attachment
+		if err := json.Unmarshal(response.Body.Bytes(), &item); err != nil {
+			t.Fatal(err)
+		}
+		return item
+	}
+	positionOf := func(id string) int64 {
+		t.Helper()
+		var position int64
+		if err := db.QueryRow(`SELECT position FROM note_attachments WHERE id = ?`, id).Scan(&position); err != nil {
+			t.Fatalf("read position of %s: %v", id, err)
+		}
+		return position
+	}
+	first := upload("first.txt")
+	second := upload("second.txt")
+	third := upload("third.txt")
+	if positionOf(first.ID) != 0 || positionOf(second.ID) != 1 || positionOf(third.ID) != 2 {
+		t.Fatalf("upload positions = %d,%d,%d; want 0,1,2", positionOf(first.ID), positionOf(second.ID), positionOf(third.ID))
+	}
+	listed := func(target string) []Attachment {
+		t.Helper()
+		response := httptest.NewRecorder()
+		handler.ServeHTTP(response, httptest.NewRequest(http.MethodGet, target, nil))
+		return decodeAttachmentList(t, response)
+	}
+	move := func(id string, payload map[string]any) *httptest.ResponseRecorder {
+		t.Helper()
+		body, _ := json.Marshal(payload)
+		response := httptest.NewRecorder()
+		handler.ServeHTTP(response, httptest.NewRequest(http.MethodPatch, "/api/attachments/"+id, bytes.NewReader(body)))
+		return response
+	}
+
+	reordered := move(third.ID, map[string]any{"parentId": note.ID, "position": 0})
+	if reordered.Code != http.StatusOK {
+		t.Fatalf("reorder status = %d; body = %s", reordered.Code, reordered.Body.String())
+	}
+	items := listed("/api/notes/" + note.ID + "/attachments")
+	if len(items) != 3 || items[0].ID != third.ID || items[1].ID != first.ID || items[2].ID != second.ID {
+		t.Fatalf("attachments after reorder = %#v", items)
+	}
+	for index, item := range items {
+		if position := positionOf(item.ID); position != int64(index) {
+			t.Fatalf("attachment %s position = %d, want %d", item.ID, position, index)
+		}
+	}
+
+	moved := move(second.ID, map[string]any{"parentId": other.ID, "position": 0})
+	if moved.Code != http.StatusOK {
+		t.Fatalf("move to other status = %d; body = %s", moved.Code, moved.Body.String())
+	}
+	items = listed("/api/notes/" + note.ID + "/attachments")
+	if len(items) != 2 || items[0].ID != third.ID || items[1].ID != first.ID {
+		t.Fatalf("old note after move = %#v", items)
+	}
+	if positionOf(third.ID) != 0 || positionOf(first.ID) != 1 {
+		t.Fatalf("old note positions = %d,%d; want 0,1", positionOf(third.ID), positionOf(first.ID))
+	}
+	if got := listed("/api/notes/" + other.ID + "/attachments"); len(got) != 1 || got[0].ID != second.ID || positionOf(second.ID) != 0 {
+		t.Fatalf("new note after move = %#v", got)
+	}
+
+	invalid := move(first.ID, map[string]any{"parentId": note.ID, "position": -1})
+	if invalid.Code != http.StatusBadRequest {
+		t.Fatalf("negative position status = %d; body = %s", invalid.Code, invalid.Body.String())
+	}
+}
+
 func TestAttachmentUploadRejectsOversizeAndUnknownNote(t *testing.T) {
 	root := t.TempDir()
 	db, err := database.Open(filepath.Join(root, "notes.db"))

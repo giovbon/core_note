@@ -11,6 +11,9 @@ import DrawingEditor from "./components/DrawingEditor";
 import SpreadsheetEditor from "./components/SpreadsheetEditor";
 import MindMapEditor from "./components/MindMapEditor";
 import WebCaptureDialog from "./components/WebCaptureDialog";
+import ConfirmDialog from "./components/ConfirmDialog";
+import NoteTitleBar from "./components/NoteTitleBar";
+import AutoGrowTextarea from "./ui/AutoGrowTextarea";
 
 const ROOT_TREE_KEY = "__root__";
 const TREE_PAGE_SIZE = 200;
@@ -55,6 +58,8 @@ type FlatTreeEntry =
       key: string;
       attachment: Attachment;
       depth: number;
+      position: number;
+      siblingCount: number;
     }
   | {
       kind: "status";
@@ -125,6 +130,8 @@ export default function App(props: { onLogout?: () => void } = {}) {
   const [selectedBranchId, setSelectedBranchId] = createSignal<string | null>(null);
   const [selectedAttachment, setSelectedAttachment] = createSignal<Attachment | null>(null);
   const [treeMenu, setTreeMenu] = createSignal<TreeMenuAnchor | null>(null);
+  const [pendingDelete, setPendingDelete] = createSignal<{ noteId: string; noteTitle: string } | null>(null);
+  const [pendingAttachmentDelete, setPendingAttachmentDelete] = createSignal<Attachment | null>(null);
   const [expandedBranches, setExpandedBranches] = createSignal<Set<string>>(new Set());
   const [titleOverrides, setTitleOverrides] = createSignal<Record<string, string>>({});
   const [attachmentsByParent, setAttachmentsByParent] = createSignal<Record<string, Attachment[]>>({});
@@ -395,14 +402,16 @@ export default function App(props: { onLogout?: () => void } = {}) {
         path.delete(node.noteId);
       });
 
-      for (const attachment of parentAttachments) {
+      parentAttachments.forEach((attachment, position) => {
         entries.push({
           kind: "attachment",
           key: `attachment:${attachment.id}`,
           attachment,
           depth,
+          position,
+          siblingCount: parentAttachments.length,
         });
-      }
+      });
 
       if (collection.loading) appendStatus(parentId, depth, "Carregando mais notas…");
       else if (collection.error) appendStatus(parentId, depth, `Erro: ${collection.error} · clique para tentar novamente`, true);
@@ -526,7 +535,8 @@ export default function App(props: { onLogout?: () => void } = {}) {
 
   function scheduleAutoSave(delay = 800) {
     cancelAutoSaveTimer();
-    if (saveState() === "conflict") return;
+    // markDirty() bloqueia novas gravações durante conflito; keepLocalVersion()
+    // chama esta função depois de transformar o conflito em alteração local.
     debounceTimer = window.setTimeout(() => {
       debounceTimer = undefined;
       void flushPendingSave();
@@ -540,6 +550,15 @@ export default function App(props: { onLogout?: () => void } = {}) {
     setSaveState("dirty");
     scheduleAutoSave();
   }
+
+  function updateTitle(value: string) {
+    setTitle(value);
+    const id = selectedId();
+    if (id) setTitleOverrides((items) => ({ ...items, [id]: value }));
+    markDirty();
+  }
+
+  const noteUpdatedAt = () => note()?.updatedAt;
 
   async function flushPendingSave(): Promise<boolean> {
     cancelAutoSaveTimer();
@@ -899,8 +918,12 @@ export default function App(props: { onLogout?: () => void } = {}) {
     await flushPendingSave();
   }
 
+  function requestDeleteNote(noteId: string, noteTitle: string) {
+    setTreeMenu(null);
+    setPendingDelete({ noteId, noteTitle });
+  }
+
   async function deleteNotePermanently(noteId: string, noteTitle: string) {
-    if (!window.confirm(`Excluir permanentemente a nota “${noteTitle}”?\n\nA nota, seus atributos e anexos serão apagados definitivamente. Esta ação não pode ser desfeita.`)) return;
     const isOpenNote = note()?.id === noteId || selectedId() === noteId;
     if (isOpenNote && !(await flushPendingSave())) return;
     try {
@@ -942,10 +965,10 @@ export default function App(props: { onLogout?: () => void } = {}) {
     }
   }
 
-  async function deleteCurrentNote() {
+  function deleteCurrentNote() {
     const current = note();
     if (!current) return;
-    await deleteNotePermanently(current.id, title().trim() || current.title);
+    requestDeleteNote(current.id, title().trim() || current.title);
   }
 
   async function moveBranch(branchId: string, parentId: string | null, position?: number) {
@@ -971,40 +994,55 @@ export default function App(props: { onLogout?: () => void } = {}) {
     return selected?.id === attachmentId ? selected : undefined;
   }
 
-  async function moveAttachmentById(attachmentId: string, parentId: string | null) {
+  async function moveAttachmentById(attachmentId: string, parentId: string | null, position?: number) {
     const item = findCachedAttachment(attachmentId);
     if (!item) {
       setMessage("Anexo não encontrado na árvore.");
       return;
     }
-    if ((item.parentId ?? null) === parentId) return;
+    const sameParent = (item.parentId ?? null) === parentId;
+    if (sameParent && position === undefined) return;
     setMessage("");
     try {
-      const moved = await api.moveAttachment(item.id, parentId);
+      const moved = await api.moveAttachment(item.id, parentId, position);
       setChildOrderRevision((revision) => revision + 1);
-      setAttachmentsByParent((current) => {
-        const next: Record<string, Attachment[]> = {};
-        for (const [key, items] of Object.entries(current)) {
-          next[key] = items.filter((entry) => entry.id !== moved.id);
-        }
-        const targetKey = treeKey(parentId);
-        next[targetKey] = [...(next[targetKey] ?? []), moved];
-        return next;
-      });
-      if (selectedAttachment()?.id === moved.id) setSelectedAttachment(moved);
-      if (parentId) {
-        expandBranchesForNote(parentId);
-        await refreshTree();
-        const targetCollection = treeCollections()[parentId];
-        if (!targetCollection?.loaded || targetCollection.error) await loadTreePage(parentId, true);
+      if (sameParent && position !== undefined) {
+        setAttachmentsByParent((current) => {
+          const items = current[treeKey(parentId)] ?? [];
+          const rest = items.filter((entry) => entry.id !== moved.id);
+          const index = Math.max(0, Math.min(position, rest.length));
+          rest.splice(index, 0, moved);
+          return { ...current, [treeKey(parentId)]: rest };
+        });
       } else {
-        await refreshTree();
+        setAttachmentsByParent((current) => {
+          const next: Record<string, Attachment[]> = {};
+          for (const [key, items] of Object.entries(current)) {
+            next[key] = items.filter((entry) => entry.id !== moved.id);
+          }
+          const targetKey = treeKey(parentId);
+          next[targetKey] = [...(next[targetKey] ?? []), moved];
+          return next;
+        });
+      }
+      if (selectedAttachment()?.id === moved.id) setSelectedAttachment(moved);
+      if (!sameParent) {
+        if (parentId) {
+          expandBranchesForNote(parentId);
+          await refreshTree();
+          const targetCollection = treeCollections()[parentId];
+          if (!targetCollection?.loaded || targetCollection.error) await loadTreePage(parentId, true);
+        } else {
+          await refreshTree();
+        }
       }
       await Promise.all([
         loadTreeAttachments(parentId),
-        ...(item.parentId !== parentId ? [loadTreeAttachments(item.parentId)] : []),
+        ...(!sameParent ? [loadTreeAttachments(item.parentId)] : []),
       ]);
-      setMessage(`"${moved.fileName}" movido para ${parentId ? `"${noteTitleById(parentId)}"` : "a raiz"}.`);
+      setMessage(sameParent
+        ? `Anexo "${moved.fileName}" reordenado.`
+        : `"${moved.fileName}" movido para ${parentId ? `"${noteTitleById(parentId)}"` : "a raiz"}.`);
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "Não foi possível mover o anexo");
     }
@@ -1174,8 +1212,12 @@ export default function App(props: { onLogout?: () => void } = {}) {
     }
   }
 
+  function requestDeleteAttachment(item: Attachment) {
+    setTreeMenu(null);
+    setPendingAttachmentDelete(item);
+  }
+
   async function removeNoteAttachment(item: Attachment) {
-    if (!window.confirm(`Excluir o anexo "${item.fileName}"?`)) return;
     try {
       await api.deleteAttachment(item.id);
       setChildOrderRevision((revision) => revision + 1);
@@ -1339,6 +1381,61 @@ export default function App(props: { onLogout?: () => void } = {}) {
     };
   });
 
+  function renderNoteActions() {
+    return (
+      <div class="toolbar-actions note-actions">
+        <span class={`save-indicator save-${saveState()}`} role="status">{saveStatusText()}</span>
+        <Show when={message()}><span class="save-message">{message()}</span></Show>
+        <button
+          class="button button-ghost"
+          type="button"
+          disabled={attachmentBusy()}
+          title="Anexar arquivo (aparece como nota de arquivo)"
+          onClick={() => attachmentInput?.click()}
+        >
+          <Icon name="upload" size={14} /><span>{attachmentBusy() ? "Enviando…" : "Anexar"}</span>
+        </button>
+        <input
+          ref={attachmentInput}
+          class="visually-hidden-input"
+          type="file"
+          tabindex="-1"
+          aria-hidden="true"
+          onChange={(event) => {
+            const input = event.currentTarget;
+            const selected = input.files?.[0];
+            if (selected) void uploadNoteAttachment(selected);
+            input.value = "";
+          }}
+        />
+        <Show when={saveState() === "conflict"} fallback={
+          <>
+            <button class="button button-ghost danger" type="button" title="Excluir permanentemente a nota" onClick={deleteCurrentNote}>
+              <Icon name="trash" size={14} /><span>Excluir</span>
+            </button>
+          </>
+        }>
+          <button class="button button-ghost" type="button" onClick={useRemoteVersion}>Usar versão remota</button>
+          <button class="button button-primary" type="button" onClick={keepLocalVersion}>Manter minha versão</button>
+        </Show>
+        <button
+          class={inspectorOpen() ? "button button-ghost active" : "button button-ghost"}
+          type="button"
+          title="Mostrar ou ocultar detalhes da nota"
+          aria-pressed={inspectorOpen() ? "true" : "false"}
+          onClick={() => {
+            const next = !inspectorOpen();
+            setInspectorOpen(next);
+            const id = selectedId();
+            if (id) persistStoredBoolean(`notes-core.inspector-open.${id}`, next);
+          }}
+        >
+          <Icon name="panel-right" size={14} /><span>Detalhes</span>
+        </button>
+      </div>
+    );
+  }
+
   return (
     <div class="app-shell">
       <header class="topbar">
@@ -1409,10 +1506,10 @@ export default function App(props: { onLogout?: () => void } = {}) {
         <aside id="workspace-sidebar" class="sidebar" style={{ width: `${sidebarWidth()}px`, flex: `0 0 ${sidebarWidth()}px` }}>
           <div class="sidebar-head">
             <div class="sidebar-heading">
-              <div class="sidebar-mode-switch" role="tablist" aria-label="Modo da barra lateral">
-                <button type="button"  class={sidebarMode() === "notes" ? "sidebar-mode-tab active" : "sidebar-mode-tab"}
+              <div class="sidebar-mode-switch" role="tablist" aria-label="Modo da barra lateral" data-mode={sidebarMode()}>
+                <button type="button" role="tab" aria-selected={sidebarMode() === "notes" ? "true" : "false"} class={sidebarMode() === "notes" ? "sidebar-mode-tab active" : "sidebar-mode-tab"}
                   onClick={() => { setSidebarMode("notes"); if (mainView() === "search") setMainView("note"); }}>Notas</button>
-                <button type="button"  class={sidebarMode() === "search" ? "sidebar-mode-tab active" : "sidebar-mode-tab"}
+                <button type="button" role="tab" aria-selected={sidebarMode() === "search" ? "true" : "false"} class={sidebarMode() === "search" ? "sidebar-mode-tab active" : "sidebar-mode-tab"}
                   onClick={() => { setSidebarMode("search"); if (activeSearchId()) setMainView("search"); }}>Pesquisas</button>
               </div>
               <Show when={sidebarMode() === "notes"}>
@@ -1454,6 +1551,7 @@ export default function App(props: { onLogout?: () => void } = {}) {
                         onOpenMenu={setTreeMenu}
                         onMoveBranch={moveBranch}
                         onMoveAttachment={(attachmentId, parentId) => moveAttachmentById(attachmentId, parentId)}
+                        onDeleteNote={requestDeleteNote}
                         onLinkSelected={linkSelectedNote}
                       />
                     ) : entry.kind === "attachment" ? (
@@ -1461,6 +1559,7 @@ export default function App(props: { onLogout?: () => void } = {}) {
                         <div
                           class={`tree-row attachment-row${selectedAttachment()?.id === entry.attachment.id ? " selected" : ""}`}
                           style={{ "--depth": entry.depth }}
+                          data-depth={entry.depth}
                           draggable="true"
                           onDragStart={(event) => {
                             if (!event.dataTransfer) return;
@@ -1478,12 +1577,51 @@ export default function App(props: { onLogout?: () => void } = {}) {
                             <span class="tree-icon attachment-icon"><Icon name={attachmentIcon(entry.attachment)} size={14} /></span>
                             <span class="tree-title">{entry.attachment.fileName}</span>
                           </button>
+                          <div class="tree-reorder" aria-label="Reordenar anexo">
+                            <button
+                              class="tree-reorder-button" type="button" title="Mover para cima"
+                              aria-label={`Mover "${entry.attachment.fileName}" para cima`}
+                              disabled={entry.position <= 0}
+                              draggable="false"
+                              onPointerDown={(event) => event.stopPropagation()}
+                              onClick={(event) => {
+                                event.stopPropagation();
+                                if (entry.position > 0) {
+                                  void moveAttachmentById(entry.attachment.id, entry.attachment.parentId ?? null, entry.position - 1);
+                                }
+                              }}
+                            ><Icon name="arrow-up" size={12} /></button>
+                            <button
+                              class="tree-reorder-button" type="button" title="Mover para baixo"
+                              aria-label={`Mover "${entry.attachment.fileName}" para baixo`}
+                              disabled={entry.position >= entry.siblingCount - 1}
+                              draggable="false"
+                              onPointerDown={(event) => event.stopPropagation()}
+                              onClick={(event) => {
+                                event.stopPropagation();
+                                if (entry.position < entry.siblingCount - 1) {
+                                  void moveAttachmentById(entry.attachment.id, entry.attachment.parentId ?? null, entry.position + 1);
+                                }
+                              }}
+                            ><Icon name="arrow-down" size={12} /></button>
+                            <button
+                              class="tree-reorder-button danger" type="button" title="Excluir anexo"
+                              aria-label={`Excluir o anexo "${entry.attachment.fileName}"`}
+                              draggable="false"
+                              onPointerDown={(event) => event.stopPropagation()}
+                              onClick={(event) => {
+                                event.stopPropagation();
+                                requestDeleteAttachment(entry.attachment);
+                              }}
+                            ><Icon name="trash" size={12} /></button>
+                          </div>
                         </div>
                       </li>
                     ) : (
                       <li
                         class={entry.retryParentId !== undefined ? "tree-status clickable" : "tree-status"}
                         style={{ "--depth": entry.depth }}
+                        data-depth={entry.depth}
                         onClick={entry.retryParentId !== undefined ? () => retryTreeCollection(entry.retryParentId ?? null) : undefined}
                         role={entry.retryParentId !== undefined ? "button" : undefined}
                         tabindex={entry.retryParentId !== undefined ? 0 : undefined}
@@ -1556,109 +1694,51 @@ export default function App(props: { onLogout?: () => void } = {}) {
 
                 </div>
               }>
-                <div class="editor-toolbar">
-                  <div class="breadcrumbs">
-                    <span>Notas</span>
-                    <span class="crumb-separator">/</span>
-
-                  </div>
-                  <div class="toolbar-actions">
-                    <span class={`save-indicator save-${saveState()}`} role="status">{saveStatusText()}</span>
-                    <Show when={message()}><span class="save-message">{message()}</span></Show>
-                    <button
-                      class="button button-ghost"
-                      type="button"
-                      disabled={attachmentBusy()}
-                      title="Anexar arquivo (aparece como nota de arquivo)"
-                      onClick={() => attachmentInput?.click()}
-                    >
-                      <Icon name="upload" size={14} /><span>{attachmentBusy() ? "Enviando…" : "Anexar"}</span>
-                    </button>
-                    <input
-                      ref={attachmentInput}
-                      class="visually-hidden-input"
-                      type="file"
-                      tabindex="-1"
-                      aria-hidden="true"
-                      onChange={(event) => {
-                        const input = event.currentTarget;
-                        const selected = input.files?.[0];
-                        if (selected) void uploadNoteAttachment(selected);
-                        input.value = "";
-                      }}
-                    />
-                    <Show when={saveState() === "conflict"} fallback={
-                      <>
-                        <button class="button button-ghost danger" type="button" title="Excluir permanentemente a nota" onClick={deleteCurrentNote}>
-                          <Icon name="trash" size={14} /><span>Excluir</span>
-                        </button>
-                      </>
-                    }>
-                      <button class="button button-ghost" type="button" onClick={useRemoteVersion}>Usar versão remota</button>
-                      <button class="button button-primary" type="button" onClick={keepLocalVersion}>Manter minha versão</button>
-                    </Show>
-                    <button
-                      class={inspectorOpen() ? "button button-ghost active" : "button button-ghost"}
-                      type="button"
-                      title="Mostrar ou ocultar detalhes da nota"
-                      aria-pressed={inspectorOpen() ? "true" : "false"}
-                      onClick={() => {
-                        const next = !inspectorOpen();
-                        setInspectorOpen(next);
-                        const id = selectedId();
-                        if (id) persistStoredBoolean(`notes-core.inspector-open.${id}`, next);
-                      }}
-                    >
-                      <Icon name="panel-right" size={14} /><span>Detalhes</span>
-                    </button>
-                  </div>
-                </div>
                 <article class={note()?.type === "drawing" ? `note-editor drawing-note${drawingExpanded() ? " drawing-expanded" : ""}` : note()?.type === "mindmap" ? `note-editor mindmap-note${drawingExpanded() ? " mindmap-expanded" : ""}` : note()?.type === "spreadsheet" ? "note-editor spreadsheet-note" : note()?.type === "code" ? "note-editor code-note" : "note-editor"}>
                   <Show when={note()?.type === "drawing"}>
-                    <div class="drawing-title-bar">
-                      <button class="icon-button" type="button" aria-label={drawingTitleCollapsed() ? "Exibir título" : "Recolher título"} aria-expanded={drawingTitleCollapsed() ? "false" : "true"} title={drawingTitleCollapsed() ? "Exibir título" : "Recolher título"} onClick={toggleDrawingTitle}>
-                        <Icon name={drawingTitleCollapsed() ? "chevron-down" : "chevron-up"} size={18} />
-                      </button>
-                      <Show when={!drawingTitleCollapsed()}>
-                  <input class="title-input" aria-label="Título da nota" placeholder="Sem título" value={title()} onInput={(event) => { const value = event.currentTarget.value; setTitle(value); const id = selectedId(); if (id) setTitleOverrides((items) => ({ ...items, [id]: value })); markDirty(); }} />
-                  <div class="note-meta">{note()?.updatedAt ? `Atualizada em ${new Date(note()!.updatedAt).toLocaleString("pt-BR")}` : ""}</div>
-                      </Show>
-                      <Show when={drawingTitleCollapsed()}><span class="drawing-title-label">{title()}</span></Show>
-                      <button class="icon-button drawing-expand-button" type="button" aria-label={drawingExpanded() ? "Sair da nota cheia" : "Editar em nota cheia"} title={drawingExpanded() ? "Sair da nota cheia (Esc)" : "Editar em nota cheia"} aria-pressed={drawingExpanded() ? "true" : "false"} onClick={() => setDrawingExpanded(!drawingExpanded())}>
-                        <Icon name={drawingExpanded() ? "minimize" : "maximize"} size={18} />
-                      </button>
-                    </div>
+                    <NoteTitleBar
+                      title={title()}
+                      updatedAt={noteUpdatedAt()}
+                      collapsed={drawingTitleCollapsed()}
+                      onToggleCollapsed={toggleDrawingTitle}
+                      onTitleInput={updateTitle}
+                      actions={renderNoteActions()}
+                      showExpand
+                      expanded={drawingExpanded()}
+                      onToggleExpanded={() => setDrawingExpanded(!drawingExpanded())}
+                    />
                   </Show>
                   <Show when={note()?.type === "mindmap"}>
-                    <div class="drawing-title-bar">
-                      <button class="icon-button" type="button" aria-label={mapTitleCollapsed() ? "Exibir título" : "Recolher título"} aria-expanded={mapTitleCollapsed() ? "false" : "true"} onClick={toggleMapTitle}>
-                        <Icon name={mapTitleCollapsed() ? "chevron-down" : "chevron-up"} size={18} />
-                      </button>
-                      <Show when={!mapTitleCollapsed()}>
-                        <input class="title-input" aria-label="Título da nota" placeholder="Sem título" value={title()} onInput={(event) => { const value = event.currentTarget.value; setTitle(value); const id = selectedId(); if (id) setTitleOverrides((items) => ({ ...items, [id]: value })); markDirty(); }} />
-                        <div class="note-meta">{note()?.updatedAt ? `Atualizada em ${new Date(note()!.updatedAt).toLocaleString("pt-BR")}` : ""}</div>
-                      </Show>
-                      <Show when={mapTitleCollapsed()}><span class="drawing-title-label">{title()}</span></Show>
-                      <button class="icon-button drawing-expand-button" type="button" aria-label={drawingExpanded() ? "Sair da nota cheia" : "Editar em nota cheia"} title={drawingExpanded() ? "Sair da nota cheia (Esc)" : "Editar em nota cheia"} onClick={() => setDrawingExpanded(!drawingExpanded())}>
-                        <Icon name={drawingExpanded() ? "minimize" : "maximize"} size={18} />
-                      </button>
-                    </div>
+                    <NoteTitleBar
+                      title={title()}
+                      updatedAt={noteUpdatedAt()}
+                      collapsed={mapTitleCollapsed()}
+                      onToggleCollapsed={toggleMapTitle}
+                      onTitleInput={updateTitle}
+                      actions={renderNoteActions()}
+                      showExpand
+                      expanded={drawingExpanded()}
+                      onToggleExpanded={() => setDrawingExpanded(!drawingExpanded())}
+                    />
                   </Show>
                   <Show when={note()?.type === "spreadsheet"}>
-                    <div class="drawing-title-bar">
-                      <button class="icon-button" type="button" aria-label={sheetTitleCollapsed() ? "Exibir título" : "Recolher título"} aria-expanded={sheetTitleCollapsed() ? "false" : "true"} onClick={toggleSheetTitle}>
-                        <Icon name={sheetTitleCollapsed() ? "chevron-down" : "chevron-up"} size={18} />
-                      </button>
-                      <Show when={!sheetTitleCollapsed()}>
-                        <input class="title-input" aria-label="Título da nota" placeholder="Sem título" value={title()} onInput={(event) => { const value = event.currentTarget.value; setTitle(value); const id = selectedId(); if (id) setTitleOverrides((items) => ({ ...items, [id]: value })); markDirty(); }} />
-                        <div class="note-meta">{note()?.updatedAt ? `Atualizada em ${new Date(note()!.updatedAt).toLocaleString("pt-BR")}` : ""}</div>
-                      </Show>
-                      <Show when={sheetTitleCollapsed()}><span class="drawing-title-label">{title()}</span></Show>
-                    </div>
+                    <NoteTitleBar
+                      title={title()}
+                      updatedAt={noteUpdatedAt()}
+                      collapsed={sheetTitleCollapsed()}
+                      onToggleCollapsed={toggleSheetTitle}
+                      onTitleInput={updateTitle}
+                      actions={renderNoteActions()}
+                    />
                   </Show>
                   <Show when={note()?.type !== "drawing" && note()?.type !== "spreadsheet" && note()?.type !== "mindmap"}>
-                  <input class="title-input" aria-label="Título da nota" placeholder="Sem título" value={title()} onInput={(event) => { const value = event.currentTarget.value; setTitle(value); const id = selectedId(); if (id) setTitleOverrides((items) => ({ ...items, [id]: value })); markDirty(); }} />
-                  <div class="note-meta">{note()?.updatedAt ? `Atualizada em ${new Date(note()!.updatedAt).toLocaleString("pt-BR")}` : ""}</div>
+                  <div class="note-header">
+                    <div class="note-header-info">
+                      <AutoGrowTextarea class="title-input" ariaLabel="Título da nota" placeholder="Sem título" value={title()} onValueInput={updateTitle} />
+                      <div class="note-meta">{noteUpdatedAt() ? `Atualizada em ${new Date(noteUpdatedAt()!).toLocaleString("pt-BR")}` : ""}</div>
+                    </div>
+                    {renderNoteActions()}
+                  </div>
                   </Show>
                   <Show when={note()?.type === "mindmap"} fallback={
                   <Show when={note()?.type === "spreadsheet"} fallback={
@@ -1715,30 +1795,6 @@ export default function App(props: { onLogout?: () => void } = {}) {
             }>
               {(attachment) => (
                 <>
-                  <div class="editor-toolbar">
-                    <div class="breadcrumbs">
-                      <span>Arquivo</span>
-                      <span class="crumb-separator">/</span>
-                      <span>{attachmentKindLabel(attachment())}</span>
-                    </div>
-                    <div class="toolbar-actions">
-                      <Show when={message()}><span class="save-message">{message()}</span></Show>
-                      <button class="button button-ghost danger" type="button" onClick={() => void removeNoteAttachment(attachment())}>
-                        <Icon name="trash" size={14} /><span>Excluir anexo</span>
-                      </button>
-                      <a
-                        class="button button-ghost"
-                        href={isPdfAttachment(attachment()) ? api.attachmentPreviewUrl(attachment().id) : api.attachmentDownloadUrl(attachment().id)}
-                        target="_blank"
-                        rel="noreferrer"
-                      >
-                        <Icon name="external" size={14} /><span>Abrir</span>
-                      </a>
-                      <a class="button button-primary" href={api.attachmentDownloadUrl(attachment().id)} download={attachment().fileName}>
-                        <Icon name="download" size={14} /><span>Baixar</span>
-                      </a>
-                    </div>
-                  </div>
                   <article class={isPdfAttachment(attachment()) ? "note-editor file-note pdf-note" : "note-editor file-note"}>
                     <header
                       class={
@@ -1777,19 +1833,36 @@ export default function App(props: { onLogout?: () => void } = {}) {
                           </Show>
                         </p>
                       </div>
-                      <Show when={isPdfAttachment(attachment())}>
-                        <button
-                          class="pdf-header-toggle"
-                          type="button"
-                          title={pdfHeaderCollapsed() ? "Mostrar informações do PDF" : "Recolher informações do PDF"}
-                          aria-label={pdfHeaderCollapsed() ? "Mostrar informações do PDF" : "Recolher informações do PDF"}
-                          aria-expanded={pdfHeaderCollapsed() ? "false" : "true"}
-                          aria-controls="pdf-preview-content"
-                          onClick={togglePdfHeader}
-                        >
-                          <Icon name={pdfHeaderCollapsed() ? "chevron-down" : "chevron-up"} size={14} />
+                      <div class="file-note-actions">
+                        <Show when={message()}><span class="save-message">{message()}</span></Show>
+                        <button class="button button-ghost danger" type="button" onClick={() => requestDeleteAttachment(attachment())}>
+                          <Icon name="trash" size={14} /><span>Excluir anexo</span>
                         </button>
-                      </Show>
+                        <a
+                          class="button button-ghost"
+                          href={isPdfAttachment(attachment()) ? api.attachmentPreviewUrl(attachment().id) : api.attachmentDownloadUrl(attachment().id)}
+                          target="_blank"
+                          rel="noreferrer"
+                        >
+                          <Icon name="external" size={14} /><span>Abrir</span>
+                        </a>
+                        <a class="button button-primary" href={api.attachmentDownloadUrl(attachment().id)} download={attachment().fileName}>
+                          <Icon name="download" size={14} /><span>Baixar</span>
+                        </a>
+                        <Show when={isPdfAttachment(attachment())}>
+                          <button
+                            class="pdf-header-toggle"
+                            type="button"
+                            title={pdfHeaderCollapsed() ? "Mostrar informações do PDF" : "Recolher informações do PDF"}
+                            aria-label={pdfHeaderCollapsed() ? "Mostrar informações do PDF" : "Recolher informações do PDF"}
+                            aria-expanded={pdfHeaderCollapsed() ? "false" : "true"}
+                            aria-controls="pdf-preview-content"
+                            onClick={togglePdfHeader}
+                          >
+                            <Icon name={pdfHeaderCollapsed() ? "chevron-down" : "chevron-up"} size={14} />
+                          </button>
+                        </Show>
+                      </div>
                     </header>
                     <Show when={attachment().mediaType.startsWith("image/")}>
                       <div class="file-preview">
@@ -1917,10 +1990,10 @@ export default function App(props: { onLogout?: () => void } = {}) {
                   </Show>
                   <form class="attribute-form" onSubmit={addAttribute}>
                     <div class="attribute-form-row">
-                      <input aria-label="Nome do atributo" placeholder="Nome" value={attributeName()} onInput={(event) => setAttributeName(event.currentTarget.value)} />
+                      <input class="ds-input" aria-label="Nome do atributo" placeholder="Nome" value={attributeName()} onInput={(event) => setAttributeName(event.currentTarget.value)} />
                     </div>
                     <div class="attribute-form-row">
-                      <input aria-label="Valor do atributo" placeholder="Valor (opcional)" value={attributeValue()} onInput={(event) => setAttributeValue(event.currentTarget.value)} />
+                      <input class="ds-input" aria-label="Valor do atributo" placeholder="Valor (opcional)" value={attributeValue()} onInput={(event) => setAttributeValue(event.currentTarget.value)} />
                       <button class="button button-ghost" type="submit" disabled={!attributeName().trim()}>Adicionar</button>
                     </div>
                     <label class="attribute-inherit-option">
@@ -2078,6 +2151,38 @@ export default function App(props: { onLogout?: () => void } = {}) {
         }} />}
       </Show>
 
+      <Show when={pendingDelete()}>
+        {(target) => (
+          <ConfirmDialog
+            title="Excluir nota permanentemente?"
+            description={`A nota “${target().noteTitle}”, seus atributos e anexos serão apagados definitivamente. Esta ação não pode ser desfeita.`}
+            confirmLabel="Excluir permanentemente"
+            onClose={() => setPendingDelete(null)}
+            onConfirm={() => {
+              const item = target();
+              setPendingDelete(null);
+              void deleteNotePermanently(item.noteId, item.noteTitle);
+            }}
+          />
+        )}
+      </Show>
+
+      <Show when={pendingAttachmentDelete()}>
+        {(item) => (
+          <ConfirmDialog
+            title="Excluir anexo permanentemente?"
+            description={`O anexo “${item().fileName}” será apagado definitivamente. Esta ação não pode ser desfeita.`}
+            confirmLabel="Excluir anexo"
+            onClose={() => setPendingAttachmentDelete(null)}
+            onConfirm={() => {
+              const target = item();
+              setPendingAttachmentDelete(null);
+              void removeNoteAttachment(target);
+            }}
+          />
+        )}
+      </Show>
+
       <Show when={treeMenu()}>
         {(menu) => (
           <div class="menu-layer" onPointerDown={() => setTreeMenu(null)}>
@@ -2119,7 +2224,7 @@ export default function App(props: { onLogout?: () => void } = {}) {
                 type="button"
                 role="menuitem"
                 title="Excluir permanentemente a nota"
-                onClick={() => void runMenuAction(() => deleteNotePermanently(menu().node.noteId, menu().node.title))}
+                onClick={() => void runMenuAction(() => requestDeleteNote(menu().node.noteId, menu().node.title))}
               >
                 <Icon name="trash" size={14} /><span>Excluir nota</span>
               </button>

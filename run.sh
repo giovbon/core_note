@@ -296,25 +296,26 @@ cleanup_stale_vite_locks
 log "Conferindo dependências Go..."
 (
   cd "$BACKEND_DIR"
-  # tidy também cria/atualiza go.sum, evitando o erro 'missing go.sum entry'.
-  go mod tidy
+  # As versões exatas ficam em go.mod/go.sum; atualizações são deliberadas.
+  go mod download
+  go mod verify
 )
 
 log "Conferindo dependências JavaScript..."
 if [[ ! -d "$FRONTEND_DIR/node_modules" || ! -f "$FRONTEND_DIR/node_modules/.package-lock.json" || ! -f "$FRONTEND_DIR/package-lock.json" || "$FRONTEND_DIR/package.json" -nt "$FRONTEND_DIR/package-lock.json" || "$FRONTEND_DIR/package-lock.json" -nt "$FRONTEND_DIR/node_modules/.package-lock.json" ]]; then
   (
     cd "$FRONTEND_DIR"
-    npm install --no-audit --no-fund
+    npm ci --no-audit --no-fund
   )
 else
-  log "node_modules já está instalado; pulando npm install."
+  log "node_modules já está instalado; pulando npm ci."
 fi
 
 if command -v cargo >/dev/null 2>&1 && command -v rustc >/dev/null 2>&1; then
   RUST_VERSION="$(rustc --version | awk '{print $2}')"
   if version_ge "$RUST_VERSION" "1.88.0"; then
     log "Compilando o worker semântico Rust (Model2Vec)..."
-    cargo build --manifest-path "$ROOT/embedding-worker/Cargo.toml" --release
+    cargo build --locked --manifest-path "$ROOT/embedding-worker/Cargo.toml" --release
     install -m 755 "$ROOT/embedding-worker/target/release/notes-embeddings" "$RUN_DIR/notes-embeddings"
   else
     warn "Rust 1.88+ é necessário para os recursos semânticos (encontrado: $RUST_VERSION). O restante do app continuará funcionando."
