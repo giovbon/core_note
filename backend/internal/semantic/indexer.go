@@ -13,7 +13,6 @@ import (
 	"math"
 	"os"
 	"os/exec"
-	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -525,61 +524,7 @@ func HasMeaningfulContent(noteType, content string) bool {
 }
 
 func noteBody(noteType, content string) string {
-	body := strings.TrimSpace(content)
-	if noteType != "text" && noteType != "code" {
-		var structured any
-		if json.Unmarshal([]byte(content), &structured) == nil {
-			var values []string
-			collectStructuredText(structured, "", &values)
-			body = strings.Join(values, "\n")
-		}
-	}
-	return strings.TrimSpace(body)
-}
-
-func embeddingText(note noteSnapshot) string {
-	body := noteBody(note.Type, note.Content)
-	text := "Título: " + note.Title + "\nTipo: " + note.Type + "\n\n" + body
-	return truncateUTF8(text, maxInputBytes)
-}
-
-func collectStructuredText(value any, key string, output *[]string) {
-	switch item := value.(type) {
-	case string:
-		if !ignoredStructuredKey(key) {
-			trimmed := strings.TrimSpace(item)
-			if trimmed != "" {
-				*output = append(*output, trimmed)
-			}
-		}
-	case []any:
-		for _, child := range item {
-			collectStructuredText(child, key, output)
-		}
-	case map[string]any:
-		keys := make([]string, 0, len(item))
-		for childKey := range item {
-			keys = append(keys, childKey)
-		}
-		sort.Strings(keys)
-		for _, childKey := range keys {
-			if !ignoredStructuredKey(childKey) {
-				collectStructuredText(item[childKey], childKey, output)
-			}
-		}
-	}
-}
-
-func ignoredStructuredKey(key string) bool {
-	switch strings.ToLower(key) {
-	case "id", "noteid", "attachmentid", "href", "url", "target", "rel",
-		"style", "theme", "color", "stroke", "fill", "width", "height",
-		"x", "y", "rotation", "opacity", "src", "source", "createdat",
-		"updatedat", "position", "index", "language", "mime", "filename":
-		return true
-	default:
-		return false
-	}
+	return extractNoteBody(noteType, content)
 }
 
 func truncateUTF8(value string, maxBytes int) string {
