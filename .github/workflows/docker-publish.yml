@@ -12,7 +12,7 @@ permissions:
 
 # Cancel obsolete image builds when a newer commit arrives.
 concurrency:
-  group: docker-${{ github.ref }}
+  group: docker-image
   cancel-in-progress: true
 
 jobs:
