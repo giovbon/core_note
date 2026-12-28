@@ -38,11 +38,18 @@ export type IconName =
   | "external"
   | "restore"
   | "check"
-  | "log-out";
+  | "log-out"
+  | "edit";
 
 const paths: Record<IconName, () => JSX.Element> = {
   maximize: () => (<path d="M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5" />),
   minimize: () => (<path d="M3 8h5V3m8 0v5h5M8 21v-5H3m18 0h-5v5" />),
+  edit: () => (
+    <>
+      <path d="M12 20h9" />
+      <path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z" />
+    </>
+  ),
   search: () => (
     <>
       <circle cx="11" cy="11" r="7" />

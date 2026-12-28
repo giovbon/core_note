@@ -70,6 +70,39 @@ test("edita uma nota após recarregar e cancela ou confirma a exclusão permanen
   await expect(page.locator(".tree-title").filter({ hasText: title })).toHaveCount(0);
 });
 
+test("configuração de tamanho do texto afeta apenas notas de texto e persiste", async ({ page }) => {
+  const server = await startTestServer();
+  try {
+    await login(page, server.baseURL);
+    await createRootNote(page);
+    const title = uniqueTitle("Fonte crítica");
+    await renameCurrentNote(page, title);
+
+    await page.getByRole("button", { name: "Configurações" }).click();
+    const dialog = page.locator(".settings-dialog");
+    await expect(dialog).toBeVisible();
+    const output = dialog.locator("#text-note-font-size-value");
+    await expect(output).toContainText("16 px");
+    await dialog.getByRole("button", { name: "Aumentar tamanho da fonte" }).click();
+    await dialog.getByRole("button", { name: "Aumentar tamanho da fonte" }).click();
+    await expect(output).toContainText("18 px");
+    await expect(dialog.locator(".text-size-preview")).toHaveCSS("font-size", "18px");
+    await dialog.getByRole("button", { name: "Fechar", exact: true }).click();
+    await expect(dialog).toBeHidden();
+
+    await expect(page.locator(".tiptap-content")).toHaveCSS("font-size", "18px");
+    await page.reload();
+    await expect(page.locator("header.topbar")).toBeVisible();
+    await clickTreeNote(page, title);
+    await expect(page.locator(".tiptap-content")).toHaveCSS("font-size", "18px");
+
+    await createRootNote(page, "code");
+    await expect(page.locator(".cm-content")).toHaveCSS("font-size", "13px");
+  } finally {
+    await server.cleanup();
+  }
+});
+
 test("anexos podem ser reordenados, baixados e excluídos com confirmação", async ({ page }) => {
   await login(page);
   await createRootNote(page);
@@ -150,6 +183,62 @@ test("anexos podem ser reordenados, baixados e excluídos com confirmação", as
   expect(remainingResponse.status()).toBe(200);
   const remaining = await remainingResponse.json() as Array<{ id: string }>;
   expect(remaining.map((item) => item.id)).toEqual([firstAttachment.id]);
+});
+
+test("renomeia anexos e abre imagens ampliadas em tela cheia", async ({ page }) => {
+  await login(page);
+  await createRootNote(page);
+
+  const noteTitle = uniqueTitle("Anexo imagem");
+  await renameCurrentNote(page, noteTitle);
+  const stamp = Date.now();
+  const imageName = `imagem-${stamp}.png`;
+  const png = Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+    "base64",
+  );
+  const upload = waitForAttachmentUpload(page);
+  await page.locator(".note-actions input[type=file]").setInputFiles({
+    name: imageName,
+    mimeType: "image/png",
+    buffer: png,
+  });
+  const uploadResponse = await upload;
+  expect(uploadResponse.status()).toBe(201);
+  const attachment = await uploadResponse.json() as { id: string };
+
+  const imageRow = page.locator(".attachment-row .tree-label").filter({ hasText: imageName });
+  await expect(imageRow).toBeVisible();
+  await imageRow.click();
+  await expect(page.locator(".file-note-title")).toHaveText(imageName);
+  await expect(page.locator(".file-preview img")).toBeVisible();
+
+  await page.getByRole("button", { name: "Ampliar", exact: true }).click();
+  const viewer = page.locator(".image-viewer-dialog");
+  await expect(viewer).toBeVisible();
+  await viewer.evaluate(async (element) => {
+    await Promise.all(element.getAnimations().map((animation) => animation.finished.catch(() => undefined)));
+  });
+  const viewerBox = await viewer.boundingBox();
+  expect(viewerBox?.width).toBeCloseTo(1280, 0);
+  expect(viewerBox?.height).toBeCloseTo(800, 0);
+  await expect(viewer.locator("img")).toHaveAttribute("src", new RegExp(`/api/attachments/${attachment.id}/download$`));
+  await viewer.getByRole("button", { name: "Fechar imagem ampliada" }).click();
+  await expect(viewer).toBeHidden();
+
+  await page.getByRole("button", { name: "Renomear", exact: true }).click();
+  const nameInput = page.getByLabel("Nome do anexo");
+  await expect(nameInput).toBeVisible();
+  const newName = `renomeada-${stamp}.png`;
+  await nameInput.fill(newName);
+  await page.getByRole("button", { name: "Salvar nome" }).click();
+  await expect(page.locator(".file-note-title")).toHaveText(newName);
+  await expect(page.locator(".attachment-row .tree-title").filter({ hasText: newName })).toBeVisible();
+
+  await page.reload();
+  await expect(page.locator("header.topbar")).toBeVisible();
+  await clickTreeNote(page, noteTitle);
+  await expect(page.locator(".child-notes .child-note-title").filter({ hasText: newName })).toBeVisible();
 });
 
 test("conflito de edição permite carregar a versão remota", async ({ page }) => {

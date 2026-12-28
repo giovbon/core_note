@@ -214,8 +214,13 @@ test("diálogo de configurações permanece centralizado e legível", async ({ p
   await page.getByRole("button", { name: "Configurações" }).click();
   const dialog = page.locator(".settings-dialog");
   await expect(dialog).toBeVisible();
+  await expect(dialog.locator("#text-note-font-size-value")).toContainText("16 px");
+  await expect(dialog.getByRole("button", { name: "Diminuir tamanho da fonte" })).toBeEnabled();
+  await dialog.getByRole("button", { name: "Anexos", exact: true }).click();
   await expect(dialog.locator("#attachment-limit")).toBeEnabled();
   await expect(dialog.locator("#attachment-limit")).toHaveValue("16");
+  await dialog.getByRole("button", { name: "Aparência", exact: true }).click();
+  await expect(dialog.locator("#text-note-font-size-value")).toBeVisible();
   const box = await settledBox(dialog);
   expect(box?.width).toBeCloseTo(850, 0);
   expect((box?.x ?? 0) + (box?.width ?? 0) / 2).toBeCloseTo(640, 0);

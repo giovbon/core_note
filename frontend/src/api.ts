@@ -148,12 +148,17 @@ export interface Attribute {
   updatedAt: string;
 }
 
+export const TEXT_NOTE_FONT_SIZE_MIN = 12;
+export const TEXT_NOTE_FONT_SIZE_MAX = 28;
+export const DEFAULT_TEXT_NOTE_FONT_SIZE = 16;
+
 export interface AppSettings {
   maxAttachmentMiB: number;
   maxRelatedNotes: number;
   unloadSemanticWorkerWhenIdle: boolean;
   searchTextWeight: number;
   searchSemanticWeight: number;
+  textNoteFontSize: number;
 }
 
 export interface AuthStatus {
@@ -366,6 +371,12 @@ export const api = {
     return request<Attachment>(`/api/attachments/${encodeURIComponent(id)}`, {
       method: "PATCH",
       body: JSON.stringify({ parentId, ...(position === undefined ? {} : { position }) }),
+    });
+  },
+  renameAttachment(id: string, fileName: string): Promise<Attachment> {
+    return request<Attachment>(`/api/attachments/${encodeURIComponent(id)}`, {
+      method: "PATCH",
+      body: JSON.stringify({ fileName }),
     });
   },
   deleteAttachment(id: string): Promise<void> {

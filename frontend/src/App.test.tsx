@@ -36,6 +36,8 @@ vi.mock("./api", async (importOriginal) => {
       suggestNotes: vi.fn(),
       noteRecommendations: vi.fn(),
       uploadInlineImage: vi.fn(),
+      settings: vi.fn(),
+      updateSettings: vi.fn(),
     },
   };
 });
@@ -114,6 +116,15 @@ function setupDefaults() {
   vi.mocked(api.links).mockResolvedValue([] as SearchResult[]);
   vi.mocked(api.noteRecommendations).mockResolvedValue({ status: "unavailable", relatedNotes: [], suggestedTags: [], indexedNotes: 0 });
   vi.mocked(api.attachmentsAt).mockResolvedValue([] as Attachment[]);
+  vi.mocked(api.settings).mockResolvedValue({
+    maxAttachmentMiB: 16,
+    maxRelatedNotes: 6,
+    unloadSemanticWorkerWhenIdle: true,
+    searchTextWeight: 60,
+    searchSemanticWeight: 40,
+    textNoteFontSize: 16,
+  });
+  vi.mocked(api.updateSettings).mockImplementation(async (settings) => settings);
 }
 
 function changeInput(input: HTMLInputElement, value: string) {
@@ -178,6 +189,21 @@ describe("App", () => {
     expect(root.querySelector(".child-notes")?.textContent).toContain("Notas filhas");
     expect(root.querySelector(".child-notes .child-notes-items")?.classList.contains("child-view-list")).toBe(true);
     expect(root.querySelector(".child-notes .child-note-icon")).not.toBeNull();
+  });
+
+  it("aplica o tamanho de fonte configurado para as notas de texto", async () => {
+    vi.mocked(api.settings).mockResolvedValue({
+      maxAttachmentMiB: 16,
+      maxRelatedNotes: 6,
+      unloadSemanticWorkerWhenIdle: true,
+      searchTextWeight: 60,
+      searchSemanticWeight: 40,
+      textNoteFontSize: 22,
+    });
+    const root = await renderApp();
+    await vi.waitFor(() => {
+      expect(root.querySelector<HTMLElement>(".app-shell")?.style.getPropertyValue("--text-note-font-size")).toBe("22px");
+    });
   });
 
   it("salvar o conteúdo não recarrega o painel de notas filhas", async () => {

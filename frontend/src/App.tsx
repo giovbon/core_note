@@ -1,5 +1,5 @@
 import { createMemo, createSignal, createEffect, onCleanup, For, onSettled, Show } from "solid-js";
-import { APIError, api, type Attachment, type Attribute, type HybridSearchResponse, type HybridSearchResult, type Note, type NoteRecommendations, type SuggestedTag, type NoteSuggestion, type SearchResult, type TreeItem as TreeNodeData } from "./api";
+import { APIError, api, DEFAULT_TEXT_NOTE_FONT_SIZE, TEXT_NOTE_FONT_SIZE_MAX, TEXT_NOTE_FONT_SIZE_MIN, type Attachment, type Attribute, type HybridSearchResponse, type HybridSearchResult, type Note, type NoteRecommendations, type SuggestedTag, type NoteSuggestion, type SearchResult, type TreeItem as TreeNodeData } from "./api";
 import TreeItem, { ATTACHMENT_DRAG_MIME, type TreeMenuAnchor } from "./components/TreeItem";
 import RichTextEditor from "./components/RichTextEditor";
 import CodeMirrorEditor from "./components/CodeMirrorEditor";
@@ -11,6 +11,7 @@ import DrawingEditor from "./components/DrawingEditor";
 import SpreadsheetEditor from "./components/SpreadsheetEditor";
 import MindMapEditor from "./components/MindMapEditor";
 import WebCaptureDialog from "./components/WebCaptureDialog";
+import ImageViewerDialog from "./components/ImageViewerDialog";
 import ConfirmDialog from "./components/ConfirmDialog";
 import NoteTitleBar from "./components/NoteTitleBar";
 import AutoGrowTextarea from "./ui/AutoGrowTextarea";
@@ -111,8 +112,13 @@ function persistStoredBoolean(key: string, value: boolean) {
   }
 }
 
+function clampTextNoteFontSize(size: number): number {
+  return Math.max(TEXT_NOTE_FONT_SIZE_MIN, Math.min(TEXT_NOTE_FONT_SIZE_MAX, Math.round(size)));
+}
+
 export default function App(props: { onLogout?: () => void } = {}) {
   const [settingsOpen, setSettingsOpen] = createSignal(false);
+  const [textNoteFontSize, setTextNoteFontSize] = createSignal(DEFAULT_TEXT_NOTE_FONT_SIZE);
   const [captureOpen, setCaptureOpen] = createSignal(false);
   const [newNoteTarget, setNewNoteTarget] = createSignal<{ parentId: string | null; branchId?: string } | null>(null);
   const [childOrderRevision, setChildOrderRevision] = createSignal(0);
@@ -129,6 +135,10 @@ export default function App(props: { onLogout?: () => void } = {}) {
   const [selectedId, setSelectedId] = createSignal<string | null>(null);
   const [selectedBranchId, setSelectedBranchId] = createSignal<string | null>(null);
   const [selectedAttachment, setSelectedAttachment] = createSignal<Attachment | null>(null);
+  const [renamingAttachment, setRenamingAttachment] = createSignal(false);
+  const [attachmentNameDraft, setAttachmentNameDraft] = createSignal("");
+  const [attachmentRenameBusy, setAttachmentRenameBusy] = createSignal(false);
+  const [imageViewerOpen, setImageViewerOpen] = createSignal(false);
   const [treeMenu, setTreeMenu] = createSignal<TreeMenuAnchor | null>(null);
   const [pendingDelete, setPendingDelete] = createSignal<{ noteId: string; noteTitle: string } | null>(null);
   const [pendingAttachmentDelete, setPendingAttachmentDelete] = createSignal<Attachment | null>(null);
@@ -804,6 +814,8 @@ export default function App(props: { onLogout?: () => void } = {}) {
       editRevision = 0;
       setInspectorOpen(initialStoredBoolean(`notes-core.inspector-open.${id}`));
       setSelectedAttachment(null);
+      setRenamingAttachment(false);
+      setImageViewerOpen(false);
       setSelectedId(id);
       loadNoteRecommendations(id);
       setNote(result);
@@ -853,6 +865,8 @@ export default function App(props: { onLogout?: () => void } = {}) {
     setConflictRemote(null);
     setSaveState("saved");
     setMessage("");
+    setRenamingAttachment(false);
+    setImageViewerOpen(false);
     setSelectedAttachment(item);
   }
 
@@ -1217,6 +1231,49 @@ export default function App(props: { onLogout?: () => void } = {}) {
     setPendingAttachmentDelete(item);
   }
 
+  function startRenamingAttachment(item: Attachment) {
+    setAttachmentNameDraft(item.fileName);
+    setRenamingAttachment(true);
+    setMessage("");
+  }
+
+  function cancelRenamingAttachment() {
+    setRenamingAttachment(false);
+    setAttachmentNameDraft("");
+  }
+
+  async function saveAttachmentName() {
+    const current = selectedAttachment();
+    if (!current || attachmentRenameBusy()) return;
+    const name = attachmentNameDraft().trim();
+    if (!name) {
+      setMessage("Informe um nome para o anexo");
+      return;
+    }
+    setAttachmentRenameBusy(true);
+    try {
+      const renamed = await api.renameAttachment(current.id, name);
+      setAttachmentsByParent((currentMap) => {
+        const next: Record<string, Attachment[]> = {};
+        for (const [key, items] of Object.entries(currentMap)) {
+          next[key] = items.map((entry) => entry.id === renamed.id ? renamed : entry);
+        }
+        return next;
+      });
+      if (selectedAttachment()?.id === renamed.id) {
+        setSelectedAttachment(renamed);
+      }
+      setRenamingAttachment(false);
+      setAttachmentNameDraft("");
+      setChildOrderRevision((revision) => revision + 1);
+      setMessage(`Anexo renomeado para "${renamed.fileName}".`);
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Não foi possível renomear o anexo");
+    } finally {
+      setAttachmentRenameBusy(false);
+    }
+  }
+
   async function removeNoteAttachment(item: Attachment) {
     try {
       await api.deleteAttachment(item.id);
@@ -1230,6 +1287,8 @@ export default function App(props: { onLogout?: () => void } = {}) {
       });
       if (selectedAttachment()?.id === item.id) {
         setSelectedAttachment(null);
+        setRenamingAttachment(false);
+        setImageViewerOpen(false);
       }
       await refreshTree();
       if (item.parentId) void loadTreeAttachments(item.parentId);
@@ -1373,6 +1432,9 @@ export default function App(props: { onLogout?: () => void } = {}) {
     // are pure scopes in Solid 2 and reject synchronous signal writes.
     void refreshRoot();
     void loadTreeAttachments(null);
+    void api.settings()
+      .then((settings) => setTextNoteFontSize(clampTextNoteFontSize(settings.textNoteFontSize ?? DEFAULT_TEXT_NOTE_FONT_SIZE)))
+      .catch(() => { /* mantém o tamanho padrão se as configurações não puderem ser carregadas */ });
     return () => {
       cancelAutoSaveTimer();
       window.removeEventListener("beforeunload", warnBeforeUnload);
@@ -1437,7 +1499,7 @@ export default function App(props: { onLogout?: () => void } = {}) {
   }
 
   return (
-    <div class="app-shell">
+    <div class="app-shell" style={{ "--text-note-font-size": `${textNoteFontSize()}px` }}>
       <header class="topbar">
         <button
           class="icon-button sidebar-toggle"
@@ -1497,6 +1559,7 @@ export default function App(props: { onLogout?: () => void } = {}) {
             const currentId = selectedId();
             if (currentId) loadNoteRecommendations(currentId);
           }}
+          onTextNoteFontSizeChange={(size) => setTextNoteFontSize(clampTextNoteFontSize(size))}
         />
       </Show>
 
@@ -1806,7 +1869,25 @@ export default function App(props: { onLogout?: () => void } = {}) {
                       }
                     >
                       <div class="file-note-header-info">
-                        <h1 class="file-note-title">{attachment().fileName}</h1>
+                        <Show when={renamingAttachment()} fallback={<h1 class="file-note-title">{attachment().fileName}</h1>}>
+                          <input
+                            class="ds-input file-note-rename-input"
+                            aria-label="Nome do anexo"
+                            value={attachmentNameDraft()}
+                            disabled={attachmentRenameBusy()}
+                            autofocus
+                            onInput={(event) => setAttachmentNameDraft(event.currentTarget.value)}
+                            onKeyDown={(event) => {
+                              if (event.key === "Enter") {
+                                event.preventDefault();
+                                void saveAttachmentName();
+                              } else if (event.key === "Escape") {
+                                event.preventDefault();
+                                cancelRenamingAttachment();
+                              }
+                            }}
+                          />
+                        </Show>
                         <p class="note-meta">
                           {attachmentKindLabel(attachment())} · {formatAttachmentSize(attachment().size)} · {new Date(attachment().createdAt).toLocaleString("pt-BR")}
                         </p>
@@ -1835,7 +1916,31 @@ export default function App(props: { onLogout?: () => void } = {}) {
                       </div>
                       <div class="file-note-actions">
                         <Show when={message()}><span class="save-message">{message()}</span></Show>
-                        <button class="button button-ghost danger" type="button" onClick={() => requestDeleteAttachment(attachment())}>
+                        <Show when={renamingAttachment()} fallback={
+                          <>
+                            <button class="button button-ghost" type="button" onClick={() => startRenamingAttachment(attachment())}>
+                              <Icon name="edit" size={14} /><span>Renomear</span>
+                            </button>
+                            <Show when={attachment().mediaType.startsWith("image/")}>
+                              <button
+                                class="button button-ghost"
+                                type="button"
+                                title="Ver imagem ampliada em tela cheia"
+                                onClick={() => setImageViewerOpen(true)}
+                              >
+                                <Icon name="maximize" size={14} /><span>Ampliar</span>
+                              </button>
+                            </Show>
+                          </>
+                        }>
+                          <button class="button button-primary" type="button" disabled={attachmentRenameBusy()} onClick={() => void saveAttachmentName()}>
+                            <Icon name="check" size={14} /><span>Salvar nome</span>
+                          </button>
+                          <button class="button button-ghost" type="button" disabled={attachmentRenameBusy()} onClick={cancelRenamingAttachment}>
+                            Cancelar
+                          </button>
+                        </Show>
+                        <button class="button button-ghost danger" type="button" disabled={attachmentRenameBusy()} onClick={() => requestDeleteAttachment(attachment())}>
                           <Icon name="trash" size={14} /><span>Excluir anexo</span>
                         </button>
                         <a
@@ -1866,7 +1971,12 @@ export default function App(props: { onLogout?: () => void } = {}) {
                     </header>
                     <Show when={attachment().mediaType.startsWith("image/")}>
                       <div class="file-preview">
-                        <img src={api.attachmentDownloadUrl(attachment().id)} alt={attachment().fileName} />
+                        <img
+                          src={api.attachmentDownloadUrl(attachment().id)}
+                          alt={attachment().fileName}
+                          title="Clique para ampliar"
+                          onClick={() => setImageViewerOpen(true)}
+                        />
                       </div>
                     </Show>
                     <Show when={isPdfAttachment(attachment())}>
@@ -2181,6 +2291,10 @@ export default function App(props: { onLogout?: () => void } = {}) {
             }}
           />
         )}
+      </Show>
+
+      <Show when={imageViewerOpen() && selectedAttachment()}>
+        {(attachment) => <ImageViewerDialog attachment={attachment()} onClose={() => setImageViewerOpen(false)} />}
       </Show>
 
       <Show when={treeMenu()}>

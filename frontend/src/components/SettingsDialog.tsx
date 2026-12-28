@@ -1,10 +1,24 @@
 import { createSignal, onSettled } from "solid-js";
-import { api, type AppSettings } from "../api";
+import {
+  api,
+  DEFAULT_TEXT_NOTE_FONT_SIZE,
+  TEXT_NOTE_FONT_SIZE_MAX,
+  TEXT_NOTE_FONT_SIZE_MIN,
+  type AppSettings,
+} from "../api";
 import { Button, Dialog, IconButton } from "../ui";
 import { Icon } from "./Icons";
 
-export default function SettingsDialog(props: { onClose: () => void; onRelatedNotesLimitChange?: () => void }) {
-  const [section, setSection] = createSignal<"attachments" | "semantics" | "export">("attachments");
+function clampTextNoteFontSize(size: number): number {
+  return Math.max(TEXT_NOTE_FONT_SIZE_MIN, Math.min(TEXT_NOTE_FONT_SIZE_MAX, Math.round(size)));
+}
+
+export default function SettingsDialog(props: {
+  onClose: () => void;
+  onRelatedNotesLimitChange?: () => void;
+  onTextNoteFontSizeChange?: (size: number) => void;
+}) {
+  const [section, setSection] = createSignal<"appearance" | "attachments" | "semantics" | "export">("appearance");
   const [value, setValue] = createSignal("");
   const [settings, setSettings] = createSignal<AppSettings>({
     maxAttachmentMiB: 16,
@@ -12,6 +26,7 @@ export default function SettingsDialog(props: { onClose: () => void; onRelatedNo
     unloadSemanticWorkerWhenIdle: true,
     searchTextWeight: 60,
     searchSemanticWeight: 40,
+    textNoteFontSize: DEFAULT_TEXT_NOTE_FONT_SIZE,
   });
   const [loading, setLoading] = createSignal(true);
   const [saving, setSaving] = createSignal(false);
@@ -19,8 +34,10 @@ export default function SettingsDialog(props: { onClose: () => void; onRelatedNo
 
   onSettled(() => {
     void api.settings().then(loaded => {
-      setSettings({ ...loaded, maxRelatedNotes: loaded.maxRelatedNotes ?? 6 });
+      const fontSize = clampTextNoteFontSize(loaded.textNoteFontSize ?? DEFAULT_TEXT_NOTE_FONT_SIZE);
+      setSettings({ ...loaded, maxRelatedNotes: loaded.maxRelatedNotes ?? 6, textNoteFontSize: fontSize });
       setValue(String(loaded.maxAttachmentMiB));
+      props.onTextNoteFontSizeChange?.(fontSize);
     })
       .catch(() => setError("Não foi possível carregar as configurações."))
       .finally(() => setLoading(false));
@@ -86,8 +103,18 @@ export default function SettingsDialog(props: { onClose: () => void; onRelatedNo
     persist(next);
   }
 
+  function setTextNoteFontSize(nextSize: number) {
+    const size = clampTextNoteFontSize(nextSize);
+    if (size === settings().textNoteFontSize) return;
+    const next = { ...settings(), textNoteFontSize: size };
+    setSettings(next);
+    props.onTextNoteFontSizeChange?.(size);
+    persist(next);
+  }
+
   const sectionTitle = () => {
     switch (section()) {
+      case "appearance": return "Aparência";
       case "attachments": return "Anexos";
       case "semantics": return "Semântica";
       case "export": return "Exportação";
@@ -110,6 +137,8 @@ export default function SettingsDialog(props: { onClose: () => void; onRelatedNo
         </header>
         <div class="settings-body">
           <nav class="settings-sidebar" aria-label="Categorias de configurações">
+            <button type="button" class="settings-tab" aria-current={section() === "appearance" ? "page" : undefined}
+              onClick={() => setSection("appearance")}>Aparência</button>
             <button type="button" class="settings-tab" aria-current={section() === "attachments" ? "page" : undefined}
               onClick={() => setSection("attachments")}>Anexos</button>
             <button type="button" class="settings-tab" aria-current={section() === "semantics" ? "page" : undefined}
@@ -118,6 +147,50 @@ export default function SettingsDialog(props: { onClose: () => void; onRelatedNo
           </nav>
           <section class="settings-content" aria-labelledby="settings-section-title">
             <h3 id="settings-section-title">{sectionTitle()}</h3>
+            {section() === "appearance" && <>
+              <div class="text-size-setting">
+                <div class="text-size-heading">
+                  <div>
+                    <label for="text-note-font-size-value">Tamanho do texto das notas</label>
+                    <p>Ajusta somente o texto das notas de texto. Títulos, código, desenhos e planilhas não mudam.</p>
+                  </div>
+                  <output id="text-note-font-size-value" class="text-size-value" aria-live="polite">
+                    {settings().textNoteFontSize} px
+                  </output>
+                </div>
+                <div class="text-size-controls">
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    aria-label="Diminuir tamanho da fonte"
+                    title="Diminuir tamanho da fonte"
+                    disabled={loading() || settings().textNoteFontSize <= TEXT_NOTE_FONT_SIZE_MIN}
+                    onClick={() => setTextNoteFontSize(settings().textNoteFontSize - 1)}
+                  >
+                    <Icon name="minus" size={14} />
+                  </Button>
+                  <div class="text-size-steps" aria-hidden="true">
+                    {Array.from({ length: TEXT_NOTE_FONT_SIZE_MAX - TEXT_NOTE_FONT_SIZE_MIN + 1 }, (_, index) => (
+                      <span class={TEXT_NOTE_FONT_SIZE_MIN + index <= settings().textNoteFontSize ? "active" : ""} />
+                    ))}
+                  </div>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    aria-label="Aumentar tamanho da fonte"
+                    title="Aumentar tamanho da fonte"
+                    disabled={loading() || settings().textNoteFontSize >= TEXT_NOTE_FONT_SIZE_MAX}
+                    onClick={() => setTextNoteFontSize(settings().textNoteFontSize + 1)}
+                  >
+                    <Icon name="plus" size={14} />
+                  </Button>
+                </div>
+                <div class="text-size-preview" style={{ "font-size": `${settings().textNoteFontSize}px` }}>
+                  <strong>Prévia da leitura</strong>
+                  <p>Assim fica o texto das suas notas. Escolha um tamanho confortável para ler e escrever.</p>
+                </div>
+              </div>
+            </>}
             {section() === "attachments" && <>
             <label for="attachment-limit">Tamanho máximo por anexo (MiB)</label>
             <input id="attachment-limit" class="ds-input" type="number" min="1" max="1024" step="1" required

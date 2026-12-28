@@ -21,6 +21,7 @@ const defaults: AppSettings = {
   unloadSemanticWorkerWhenIdle: true,
   searchTextWeight: 60,
   searchSemanticWeight: 40,
+  textNoteFontSize: 16,
 };
 
 describe("SettingsDialog", () => {
@@ -41,28 +42,81 @@ describe("SettingsDialog", () => {
     container = undefined;
   });
 
-  async function renderDialog(onClose = vi.fn(), onRelatedNotesLimitChange?: () => void) {
+  async function renderDialog(
+    onClose = vi.fn(),
+    onRelatedNotesLimitChange?: () => void,
+    onTextNoteFontSizeChange?: (size: number) => void,
+  ) {
     container = document.createElement("div");
     document.body.appendChild(container);
-    dispose = render(() => <SettingsDialog onClose={onClose} onRelatedNotesLimitChange={onRelatedNotesLimitChange} />, container);
+    dispose = render(
+      () => (
+        <SettingsDialog
+          onClose={onClose}
+          onRelatedNotesLimitChange={onRelatedNotesLimitChange}
+          onTextNoteFontSizeChange={onTextNoteFontSizeChange}
+        />
+      ),
+      container,
+    );
     await vi.waitFor(() => {
       expect(vi.mocked(api.settings)).toHaveBeenCalled();
     });
     await vi.waitFor(() => {
-      expect(container!.querySelector<HTMLInputElement>("#attachment-limit")?.disabled).toBe(false);
+      expect(container!.querySelector<HTMLButtonElement>('button[aria-label="Aumentar tamanho da fonte"]')?.disabled).toBe(false);
     });
     return container;
   }
 
-  async function openSemanticsTab(root: HTMLElement) {
+  async function openTab(root: HTMLElement, label: string, expectedSelector: string) {
     const tab = Array.from(root.querySelectorAll<HTMLButtonElement>(".settings-tab"))
-      .find(button => button.textContent === "Semântica");
+      .find(button => button.textContent === label);
     expect(tab).toBeTruthy();
     tab!.click();
     await vi.waitFor(() => {
-      expect(root.querySelector("#unload-semantic-worker")).not.toBeNull();
+      expect(root.querySelector(expectedSelector)).not.toBeNull();
     });
   }
+
+  async function openSemanticsTab(root: HTMLElement) {
+    await openTab(root, "Semântica", "#unload-semantic-worker");
+  }
+
+  async function openAttachmentsTab(root: HTMLElement) {
+    await openTab(root, "Anexos", "#attachment-limit");
+  }
+
+  it("aumenta e diminui o tamanho do texto das notas e aplica a prévia", async () => {
+    const changed = vi.fn();
+    const root = await renderDialog(vi.fn(), undefined, changed);
+    expect(changed).toHaveBeenCalledWith(16);
+    const output = root.querySelector<HTMLElement>("#text-note-font-size-value")!;
+    const increase = root.querySelector<HTMLButtonElement>('button[aria-label="Aumentar tamanho da fonte"]')!;
+    const decrease = root.querySelector<HTMLButtonElement>('button[aria-label="Diminuir tamanho da fonte"]')!;
+
+    increase.click();
+    await vi.waitFor(() => {
+      expect(output.textContent).toContain("17 px");
+      expect(changed).toHaveBeenLastCalledWith(17);
+      expect(api.updateSettings).toHaveBeenCalledWith({ ...defaults, textNoteFontSize: 17 });
+    });
+    expect(root.querySelector<HTMLElement>(".text-size-preview")!.style.fontSize).toBe("17px");
+
+    decrease.click();
+    await vi.waitFor(() => {
+      expect(output.textContent).toContain("16 px");
+      expect(changed).toHaveBeenLastCalledWith(16);
+      expect(api.updateSettings).toHaveBeenLastCalledWith({ ...defaults, textNoteFontSize: 16 });
+    });
+  });
+
+  it("limita o tamanho do texto ao mínimo e ao máximo permitidos", async () => {
+    vi.mocked(api.settings).mockResolvedValue({ ...defaults, textNoteFontSize: 12 });
+    const root = await renderDialog();
+    const decrease = root.querySelector<HTMLButtonElement>('button[aria-label="Diminuir tamanho da fonte"]')!;
+    expect(decrease.disabled).toBe(true);
+    expect(root.querySelector<HTMLButtonElement>('button[aria-label="Aumentar tamanho da fonte"]')!.disabled).toBe(false);
+  });
 
   it("mantém o descarregamento por ociosidade ativo por padrão e permite desativar", async () => {
     const root = await renderDialog();
@@ -81,19 +135,25 @@ describe("SettingsDialog", () => {
         unloadSemanticWorkerWhenIdle: false,
         searchTextWeight: 60,
         searchSemanticWeight: 40,
+        textNoteFontSize: 16,
       });
     });
   });
 
-  it("preserva a preferência ao alterar o limite de anexos", async () => {
+  it("preserva a preferência de fonte ao alterar o limite de anexos", async () => {
     vi.mocked(api.settings).mockResolvedValue({
       maxAttachmentMiB: 16,
       maxRelatedNotes: 6,
       unloadSemanticWorkerWhenIdle: false,
       searchTextWeight: 60,
       searchSemanticWeight: 40,
+      textNoteFontSize: 20,
     });
     const root = await renderDialog();
+    await vi.waitFor(() => {
+      expect(root.querySelector<HTMLElement>("#text-note-font-size-value")?.textContent).toContain("20 px");
+    });
+    await openAttachmentsTab(root);
     const input = root.querySelector<HTMLInputElement>("#attachment-limit")!;
     expect(input.value).toBe("16");
 
@@ -106,6 +166,7 @@ describe("SettingsDialog", () => {
         unloadSemanticWorkerWhenIdle: false,
         searchTextWeight: 60,
         searchSemanticWeight: 40,
+        textNoteFontSize: 20,
       });
     });
   });
@@ -124,6 +185,7 @@ describe("SettingsDialog", () => {
         unloadSemanticWorkerWhenIdle: true,
         searchTextWeight: 60,
         searchSemanticWeight: 40,
+        textNoteFontSize: 16,
       });
       expect(changed).toHaveBeenCalled();
     });
@@ -136,8 +198,10 @@ describe("SettingsDialog", () => {
       unloadSemanticWorkerWhenIdle: false,
       searchTextWeight: 60,
       searchSemanticWeight: 40,
+      textNoteFontSize: 18,
     });
     const root = await renderDialog();
+    expect(root.querySelector<HTMLElement>("#text-note-font-size-value")!.textContent).toContain("18 px");
     await openSemanticsTab(root);
     expect(root.querySelector<HTMLInputElement>("#unload-semantic-worker")!.checked).toBe(false);
   });

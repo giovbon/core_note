@@ -19,6 +19,17 @@ biblioteca de UI ou Storybook.
 `styles.css` importa `tokens.css` e `ui.css` no topo. Os tokens são variáveis
 CSS comuns; não há etapa de geração nem dependência externa.
 
+## Tipografia
+
+A interface usa **Source Sans 3** empacotada localmente em
+`frontend/public/fonts/source-sans-3-latin-variable.woff2` (licença OFL em
+`frontend/public/fonts/SourceSans3-OFL.txt`), com fallback para fontes do
+sistema.
+O corpo das notas de texto usa `--text-note-font-size` (padrão `16px`, ajustável
+em **Configurações → Aparência** entre `12px` e `28px`). O controle altera
+apenas `.tiptap-content`; títulos das notas, código, desenhos e planilhas
+mantêm seus próprios tamanhos.
+
 ## Tokens
 
 Use sempre os tokens em CSS novo. Valores antigos em pixels podem ser migrados

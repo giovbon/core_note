@@ -24,7 +24,7 @@ export default defineConfig({
     toHaveScreenshot: {
       animations: "disabled",
       caret: "hide",
-      maxDiffPixelRatio: 0.02,
+      maxDiffPixelRatio: 0.005,
     },
   },
   fullyParallel: false,

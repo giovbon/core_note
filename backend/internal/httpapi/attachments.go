@@ -19,7 +19,7 @@ import (
 )
 
 const (
-	maxAttachmentBytes int64 = defaultAttachmentMiB << 20
+	maxAttachmentBytes        int64 = defaultAttachmentMiB << 20
 	attachmentMultipartMemory       = 1 << 20
 )
 
@@ -206,7 +206,7 @@ func (s *Server) uploadAttachment(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	maxAttachmentBytes := limitMiB << 20
-	r.Body = http.MaxBytesReader(w, r.Body, maxAttachmentBytes + (1 << 20))
+	r.Body = http.MaxBytesReader(w, r.Body, maxAttachmentBytes+(1<<20))
 	if err := r.ParseMultipartForm(attachmentMultipartMemory); err != nil {
 		var tooLarge *http.MaxBytesError
 		if errors.As(err, &tooLarge) || strings.Contains(strings.ToLower(err.Error()), "request body too large") {
@@ -382,9 +382,10 @@ func (s *Server) uploadAttachment(w http.ResponseWriter, r *http.Request) {
 type moveAttachmentRequest struct {
 	ParentID json.RawMessage `json:"parentId"`
 	Position *int64          `json:"position"`
+	FileName *string         `json:"fileName"`
 }
 
-// moveAttachment repositions an attachment in the tree. A note target also
+// moveAttachment repositions and/or renames an attachment. A note target also
 // transfers ownership (note_id); null places it at the notebook root while
 // keeping its last owning note as origin metadata.
 func (s *Server) moveAttachment(w http.ResponseWriter, r *http.Request) {
@@ -392,12 +393,27 @@ func (s *Server) moveAttachment(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSON(w, r, &req) {
 		return
 	}
-	if len(req.ParentID) == 0 {
+	hasParent := len(req.ParentID) > 0
+	hasFileName := req.FileName != nil
+	if !hasParent && !hasFileName {
 		writeError(w, http.StatusBadRequest, "missing_parent", "parentId is required; use null for the root")
 		return
 	}
+	if !hasParent && req.Position != nil {
+		writeError(w, http.StatusBadRequest, "missing_parent", "parentId is required when position is provided")
+		return
+	}
+	var newFileName string
+	if hasFileName {
+		name, err := safeAttachmentFileName(*req.FileName)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "invalid_filename", err.Error())
+			return
+		}
+		newFileName = name
+	}
 	var newParentID *string
-	if strings.TrimSpace(string(req.ParentID)) != "null" {
+	if hasParent && strings.TrimSpace(string(req.ParentID)) != "null" {
 		var value string
 		if err := json.Unmarshal(req.ParentID, &value); err != nil {
 			writeError(w, http.StatusBadRequest, "invalid_parent", "parentId must be a string or null")
@@ -431,47 +447,55 @@ func (s *Server) moveAttachment(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	var oldParentID *string
-	if oldParent.Valid {
-		value := oldParent.String
-		oldParentID = &value
+	if hasFileName {
+		if _, err := tx.ExecContext(r.Context(), `UPDATE note_attachments SET file_name = ? WHERE id = ?`, newFileName, attachmentID); err != nil {
+			writeError(w, http.StatusInternalServerError, "database_error", "Could not rename attachment")
+			return
+		}
 	}
-	parentChanged := !sameNullableID(oldParentID, newParentID)
+	if hasParent {
+		var oldParentID *string
+		if oldParent.Valid {
+			value := oldParent.String
+			oldParentID = &value
+		}
+		parentChanged := !sameNullableID(oldParentID, newParentID)
 
-	if newParentID != nil {
-		var active int
-		if err := tx.QueryRowContext(r.Context(), `SELECT 1 FROM notes WHERE id = ? AND is_deleted = 0`, *newParentID).Scan(&active); err != nil {
-			if errors.Is(err, sql.ErrNoRows) {
-				writeError(w, http.StatusNotFound, "parent_not_found", "Parent note not found")
-			} else {
-				writeError(w, http.StatusInternalServerError, "database_error", "Could not validate parent note")
+		if newParentID != nil {
+			var active int
+			if err := tx.QueryRowContext(r.Context(), `SELECT 1 FROM notes WHERE id = ? AND is_deleted = 0`, *newParentID).Scan(&active); err != nil {
+				if errors.Is(err, sql.ErrNoRows) {
+					writeError(w, http.StatusNotFound, "parent_not_found", "Parent note not found")
+				} else {
+					writeError(w, http.StatusInternalServerError, "database_error", "Could not validate parent note")
+				}
+				return
 			}
-			return
+			if _, err := tx.ExecContext(r.Context(), `UPDATE note_attachments SET parent_id = ?, note_id = ? WHERE id = ?`, *newParentID, *newParentID, attachmentID); err != nil {
+				writeError(w, http.StatusInternalServerError, "database_error", "Could not move attachment")
+				return
+			}
+		} else {
+			if _, err := tx.ExecContext(r.Context(), `UPDATE note_attachments SET parent_id = NULL WHERE id = ?`, attachmentID); err != nil {
+				writeError(w, http.StatusInternalServerError, "database_error", "Could not move attachment")
+				return
+			}
 		}
-		if _, err := tx.ExecContext(r.Context(), `UPDATE note_attachments SET parent_id = ?, note_id = ? WHERE id = ?`, *newParentID, *newParentID, attachmentID); err != nil {
-			writeError(w, http.StatusInternalServerError, "database_error", "Could not move attachment")
-			return
+		if parentChanged {
+			if err := compactAttachmentPositions(r.Context(), tx, oldParentID, isInline); err != nil {
+				writeError(w, http.StatusInternalServerError, "database_error", "Could not reorder previous attachments")
+				return
+			}
 		}
-	} else {
-		if _, err := tx.ExecContext(r.Context(), `UPDATE note_attachments SET parent_id = NULL WHERE id = ?`, attachmentID); err != nil {
-			writeError(w, http.StatusInternalServerError, "database_error", "Could not move attachment")
-			return
-		}
-	}
-	if parentChanged {
-		if err := compactAttachmentPositions(r.Context(), tx, oldParentID, isInline); err != nil {
-			writeError(w, http.StatusInternalServerError, "database_error", "Could not reorder previous attachments")
-			return
-		}
-	}
-	if parentChanged || req.Position != nil {
-		if err := placeAttachmentAt(r.Context(), tx, newParentID, isInline, attachmentID, req.Position); err != nil {
-			writeError(w, http.StatusInternalServerError, "database_error", "Could not order attachment")
-			return
+		if parentChanged || req.Position != nil {
+			if err := placeAttachmentAt(r.Context(), tx, newParentID, isInline, attachmentID, req.Position); err != nil {
+				writeError(w, http.StatusInternalServerError, "database_error", "Could not order attachment")
+				return
+			}
 		}
 	}
 	if err := tx.Commit(); err != nil {
-		writeError(w, http.StatusInternalServerError, "database_error", "Could not save attachment position")
+		writeError(w, http.StatusInternalServerError, "database_error", "Could not save attachment changes")
 		return
 	}
 
@@ -630,7 +654,7 @@ func safeAttachmentFileName(name string) (string, error) {
 		return r
 	}, name)
 	name = strings.TrimSpace(name)
-	if name == "" || name == "." || name == "/" {
+	if name == "" || name == "." || name == ".." || name == "/" {
 		return "", errors.New("File name is required")
 	}
 	if len(name) > 255 {

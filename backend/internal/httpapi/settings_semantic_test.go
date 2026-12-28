@@ -44,8 +44,8 @@ func TestSemanticWorkerIdleSettingsDefaultsAndPersistence(t *testing.T) {
 	}
 
 	defaults := read()
-	if defaults.MaxAttachmentMiB != 16 || defaults.MaxRelatedNotes != 6 || !defaults.UnloadSemanticWorkerWhenIdle {
-		t.Fatalf("default settings = %#v, want 16 MiB, 6 related notes and idle unload enabled", defaults)
+	if defaults.MaxAttachmentMiB != 16 || defaults.MaxRelatedNotes != 6 || defaults.TextNoteFontSize != 16 || !defaults.UnloadSemanticWorkerWhenIdle {
+		t.Fatalf("default settings = %#v, want 16 MiB, 6 related notes, 16 px note text and idle unload enabled", defaults)
 	}
 
 	// Older clients that only send maxAttachmentMiB must keep the default.
@@ -54,7 +54,7 @@ func TestSemanticWorkerIdleSettingsDefaultsAndPersistence(t *testing.T) {
 		t.Fatalf("save attachment limit: %d %s", recorder.Code, recorder.Body.String())
 	}
 	saved := read()
-	if saved.MaxAttachmentMiB != 8 || saved.MaxRelatedNotes != 6 || !saved.UnloadSemanticWorkerWhenIdle {
+	if saved.MaxAttachmentMiB != 8 || saved.MaxRelatedNotes != 6 || saved.TextNoteFontSize != 16 || !saved.UnloadSemanticWorkerWhenIdle {
 		t.Fatalf("partial update changed other defaults: %#v", saved)
 	}
 
@@ -68,6 +68,19 @@ func TestSemanticWorkerIdleSettingsDefaultsAndPersistence(t *testing.T) {
 	for _, invalid := range []string{`{"maxAttachmentMiB":8,"maxRelatedNotes":2}`, `{"maxAttachmentMiB":8,"maxRelatedNotes":16}`} {
 		if recorder = call(http.MethodPut, invalid); recorder.Code != http.StatusBadRequest {
 			t.Fatalf("invalid related notes setting %s: %d", invalid, recorder.Code)
+		}
+	}
+
+	recorder = call(http.MethodPut, `{"maxAttachmentMiB":8,"textNoteFontSize":20}`)
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("save text note font size: %d %s", recorder.Code, recorder.Body.String())
+	}
+	if got := read().TextNoteFontSize; got != 20 {
+		t.Fatalf("text note font size = %d, want 20", got)
+	}
+	for _, invalid := range []string{`{"maxAttachmentMiB":8,"textNoteFontSize":11}`, `{"maxAttachmentMiB":8,"textNoteFontSize":29}`, `{"maxAttachmentMiB":8,"textNoteFontSize":16.5}`} {
+		if recorder = call(http.MethodPut, invalid); recorder.Code != http.StatusBadRequest {
+			t.Fatalf("invalid text note font size setting %s: %d", invalid, recorder.Code)
 		}
 	}
 
@@ -86,8 +99,8 @@ func TestSemanticWorkerIdleSettingsDefaultsAndPersistence(t *testing.T) {
 		t.Fatalf("save after disabling idle unload: %d %s", recorder.Code, recorder.Body.String())
 	}
 	after := read()
-	if after.MaxAttachmentMiB != 9 || after.UnloadSemanticWorkerWhenIdle {
-		t.Fatalf("settings lost false value after partial update: %#v", after)
+	if after.MaxAttachmentMiB != 9 || after.TextNoteFontSize != 20 || after.UnloadSemanticWorkerWhenIdle {
+		t.Fatalf("settings lost values after partial update: %#v", after)
 	}
 	var stored int
 	if err := db.QueryRow(`SELECT value FROM app_settings WHERE key = ?`, semantic.SettingUnloadWorkerWhenIdle).Scan(&stored); err != nil {

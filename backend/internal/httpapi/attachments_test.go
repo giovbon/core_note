@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"io"
+	"mime"
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
@@ -350,6 +351,79 @@ func TestAttachmentReorderAndRepositionBetweenNotes(t *testing.T) {
 	invalid := move(first.ID, map[string]any{"parentId": note.ID, "position": -1})
 	if invalid.Code != http.StatusBadRequest {
 		t.Fatalf("negative position status = %d; body = %s", invalid.Code, invalid.Body.String())
+	}
+}
+
+func TestAttachmentRenameKeepsContentAndUpdatesDownloadName(t *testing.T) {
+	root := t.TempDir()
+	db, err := database.Open(filepath.Join(root, "notes.db"))
+	if err != nil {
+		t.Fatalf("open database: %v", err)
+	}
+	defer db.Close()
+	handler := NewWithBlobDir(db, nil, filepath.Join(root, "blobs"))
+	note := createTestNote(t, handler, "Rename", nil)
+	content := []byte("conteúdo preservado ao renomear")
+	uploaded := uploadAttachmentForTest(t, handler, note.ID, "original.txt", content)
+	if uploaded.Code != http.StatusCreated {
+		t.Fatalf("upload status = %d; body = %s", uploaded.Code, uploaded.Body.String())
+	}
+	var item Attachment
+	if err := json.Unmarshal(uploaded.Body.Bytes(), &item); err != nil {
+		t.Fatal(err)
+	}
+
+	rename := func(body string) *httptest.ResponseRecorder {
+		t.Helper()
+		request := httptest.NewRequest(http.MethodPatch, "/api/attachments/"+item.ID, strings.NewReader(body))
+		response := httptest.NewRecorder()
+		handler.ServeHTTP(response, request)
+		return response
+	}
+	response := rename(`{"fileName":"../novo nome.png"}`)
+	if response.Code != http.StatusOK {
+		t.Fatalf("rename status = %d; body = %s", response.Code, response.Body.String())
+	}
+	var renamed Attachment
+	if err := json.Unmarshal(response.Body.Bytes(), &renamed); err != nil {
+		t.Fatal(err)
+	}
+	if renamed.FileName != "novo nome.png" || renamed.SHA256 != item.SHA256 || renamed.ID != item.ID || renamed.ParentID == nil || *renamed.ParentID != note.ID {
+		t.Fatalf("renamed attachment = %#v, want same id/hash/parent with new name", renamed)
+	}
+
+	request := httptest.NewRequest(http.MethodGet, "/api/attachments/"+item.ID+"/download", nil)
+	download := httptest.NewRecorder()
+	handler.ServeHTTP(download, request)
+	if download.Code != http.StatusOK {
+		t.Fatalf("download status = %d; body = %s", download.Code, download.Body.String())
+	}
+	if !bytes.Equal(download.Body.Bytes(), content) {
+		t.Fatalf("download after rename = %q, want original content", download.Body.Bytes())
+	}
+	_, params, err := mime.ParseMediaType(download.Header().Get("Content-Disposition"))
+	if err != nil || params["filename"] != "novo nome.png" {
+		t.Fatalf("download filename = %q (err=%v), want novo nome.png", params["filename"], err)
+	}
+
+	listRequest := httptest.NewRequest(http.MethodGet, "/api/notes/"+note.ID+"/attachments", nil)
+	listResponse := httptest.NewRecorder()
+	handler.ServeHTTP(listResponse, listRequest)
+	listed := decodeAttachmentList(t, listResponse)
+	if len(listed) != 1 || listed[0].FileName != "novo nome.png" {
+		t.Fatalf("listed after rename = %#v, want renamed attachment", listed)
+	}
+
+	for _, invalid := range []string{`{"fileName":""}`, `{"fileName":"   "}`, `{"fileName":".."}`, `{}`} {
+		if got := rename(invalid); got.Code != http.StatusBadRequest {
+			t.Fatalf("invalid rename %s status = %d, want 400; body = %s", invalid, got.Code, got.Body.String())
+		}
+	}
+	missing := httptest.NewRequest(http.MethodPatch, "/api/attachments/missing", strings.NewReader(`{"fileName":"novo.txt"}`))
+	missingResponse := httptest.NewRecorder()
+	handler.ServeHTTP(missingResponse, missing)
+	if missingResponse.Code != http.StatusNotFound {
+		t.Fatalf("rename missing attachment status = %d, want 404; body = %s", missingResponse.Code, missingResponse.Body.String())
 	}
 }
 
