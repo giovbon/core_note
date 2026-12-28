@@ -238,10 +238,13 @@ func (s *Server) suggestTagsFromRelated(r *http.Request, noteID string, related 
 	if sourceCount > tagSourceNotesLimit {
 		sourceCount = tagSourceNotesLimit
 	}
-	if sourceCount == 0 || related[0].score <= 0 {
+	if sourceCount == 0 || related[0].score < relatedMinScore {
 		return []SuggestedTag{}, nil
 	}
 	minSourceScore := related[0].score * tagSourceMinScoreRatio
+	if minSourceScore < relatedMinScore {
+		minSourceScore = relatedMinScore
+	}
 
 	currentRows, err := s.db.QueryContext(r.Context(),
 		`SELECT name, value FROM attributes WHERE note_id = ? AND kind = 'label'`, noteID)

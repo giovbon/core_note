@@ -259,8 +259,14 @@ func TestNoteRecommendationsIgnoreWeakBestMatch(t *testing.T) {
 	otherVector[0], otherVector[1] = 0.1, 0.99
 	insertTestEmbedding(t, db, current, currentVector)
 	insertTestEmbedding(t, db, other, otherVector)
+	response := doJSONRequest(t, handler, http.MethodPost, "/api/notes/"+other.ID+"/attributes", map[string]any{
+		"name": "assunto-fraco", "value": "",
+	})
+	if response.Code != http.StatusCreated {
+		t.Fatalf("create weak-match tag: status %d, body %s", response.Code, response.Body.String())
+	}
 
-	response := doJSONRequest(t, handler, http.MethodGet, "/api/notes/"+current.ID+"/recommendations", nil)
+	response = doJSONRequest(t, handler, http.MethodGet, "/api/notes/"+current.ID+"/recommendations", nil)
 	if response.Code != http.StatusOK {
 		t.Fatalf("recommendations status = %d, body = %s", response.Code, response.Body.String())
 	}
@@ -270,5 +276,8 @@ func TestNoteRecommendationsIgnoreWeakBestMatch(t *testing.T) {
 	}
 	if result.Status != "ready" || len(result.RelatedNotes) != 0 {
 		t.Fatalf("related notes = %#v, want none for a weak best match", result.RelatedNotes)
+	}
+	if len(result.SuggestedTags) != 0 {
+		t.Fatalf("suggested tags = %#v, want none for a weak best match", result.SuggestedTags)
 	}
 }
