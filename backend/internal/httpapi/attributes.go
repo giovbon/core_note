@@ -177,9 +177,17 @@ func (s *Server) createAttribute(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid_attribute", "Attribute kind, name or value is invalid")
 		return
 	}
+
 	noteID := r.PathValue("id")
+	tx, err := s.db.BeginTx(r.Context(), nil)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "database_error", "Could not start attribute transaction")
+		return
+	}
+	defer tx.Rollback()
+
 	var exists int
-	if err := s.db.QueryRowContext(r.Context(), `SELECT 1 FROM notes WHERE id = ? AND is_deleted = 0`, noteID).Scan(&exists); err != nil {
+	if err := tx.QueryRowContext(r.Context(), `SELECT 1 FROM notes WHERE id = ? AND is_deleted = 0`, noteID).Scan(&exists); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			writeError(w, http.StatusNotFound, "note_not_found", "Note not found")
 		} else {
@@ -193,7 +201,7 @@ func (s *Server) createAttribute(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	now := time.Now().UTC().Format(time.RFC3339Nano)
-	_, err = s.db.ExecContext(r.Context(), `
+	_, err = tx.ExecContext(r.Context(), `
 		INSERT INTO attributes(id, note_id, kind, name, value, is_inheritable, position, created_at, updated_at)
 		VALUES(?, ?, ?, ?, ?, ?, COALESCE((SELECT MAX(position) + 1 FROM attributes WHERE note_id = ?), 0), ?, ?)`,
 		id, noteID, req.Kind, req.Name, req.Value, boolInt(req.IsInheritable), noteID, now, now)
@@ -201,20 +209,51 @@ func (s *Server) createAttribute(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "database_error", "Could not create attribute")
 		return
 	}
+	// updated_at is also the semantic-index version. Touch it whenever a
+	// label changes so the note's embedding is rebuilt with its new metadata.
+	if _, err := tx.ExecContext(r.Context(), `UPDATE notes SET updated_at = ? WHERE id = ?`, now, noteID); err != nil {
+		writeError(w, http.StatusInternalServerError, "database_error", "Could not update note metadata timestamp")
+		return
+	}
+	if err := tx.Commit(); err != nil {
+		writeError(w, http.StatusInternalServerError, "database_error", "Could not save attribute")
+		return
+	}
+	s.indexer.Wake()
 	writeJSON(w, http.StatusCreated, Attribute{ID: id, NoteID: noteID, Kind: req.Kind, Name: req.Name, Value: req.Value, IsInheritable: req.IsInheritable, CreatedAt: now, UpdatedAt: now})
 }
 
 func (s *Server) deleteAttribute(w http.ResponseWriter, r *http.Request) {
-	result, err := s.db.ExecContext(r.Context(), `DELETE FROM attributes WHERE id = ?`, r.PathValue("id"))
+	tx, err := s.db.BeginTx(r.Context(), nil)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "database_error", "Could not delete attribute")
+		writeError(w, http.StatusInternalServerError, "database_error", "Could not start attribute transaction")
 		return
 	}
-	rows, err := result.RowsAffected()
-	if err != nil || rows == 0 {
-		writeError(w, http.StatusNotFound, "attribute_not_found", "Attribute not found")
+	defer tx.Rollback()
+
+	var noteID string
+	if err := tx.QueryRowContext(r.Context(), `SELECT note_id FROM attributes WHERE id = ?`, r.PathValue("id")).Scan(&noteID); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			writeError(w, http.StatusNotFound, "attribute_not_found", "Attribute not found")
+		} else {
+			writeError(w, http.StatusInternalServerError, "database_error", "Could not load attribute")
+		}
 		return
 	}
+	if _, err := tx.ExecContext(r.Context(), `DELETE FROM attributes WHERE id = ?`, r.PathValue("id")); err != nil {
+		writeError(w, http.StatusInternalServerError, "database_error", "Could not remove attribute")
+		return
+	}
+	now := time.Now().UTC().Format(time.RFC3339Nano)
+	if _, err := tx.ExecContext(r.Context(), `UPDATE notes SET updated_at = ? WHERE id = ?`, now, noteID); err != nil {
+		writeError(w, http.StatusInternalServerError, "database_error", "Could not update note metadata timestamp")
+		return
+	}
+	if err := tx.Commit(); err != nil {
+		writeError(w, http.StatusInternalServerError, "database_error", "Could not save attribute removal")
+		return
+	}
+	s.indexer.Wake()
 	w.WriteHeader(http.StatusNoContent)
 }
 
