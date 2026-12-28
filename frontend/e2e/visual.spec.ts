@@ -133,6 +133,13 @@ test.afterAll(async () => {
   await server?.cleanup();
 });
 
+async function loginForVisual(page: Page) {
+  await login(page, server.baseURL);
+  await page.addStyleTag({
+    content: ":root { --font-sans: 'DejaVu Sans', sans-serif; --font-mono: 'DejaVu Sans Mono', monospace; }",
+  });
+}
+
 async function settledBox(locator: Locator) {
   await locator.evaluate(async (element) => {
     await Promise.all(element.getAnimations().map((animation) => animation.finished.catch(() => undefined)));
@@ -149,7 +156,7 @@ async function assertNoHorizontalOverflow(page: Page, selector: string) {
 }
 
 test("árvore de notas, filhos e anexos mantém layout e altura das linhas", async ({ page }) => {
-  await login(page, server.baseURL);
+  await loginForVisual(page);
 
   const atlasRow = page.locator(".tree-row").filter({ hasText: fixtures.atlasTitle }).first();
   await atlasRow.getByRole("button", { name: "Expandir" }).click();
@@ -174,7 +181,7 @@ test("árvore de notas, filhos e anexos mantém layout e altura das linhas", asy
 });
 
 test("editor de texto rico preserva hierarquia visual", async ({ page }) => {
-  await login(page, server.baseURL);
+  await loginForVisual(page);
   await clickTreeNote(page, fixtures.atlasTitle);
   await expect(page.locator(".tiptap-content")).toContainText("Visão geral");
   await expect(page.locator(".tiptap-content h2")).toHaveText("Visão geral");
@@ -188,7 +195,7 @@ test("editor de texto rico preserva hierarquia visual", async ({ page }) => {
 });
 
 test("editor de código mantém destaque e área útil estáveis", async ({ page }) => {
-  await login(page, server.baseURL);
+  await loginForVisual(page);
   await clickTreeNote(page, fixtures.codeTitle);
   await expect(page.locator(".cm-content")).toContainText("export function calcularTotal");
   await expect(page.getByLabel("Linguagem do código")).toHaveValue("javascript");
@@ -203,7 +210,7 @@ test("editor de código mantém destaque e área útil estáveis", async ({ page
 });
 
 test("diálogo de configurações permanece centralizado e legível", async ({ page }) => {
-  await login(page, server.baseURL);
+  await loginForVisual(page);
   await page.getByRole("button", { name: "Configurações" }).click();
   const dialog = page.locator(".settings-dialog");
   await expect(dialog).toBeVisible();
@@ -219,7 +226,7 @@ test("diálogo de configurações permanece centralizado e legível", async ({ p
 });
 
 test("gaveta de novo tipo de nota fica ancorada à direita", async ({ page }) => {
-  await login(page, server.baseURL);
+  await loginForVisual(page);
   await page.getByRole("button", { name: "Nova nota", exact: true }).click();
   const dialog = page.locator(".note-type-dialog");
   await expect(dialog).toBeVisible();
@@ -233,7 +240,7 @@ test("gaveta de novo tipo de nota fica ancorada à direita", async ({ page }) =>
 });
 
 test("diálogo de confirmação destrutiva mantém largura e ações alinhadas", async ({ page }) => {
-  await login(page, server.baseURL);
+  await loginForVisual(page);
   await clickTreeNote(page, fixtures.draftTitle);
   await page.locator(".toolbar-actions").getByRole("button", { name: "Excluir", exact: true }).click();
   const dialog = page.locator(".confirm-dialog");
@@ -254,7 +261,7 @@ test("diálogo de confirmação destrutiva mantém largura e ações alinhadas",
 });
 
 test("diálogo de captura web mantém campos e ações visíveis", async ({ page }) => {
-  await login(page, server.baseURL);
+  await loginForVisual(page);
   await page.getByRole("button", { name: "Capturar web" }).click();
   const dialog = page.locator(".web-capture-dialog");
   await expect(dialog).toBeVisible();
