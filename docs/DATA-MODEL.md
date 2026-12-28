@@ -2,7 +2,7 @@
 
 ## notes
 
-Representa a nota propriamente dita: identidade, título, tipo, MIME, conteúdo, documento opcional e timestamps. A exclusão atual é permanente: a linha é removida fisicamente e operações em cascata eliminam branches, atributos, visualizações e anexos. A coluna `is_deleted` permanece no schema apenas por compatibilidade com migrations existentes; notas ativas continuam com valor `0`.
+Representa a nota propriamente dita: identidade, título, tipo, MIME, conteúdo, documento opcional e timestamps. A exclusão é lógica: a nota e todas as suas subnotas recebem `is_deleted = 1` e `deleted_at`, permanecendo no Limbo com branches, atributos, visualizações e anexos intactos para restauração. Após o período configurado em `limbo_retention_days` (padrão 7 dias), as linhas expiradas são removidas fisicamente em cascata, limpando também blobs sem outras referências.
 
 - `content`: texto simples de notas legadas ou projeção textual do documento rico para pesquisa.
 - `document_json`: JSON ProseMirror v1 para notas ricas; permanece `NULL` em notas de texto simples.
@@ -26,7 +26,7 @@ A herança é calculada na leitura, sem criar cópias na tabela:
 - A busca percorre todas as relações `branches`, portanto considera todos os caminhos quando uma nota possui múltiplos pais. Um ancestral alcançado por mais de um caminho contribui uma única vez por ID de atributo.
 - Um atributo herdado continua pertencendo à nota de origem; o resultado da API informa o título dessa origem e a interface o exibe como somente leitura.
 - A flag pertence ao atributo. Uma nota intermediária não precisa repetir ou reexportar o atributo para que ele continue chegando aos descendentes.
-- Notas removidas permanentemente deixam de existir, portanto não transmitem atributos nem participam da hierarquia.
+- Notas no Limbo permanecem excluídas da hierarquia ativa e não transmitem atributos; ao restaurar uma nota cujo ancestral continua no Limbo, ela é promovida à raiz para permanecer acessível.
 - Atributos locais da própria nota não aparecem na coleção herdada. Atributos homônimos de ancestrais diferentes permanecem distintos.
 
 O endpoint `GET /api/notes/{id}/inherited-attributes` retorna essa coleção e aceita a mesma paginação das demais listagens.
@@ -50,7 +50,7 @@ A migration `003_attachment_blobs.sql` só acrescenta as tabelas e índices; nã
 
 O backup completo inclui um snapshot SQLite independente, criado por VACUUM INTO, e todos os blobs referenciados, com manifesto de SHA-256 e tamanho. O endpoint mantém o bloqueio usado por uploads e remoções de anexos durante a captura e cópia dos blobs, evitando misturar referências de uma operação com arquivos de outra.
 
-A exportação portátil inclui todas as notas existentes, documentos, branches, atributos, anexos e metadados de blobs em export.json, além dos arquivos binários em blobs/. Notas excluídas permanentemente não aparecem na exportação. O formato é versionado e não inclui índices derivados como FTS5. Ainda não existe importador de notes-core-export.
+A exportação portátil inclui todas as notas existentes, documentos, branches, atributos, anexos e metadados de blobs em export.json, além dos arquivos binários em blobs/. Notas no Limbo são exportadas com `isDeleted: true`, mas não aparecem na exportação Markdown. O formato é versionado e não inclui índices derivados como FTS5. Ainda não existe importador de notes-core-export.
 
 ## notes_fts
 

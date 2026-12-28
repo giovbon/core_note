@@ -1,4 +1,4 @@
-import { createMemo, createSignal, createEffect, onCleanup, For, onSettled, Show } from "solid-js";
+import { createMemo, createSignal, createEffect, flush, onCleanup, For, onSettled, Show } from "solid-js";
 import { APIError, api, DEFAULT_TEXT_NOTE_FONT_SIZE, TEXT_NOTE_FONT_SIZE_MAX, TEXT_NOTE_FONT_SIZE_MIN, type Attachment, type Attribute, type HybridSearchResponse, type HybridSearchResult, type Note, type NoteRecommendations, type SuggestedTag, type NoteSuggestion, type SearchResult, type TaskItem, type TreeItem as TreeNodeData } from "./api";
 import type { TaskRevealTarget } from "./taskMarkers";
 import TreeItem, { ATTACHMENT_DRAG_MIME, type TreeMenuAnchor } from "./components/TreeItem";
@@ -12,6 +12,7 @@ import DrawingEditor from "./components/DrawingEditor";
 import SpreadsheetEditor from "./components/SpreadsheetEditor";
 import MindMapEditor from "./components/MindMapEditor";
 import WebCaptureDialog from "./components/WebCaptureDialog";
+import LimboPanel from "./components/LimboPanel";
 import ImageViewerDialog from "./components/ImageViewerDialog";
 import ConfirmDialog from "./components/ConfirmDialog";
 import NoteTitleBar from "./components/NoteTitleBar";
@@ -27,6 +28,7 @@ const SIDEBAR_MAX_WIDTH = 540;
 const SIDEBAR_STORAGE_KEY = "notes-core.sidebar-width";
 const SIDEBAR_COLLAPSED_STORAGE_KEY = "notes-core.sidebar-collapsed";
 const PDF_HEADER_COLLAPSED_STORAGE_KEY = "notes-core.pdf-header-collapsed";
+const EXPANDED_BRANCHES_STORAGE_KEY = "notes-core.expanded-branches";
 
 interface SearchSession {
   id: string;
@@ -113,6 +115,28 @@ function persistStoredBoolean(key: string, value: boolean) {
   }
 }
 
+function initialExpandedBranches(): Set<string> {
+  if (typeof window === "undefined") return new Set();
+  try {
+    const raw = window.localStorage.getItem(EXPANDED_BRANCHES_STORAGE_KEY);
+    if (!raw) return new Set();
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return new Set();
+    return new Set(parsed.filter((value): value is string => typeof value === "string"));
+  } catch {
+    // Storage can be unavailable or contain invalid data; start collapsed.
+    return new Set();
+  }
+}
+
+function persistExpandedBranches(branches: Set<string>) {
+  try {
+    window.localStorage.setItem(EXPANDED_BRANCHES_STORAGE_KEY, JSON.stringify([...branches]));
+  } catch {
+    // Ignore storage failures; expansion still works for this session.
+  }
+}
+
 function clampTextNoteFontSize(size: number): number {
   return Math.max(TEXT_NOTE_FONT_SIZE_MIN, Math.min(TEXT_NOTE_FONT_SIZE_MAX, Math.round(size)));
 }
@@ -129,6 +153,7 @@ export default function App(props: { onLogout?: () => void } = {}) {
   const [viewportHeight, setViewportHeight] = createSignal(600);
   let treeViewport: HTMLDivElement | undefined;
   const treeReloadPending = new Set<string>();
+  const pendingExpandedAttachments = new Set<string>();
   const [sidebarWidth, setSidebarWidth] = createSignal(initialSidebarWidth());
   const [sidebarCollapsed, setSidebarCollapsed] = createSignal(initialStoredBoolean(SIDEBAR_COLLAPSED_STORAGE_KEY));
   const [pdfHeaderCollapsed, setPdfHeaderCollapsed] = createSignal(initialStoredBoolean(PDF_HEADER_COLLAPSED_STORAGE_KEY));
@@ -145,7 +170,7 @@ export default function App(props: { onLogout?: () => void } = {}) {
   const [showFloatingDetails, setShowFloatingDetails] = createSignal(false);
   const [pendingDelete, setPendingDelete] = createSignal<{ noteId: string; noteTitle: string } | null>(null);
   const [pendingAttachmentDelete, setPendingAttachmentDelete] = createSignal<Attachment | null>(null);
-  const [expandedBranches, setExpandedBranches] = createSignal<Set<string>>(new Set());
+  const [expandedBranches, setExpandedBranches] = createSignal<Set<string>>(initialExpandedBranches());
   const [titleOverrides, setTitleOverrides] = createSignal<Record<string, string>>({});
   const [attachmentsByParent, setAttachmentsByParent] = createSignal<Record<string, Attachment[]>>({});
   const [note, setNote] = createSignal<Note | null>(null);
@@ -153,7 +178,7 @@ export default function App(props: { onLogout?: () => void } = {}) {
   const [content, setContent] = createSignal("");
   const [richDocument, setRichDocument] = createSignal<import("./api").ProseMirrorDocument | null>(null);
   const [searchQuery, setSearchQuery] = createSignal("");
-  const [sidebarMode, setSidebarMode] = createSignal<"notes" | "search" | "tasks">("notes");
+  const [sidebarMode, setSidebarMode] = createSignal<"notes" | "search" | "tasks" | "limbo">("notes");
   const [mainView, setMainView] = createSignal<"note" | "search">("note");
   const [searchSessions, setSearchSessions] = createSignal<SearchSession[]>([]);
   const [activeSearchId, setActiveSearchId] = createSignal<string | null>(null);
@@ -243,6 +268,7 @@ export default function App(props: { onLogout?: () => void } = {}) {
       const next = new Set(current);
       if (expanded) next.add(branchId);
       else next.delete(branchId);
+      persistExpandedBranches(next);
       return next;
     });
   }
@@ -283,6 +309,8 @@ export default function App(props: { onLogout?: () => void } = {}) {
           },
         };
       });
+      flush();
+      ensureExpandedBranchData();
     } catch (error) {
       setTreeCollections((collections) => {
         const previous = collections[key] ?? emptyTreeCollection();
@@ -342,12 +370,33 @@ export default function App(props: { onLogout?: () => void } = {}) {
     }
   }
 
+  function ensureExpandedBranchData() {
+    const expanded = expandedBranches();
+    if (expanded.size === 0) return;
+    const collections = treeCollections();
+    for (const collection of Object.values(collections)) {
+      if (!collection.loaded) continue;
+      for (const item of collection.items) {
+        if (!expanded.has(item.branchId)) continue;
+        const child = collections[item.noteId];
+        if (!child?.loaded && !child?.loading && !child?.error) {
+          void loadTreePage(item.noteId, true);
+        }
+        if (!pendingExpandedAttachments.has(item.noteId) && attachmentsByParent()[item.noteId] === undefined) {
+          pendingExpandedAttachments.add(item.noteId);
+          void loadTreeAttachments(item.noteId).finally(() => pendingExpandedAttachments.delete(item.noteId));
+        }
+      }
+    }
+  }
+
   function toggleTreeBranch(branchId: string, noteId: string, expanded: boolean) {
     setBranchExpanded(branchId, expanded);
     if (!expanded) return;
     const collection = treeCollections()[noteId];
     if (!collection?.loaded || collection.error) void loadTreePage(noteId, true);
-    void loadTreeAttachments(noteId);
+    pendingExpandedAttachments.add(noteId);
+    void loadTreeAttachments(noteId).finally(() => pendingExpandedAttachments.delete(noteId));
   }
 
   async function createTreeChild(parentId: string, branchId: string) {
@@ -953,7 +1002,7 @@ export default function App(props: { onLogout?: () => void } = {}) {
     setPendingDelete({ noteId, noteTitle });
   }
 
-  async function deleteNotePermanently(noteId: string, noteTitle: string) {
+  async function deleteNoteToLimbo(noteId: string, noteTitle: string) {
     const isOpenNote = note()?.id === noteId || selectedId() === noteId;
     if (isOpenNote && !(await flushPendingSave())) return;
     try {
@@ -990,9 +1039,25 @@ export default function App(props: { onLogout?: () => void } = {}) {
         setConflictRemote(null);
         setSaveState("saved");
       }
-      setMessage("Nota excluída permanentemente");
+      setMessage(`“${noteTitle}” e suas subnotas foram movidas para o Limbo`);
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "Falha ao excluir nota");
+    }
+  }
+
+  async function refreshAfterLimboRestore(_noteId: string, includeDescendants: boolean, restored: number) {
+    setChildOrderRevision((revision) => revision + 1);
+    const attachmentParents = Object.keys(attachmentsByParent())
+      .filter((key) => key !== ROOT_TREE_KEY);
+    await Promise.all([
+      refreshTree(),
+      loadTreeAttachments(null),
+      ...attachmentParents.map((parentId) => loadTreeAttachments(parentId)),
+    ]);
+    if (includeDescendants) {
+      setMessage(restored > 1 ? `${restored} notas e sua hierarquia foram restauradas` : "Nota e hierarquia restauradas");
+    } else {
+      setMessage("Nota restaurada");
     }
   }
 
@@ -1218,7 +1283,11 @@ export default function App(props: { onLogout?: () => void } = {}) {
       }
     }
     if (branchIds.size === 0) return;
-    setExpandedBranches((current) => new Set([...current, ...branchIds]));
+    setExpandedBranches((current) => {
+      const next = new Set([...current, ...branchIds]);
+      persistExpandedBranches(next);
+      return next;
+    });
   }
 
   async function uploadNoteAttachment(file: File, targetNoteId = note()?.id) {
@@ -1653,6 +1722,8 @@ export default function App(props: { onLogout?: () => void } = {}) {
                   onClick={() => { setSidebarMode("search"); if (activeSearchId()) setMainView("search"); }}>Pesquisas</button>
                 <button type="button" role="tab" aria-selected={sidebarMode() === "tasks" ? "true" : "false"} class={sidebarMode() === "tasks" ? "sidebar-mode-tab active" : "sidebar-mode-tab"}
                   onClick={() => { setSidebarMode("tasks"); if (mainView() === "search") setMainView("note"); void loadTasks(); }}>Tarefas</button>
+                <button type="button" role="tab" aria-selected={sidebarMode() === "limbo" ? "true" : "false"} class={sidebarMode() === "limbo" ? "sidebar-mode-tab active" : "sidebar-mode-tab"}
+                  onClick={() => { setSidebarMode("limbo"); if (mainView() === "search") setMainView("note"); }}>Limbo</button>
               </div>
               <Show when={sidebarMode() === "notes"}>
                 <button class="icon-button" type="button" title="Nova nota" aria-label="Nova nota" disabled={busy()} onClick={() => setNewNoteTarget({ parentId: null })}>
@@ -1669,6 +1740,7 @@ export default function App(props: { onLogout?: () => void } = {}) {
 
           <Show when={sidebarMode() === "search"} fallback={<>
             <Show when={sidebarMode() === "tasks"} fallback={<>
+              <Show when={sidebarMode() === "limbo"} fallback={<>
               <div
                 class="section-caption tree-root-target"
                 onDragOver={(event) => event.preventDefault()}
@@ -1785,6 +1857,9 @@ export default function App(props: { onLogout?: () => void } = {}) {
                 </ul>
                 <div class="tree-window-spacer" style={{ height: `${treeWindow().after}px` }} aria-hidden="true" />
               </div>
+              </>}>
+                <LimboPanel onRestored={refreshAfterLimboRestore} />
+              </Show>
             </>
           }>
             <div class="task-panel">
@@ -2429,14 +2504,14 @@ export default function App(props: { onLogout?: () => void } = {}) {
       <Show when={pendingDelete()}>
         {(target) => (
           <ConfirmDialog
-            title="Excluir nota permanentemente?"
-            description={`A nota “${target().noteTitle}”, seus atributos e anexos serão apagados definitivamente. Esta ação não pode ser desfeita.`}
-            confirmLabel="Excluir permanentemente"
+            title="Excluir nota e subnotas?"
+            description={`A nota “${target().noteTitle}” e todas as suas subnotas serão movidas para o Limbo. Elas poderão ser restauradas antes do prazo de exclusão definitiva.`}
+            confirmLabel="Mover para o Limbo"
             onClose={() => setPendingDelete(null)}
             onConfirm={() => {
               const item = target();
               setPendingDelete(null);
-              void deleteNotePermanently(item.noteId, item.noteTitle);
+              void deleteNoteToLimbo(item.noteId, item.noteTitle);
             }}
           />
         )}
@@ -2512,10 +2587,10 @@ export default function App(props: { onLogout?: () => void } = {}) {
                 class="context-menu-item danger"
                 type="button"
                 role="menuitem"
-                title="Excluir permanentemente a nota"
+                title="Mover a nota e suas subnotas para o Limbo"
                 onClick={() => void runMenuAction(() => requestDeleteNote(menu().node.noteId, menu().node.title))}
               >
-                <Icon name="trash" size={14} /><span>Excluir nota</span>
+                <Icon name="trash" size={14} /><span>Excluir nota e subnotas</span>
               </button>
             </div>
           </div>

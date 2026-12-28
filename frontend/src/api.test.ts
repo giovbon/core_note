@@ -112,6 +112,28 @@ describe("api", () => {
     await expect(api.deleteNote("note-1")).resolves.toBeUndefined();
   });
 
+  it("limboPage consulta a árvore do Limbo com paginação", async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse([treeItem], {
+      headers: { "X-Total-Count": "2", "X-Has-More": "true" },
+    }));
+
+    const page = await api.limboPage("parent id", 25, 10);
+
+    expect(fetchMock.mock.calls[0][0]).toBe("/api/limbo?parentId=parent+id&limit=25&offset=10");
+    expect(page).toEqual({ items: [treeItem], total: 2, hasMore: true });
+  });
+
+  it("restoreNote envia a opção de restaurar descendentes", async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse({ restored: 3 }));
+
+    await expect(api.restoreNote("note-1", true)).resolves.toEqual({ restored: 3 });
+
+    const [path, init] = fetchMock.mock.calls[0];
+    expect(path).toBe("/api/notes/note-1/restore");
+    expect(init.method).toBe("POST");
+    expect(JSON.parse(init.body)).toEqual({ includeDescendants: true });
+  });
+
   it("converte o envelope de erro em APIError com status, código e requestId", async () => {
     fetchMock.mockResolvedValueOnce(jsonResponse(
       { error: { code: "not_found", message: "Nota não encontrada", requestId: "body-req" } },

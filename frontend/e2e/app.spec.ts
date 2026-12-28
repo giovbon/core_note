@@ -137,7 +137,7 @@ test("attachment upload appears in tree and child panel and can be opened", asyn
   await expect(page.getByRole("link", { name: "Baixar" })).toBeVisible();
 });
 
-test("search opens a note and permanently deletes it after confirmation", async ({ page }) => {
+test("search opens a note and moves it to Limbo after confirmation", async ({ page }) => {
   await login(page);
   await createRootNote(page);
 
@@ -155,9 +155,9 @@ test("search opens a note and permanently deletes it after confirmation", async 
   await page.locator(".toolbar-actions").getByRole("button", { name: "Excluir", exact: true }).click();
   const confirmDialog = page.locator(".confirm-dialog");
   await expect(confirmDialog).toBeVisible();
-  await expect(confirmDialog).toContainText("permanentemente");
-  await expect(confirmDialog).toContainText("não pode ser desfeita");
-  await confirmDialog.getByRole("button", { name: "Excluir permanentemente" }).click();
+  await expect(confirmDialog).toContainText("Limbo");
+  await expect(confirmDialog).toContainText("subnotas");
+  await confirmDialog.getByRole("button", { name: "Mover para o Limbo" }).click();
   await expect(page.getByRole("heading", { name: "Seu espaço de conhecimento" })).toBeVisible();
   await expect(page.getByRole("button", { name: /Lixeira/ })).toHaveCount(0);
   await expect(page.locator(".tree-title").filter({ hasText: title })).toHaveCount(0);

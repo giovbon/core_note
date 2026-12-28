@@ -143,6 +143,14 @@ func TestInheritedAttributesDoNotCrossDeletedAncestor(t *testing.T) {
 		t.Fatalf("delete ancestor status = %d; body = %s", response.Code, response.Body.String())
 	}
 
+	// Deletion cascades to the child; restoring the child detaches it from the
+	// still-deleted ancestor so inherited attributes cannot cross the Limbo.
+	if response := doJSONRequest(t, handler, http.MethodGet, "/api/notes/"+child.ID, nil); response.Code != http.StatusNotFound {
+		t.Fatalf("descendant of deleted ancestor status = %d, want 404", response.Code)
+	}
+	if response := doJSONRequest(t, handler, http.MethodPost, "/api/notes/"+child.ID+"/restore", nil); response.Code != http.StatusOK {
+		t.Fatalf("restore child status = %d; body = %s", response.Code, response.Body.String())
+	}
 	items, _ := getInheritedTestAttributes(t, handler, child.ID, "")
 	if len(items) != 0 {
 		t.Fatalf("deleted ancestor still contributed attributes: %#v", items)

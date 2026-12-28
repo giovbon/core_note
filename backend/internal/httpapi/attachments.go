@@ -160,7 +160,11 @@ func (s *Server) listAttachmentsForParent(w http.ResponseWriter, r *http.Request
 		return
 	}
 	var total int64
-	if err := s.db.QueryRowContext(r.Context(), `SELECT COUNT(*) FROM note_attachments WHERE parent_id IS ? AND is_inline = 0`, nullableAttachmentParent(parentID)).Scan(&total); err != nil {
+	if err := s.db.QueryRowContext(r.Context(), `
+		SELECT COUNT(*) FROM note_attachments a
+		JOIN notes owner ON owner.id = a.note_id AND owner.is_deleted = 0
+		WHERE a.parent_id IS ? AND a.is_inline = 0
+	`, nullableAttachmentParent(parentID)).Scan(&total); err != nil {
 		writeError(w, http.StatusInternalServerError, "database_error", "Could not count attachments")
 		return
 	}
@@ -168,6 +172,7 @@ func (s *Server) listAttachmentsForParent(w http.ResponseWriter, r *http.Request
 		SELECT a.id, a.note_id, a.parent_id, a.blob_sha256, a.file_name, b.media_type, b.size, a.created_at, a.position
 		FROM note_attachments a
 		JOIN blobs b ON b.sha256 = a.blob_sha256
+		JOIN notes owner ON owner.id = a.note_id AND owner.is_deleted = 0
 		WHERE a.parent_id IS ? AND a.is_inline = 0
 		ORDER BY a.position, a.created_at, a.id
 		LIMIT ? OFFSET ?
@@ -529,6 +534,7 @@ func (s *Server) downloadAttachment(w http.ResponseWriter, r *http.Request) {
 		SELECT a.id, a.note_id, a.parent_id, a.blob_sha256, a.file_name, b.media_type, b.size, a.created_at, a.is_inline
 		FROM note_attachments a
 		JOIN blobs b ON b.sha256 = a.blob_sha256
+		JOIN notes owner ON owner.id = a.note_id AND owner.is_deleted = 0
 		LEFT JOIN notes p ON p.id = a.parent_id
 		WHERE a.id = ? AND (a.parent_id IS NULL OR (p.id IS NOT NULL AND p.is_deleted = 0))
 	`, r.PathValue("id")).Scan(

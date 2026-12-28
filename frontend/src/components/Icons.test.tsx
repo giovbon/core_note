@@ -37,6 +37,7 @@ const iconNames: IconName[] = [
   "redo",
   "external",
   "restore",
+  "restore-tree",
   "check",
 ];
 

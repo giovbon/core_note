@@ -10,6 +10,7 @@ type TreeItem struct {
 	Title          string `json:"title"`
 	Type           string `json:"type"`
 	UpdatedAt      string `json:"updatedAt"`
+	DeletedAt      string `json:"deletedAt,omitempty"`
 	HasChildren    bool   `json:"hasChildren"`
 	Preview        string `json:"preview,omitempty"`
 	HasAttachments bool   `json:"hasAttachments"`

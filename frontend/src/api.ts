@@ -4,6 +4,7 @@ export interface TreeItem {
   title: string;
   type: string;
   updatedAt: string;
+  deletedAt?: string;
   hasChildren: boolean;
   hasAttachments: boolean;
   isCloned: boolean;
@@ -170,6 +171,7 @@ export interface AppSettings {
   searchSemanticWeight: number;
   textNoteFontSize: number;
   taskMarkers: string[];
+  limboRetentionDays: number;
 }
 
 export interface AuthStatus {
@@ -344,6 +346,40 @@ export const api = {
   },
   deleteNote(id: string): Promise<void> {
     return request<void>(`/api/notes/${encodeURIComponent(id)}`, { method: "DELETE" });
+  },
+  restoreNote(id: string, includeDescendants = false): Promise<{ restored: number }> {
+    return request<{ restored: number }>(`/api/notes/${encodeURIComponent(id)}/restore`, {
+      method: "POST",
+      body: JSON.stringify({ includeDescendants }),
+    });
+  },
+  async limboPage(parentId?: string, limit = 200, offset = 0): Promise<TreePage> {
+    const params = new URLSearchParams();
+    if (parentId) params.set("parentId", parentId);
+    params.set("limit", String(limit));
+    params.set("offset", String(offset));
+
+    const response = await fetch(`/api/limbo?${params.toString()}`, {
+      headers: { "Content-Type": "application/json" },
+      credentials: "same-origin",
+    });
+    notifyUnauthorized(response, "/api/limbo");
+    if (!response.ok) throw await responseError(response);
+
+    const items = (await response.json()) as TreeItem[];
+    const rawTotal = response.headers.get("X-Total-Count");
+    const totalHeader = rawTotal === null ? Number.NaN : Number(rawTotal);
+    return {
+      items,
+      total: Number.isFinite(totalHeader) && totalHeader >= 0 ? totalHeader : items.length,
+      hasMore: response.headers.get("X-Has-More") === "true",
+    };
+  },
+  limbo(parentId?: string): Promise<TreeItem[]> {
+    const params = new URLSearchParams();
+    if (parentId) params.set("parentId", parentId);
+    const query = params.toString();
+    return requestAll<TreeItem>(`/api/limbo${query ? `?${query}` : ""}`);
   },
   createBranch(parentId: string, childId: string): Promise<{ branchId: string; status: string }> {
     return request<{ branchId: string; status: string }>("/api/branches", {

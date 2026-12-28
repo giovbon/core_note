@@ -256,7 +256,7 @@ test("diálogo de confirmação destrutiva mantém largura e ações alinhadas",
   expect((box?.x ?? 0) + (box?.width ?? 0) / 2).toBeCloseTo(640, 0);
   expect((box?.y ?? 0) + (box?.height ?? 0) / 2).toBeCloseTo(400, 0);
   await expect(dialog.getByRole("button", { name: "Cancelar" })).toBeVisible();
-  await expect(dialog.getByRole("button", { name: "Excluir permanentemente" })).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "Mover para o Limbo" })).toBeVisible();
 
   await page.mouse.move(1, 1);
   await expect(page).toHaveScreenshot("dialog-confirm.png", {

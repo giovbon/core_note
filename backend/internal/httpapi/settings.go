@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"net/http"
@@ -21,6 +22,10 @@ const settingTextNoteFontSize = "text_note_font_size"
 const defaultTextNoteFontSize int64 = 16
 const minTextNoteFontSize int64 = 12
 const maxTextNoteFontSize int64 = 28
+const settingLimboRetentionDays = "limbo_retention_days"
+const defaultLimboRetentionDays int64 = 7
+const minLimboRetentionDays int64 = 1
+const maxLimboRetentionDays int64 = 3650
 
 type appSettings struct {
 	MaxAttachmentMiB             int64    `json:"maxAttachmentMiB"`
@@ -30,6 +35,7 @@ type appSettings struct {
 	SearchSemanticWeight         int64    `json:"searchSemanticWeight"`
 	TextNoteFontSize             int64    `json:"textNoteFontSize"`
 	TaskMarkers                  []string `json:"taskMarkers"`
+	LimboRetentionDays           int64    `json:"limboRetentionDays"`
 }
 
 type settingsUpdate struct {
@@ -40,6 +46,7 @@ type settingsUpdate struct {
 	SearchSemanticWeight         *int64    `json:"searchSemanticWeight"`
 	TextNoteFontSize             *int64    `json:"textNoteFontSize"`
 	TaskMarkers                  *[]string `json:"taskMarkers"`
+	LimboRetentionDays           *int64    `json:"limboRetentionDays"`
 }
 
 func (s *Server) attachmentLimitMiB(r *http.Request) (int64, error) {
@@ -87,6 +94,21 @@ func (s *Server) textNoteFontSize(r *http.Request) (int64, error) {
 	return value, nil
 }
 
+func storedLimboRetentionDays(ctx context.Context, db *sql.DB) (int64, error) {
+	var value int64
+	err := db.QueryRowContext(ctx, "SELECT value FROM app_settings WHERE key = ?", settingLimboRetentionDays).Scan(&value)
+	if errors.Is(err, sql.ErrNoRows) {
+		return defaultLimboRetentionDays, nil
+	}
+	if err != nil {
+		return 0, err
+	}
+	if value < minLimboRetentionDays || value > maxLimboRetentionDays {
+		return 0, errors.New("invalid stored limbo retention days")
+	}
+	return value, nil
+}
+
 func storedWeight(db *sql.DB, key string, fallback int64) (int64, error) {
 	var value int64
 	err := db.QueryRow("SELECT value FROM app_settings WHERE key = ?", key).Scan(&value)
@@ -130,6 +152,10 @@ func (s *Server) loadSettings(r *http.Request) (appSettings, error) {
 	if err != nil {
 		return appSettings{}, err
 	}
+	limboRetentionDays, err := storedLimboRetentionDays(r.Context(), s.db)
+	if err != nil {
+		return appSettings{}, err
+	}
 	return appSettings{
 		MaxAttachmentMiB:             limit,
 		MaxRelatedNotes:              relatedLimit,
@@ -138,6 +164,7 @@ func (s *Server) loadSettings(r *http.Request) (appSettings, error) {
 		SearchSemanticWeight:         semanticWeight,
 		TextNoteFontSize:             fontSize,
 		TaskMarkers:                  taskMarkers,
+		LimboRetentionDays:           limboRetentionDays,
 	}, nil
 }
 
@@ -180,6 +207,10 @@ func (s *Server) updateSettings(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid_settings", "Text note font size must be between 12 and 28 px")
 		return
 	}
+	if update.LimboRetentionDays != nil && (*update.LimboRetentionDays < minLimboRetentionDays || *update.LimboRetentionDays > maxLimboRetentionDays) {
+		writeError(w, http.StatusBadRequest, "invalid_settings", "Limbo retention must be between 1 and 3650 days")
+		return
+	}
 	var normalizedMarkers []string
 	if update.TaskMarkers != nil {
 		normalized, err := normalizeTaskMarkers(*update.TaskMarkers)
@@ -214,6 +245,9 @@ func (s *Server) updateSettings(w http.ResponseWriter, r *http.Request) {
 	if update.TaskMarkers != nil {
 		current.TaskMarkers = normalizedMarkers
 	}
+	if update.LimboRetentionDays != nil {
+		current.LimboRetentionDays = *update.LimboRetentionDays
+	}
 
 	tx, err := s.db.BeginTx(r.Context(), nil)
 	if err != nil {
@@ -228,6 +262,7 @@ func (s *Server) updateSettings(w http.ResponseWriter, r *http.Request) {
 		settingSearchTextWeight:              current.SearchTextWeight,
 		settingSearchSemanticWeight:          current.SearchSemanticWeight,
 		settingTextNoteFontSize:              current.TextNoteFontSize,
+		settingLimboRetentionDays:            current.LimboRetentionDays,
 	} {
 		if _, err := tx.ExecContext(r.Context(), `INSERT INTO app_settings(key, value) VALUES(?, ?)
 			ON CONFLICT(key) DO UPDATE SET value = excluded.value`, key, value); err != nil {

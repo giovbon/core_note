@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"testing"
 	"testing/fstest"
+	"time"
 
 	"example.com/notes-core/backend/internal/database"
 )
@@ -203,9 +204,9 @@ func TestDeleteBranchRejectsLastLocation(t *testing.T) {
 	}
 }
 
-func TestDeleteNotePermanentlyRemovesRelatedData(t *testing.T) {
+func TestDeleteNoteMovesToLimboKeepingRelatedData(t *testing.T) {
 	root := t.TempDir()
-	db, err := database.Open(filepath.Join(root, "permanent-delete.db"))
+	db, err := database.Open(filepath.Join(root, "limbo-delete.db"))
 	if err != nil {
 		t.Fatalf("open database: %v", err)
 	}
@@ -213,13 +214,13 @@ func TestDeleteNotePermanentlyRemovesRelatedData(t *testing.T) {
 	blobDir := filepath.Join(root, "blobs")
 	handler := NewWithBlobDir(db, nil, blobDir)
 
-	parent := createTestNote(t, handler, "Excluir para sempre", nil)
-	child := createTestNote(t, handler, "Filha preservada", &parent.ID)
+	parent := createTestNote(t, handler, "Excluir para o Limbo", nil)
+	child := createTestNote(t, handler, "Filha excluída junto", &parent.ID)
 	createInheritedTestAttribute(t, handler, parent.ID, "label", "status", "draft", false)
 	if response := doJSONRequest(t, handler, http.MethodPut, "/api/notes/"+parent.ID+"/view", map[string]string{"view": "list"}); response.Code != http.StatusOK {
 		t.Fatalf("set view status = %d; body = %s", response.Code, response.Body.String())
 	}
-	uploaded := uploadAttachmentForTest(t, handler, parent.ID, "anexo.txt", []byte("conteudo permanente"))
+	uploaded := uploadAttachmentForTest(t, handler, parent.ID, "anexo.txt", []byte("conteudo no limbo"))
 	if uploaded.Code != http.StatusCreated {
 		t.Fatalf("upload status = %d; body = %s", uploaded.Code, uploaded.Body.String())
 	}
@@ -233,64 +234,45 @@ func TestDeleteNotePermanentlyRemovesRelatedData(t *testing.T) {
 	if response.Code != http.StatusNoContent {
 		t.Fatalf("delete note status = %d; body = %s", response.Code, response.Body.String())
 	}
-
-	response = doJSONRequest(t, handler, http.MethodGet, "/api/notes/"+parent.ID, nil)
-	if response.Code != http.StatusNotFound {
-		t.Fatalf("deleted note status = %d, want 404; body = %s", response.Code, response.Body.String())
+	for _, id := range []string{parent.ID, child.ID} {
+		response = doJSONRequest(t, handler, http.MethodGet, "/api/notes/"+id, nil)
+		if response.Code != http.StatusNotFound {
+			t.Fatalf("deleted note %s status = %d, want 404; body = %s", id, response.Code, response.Body.String())
+		}
 	}
 	response = doJSONRequest(t, handler, http.MethodDelete, "/api/notes/"+parent.ID, nil)
 	if response.Code != http.StatusNotFound {
 		t.Fatalf("second delete status = %d, want 404; body = %s", response.Code, response.Body.String())
 	}
-	for _, target := range []string{"/api/trash", "/api/notes/" + parent.ID + "/restore"} {
-		response = doJSONRequest(t, handler, http.MethodGet, target, nil)
-		if target == "/api/notes/"+parent.ID+"/restore" {
-			response = doJSONRequest(t, handler, http.MethodPost, target, nil)
-		}
-		if response.Code != http.StatusNotFound {
-			t.Fatalf("%s status = %d, want 404; body = %s", target, response.Code, response.Body.String())
-		}
-	}
 	for _, table := range []string{"notes", "attributes", "note_attachments", "blobs", "note_views"} {
 		column := "note_id"
-		if table == "notes" {
-			column = "id"
-		}
-		if table == "blobs" {
-			column = "sha256"
-		}
 		value := parent.ID
-		if table == "blobs" {
+		switch table {
+		case "notes":
+			column = "id"
+		case "blobs":
+			column = "sha256"
 			value = attachment.SHA256
 		}
 		var count int
 		if err := db.QueryRow("SELECT COUNT(*) FROM "+table+" WHERE "+column+" = ?", value).Scan(&count); err != nil {
 			t.Fatalf("count %s: %v", table, err)
 		}
-		if count != 0 {
-			t.Fatalf("%s rows after permanent delete = %d, want 0", table, count)
+		if count != 1 {
+			t.Fatalf("%s rows while in Limbo = %d, want 1", table, count)
 		}
 	}
 	var branches int
 	if err := db.QueryRow(`SELECT COUNT(*) FROM branches WHERE parent_id = ? OR child_id = ?`, parent.ID, parent.ID).Scan(&branches); err != nil {
 		t.Fatal(err)
 	}
-	if branches != 0 {
-		t.Fatalf("branches referencing deleted note = %d, want 0", branches)
+	if branches == 0 {
+		t.Fatal("branches referencing Limbo note were removed")
 	}
-	var ftsMatches int
-	if err := db.QueryRow(`SELECT COUNT(*) FROM notes_fts WHERE note_id = ?`, parent.ID).Scan(&ftsMatches); err != nil {
-		t.Fatal(err)
-	}
-	if ftsMatches != 0 {
-		t.Fatalf("FTS rows for deleted note = %d, want 0", ftsMatches)
-	}
-	if _, err := os.Stat(blobPath); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("blob file after permanent delete: err = %v, want not exist", err)
+	if _, err := os.Stat(blobPath); err != nil {
+		t.Fatalf("blob file while in Limbo: %v", err)
 	}
 
-	// The child note survives and is promoted to the root when its only
-	// parent branch is removed with the deleted note.
 	response = doJSONRequest(t, handler, http.MethodGet, "/api/tree", nil)
 	if response.Code != http.StatusOK {
 		t.Fatalf("tree status = %d; body = %s", response.Code, response.Body.String())
@@ -299,29 +281,39 @@ func TestDeleteNotePermanentlyRemovesRelatedData(t *testing.T) {
 	if err := json.Unmarshal(response.Body.Bytes(), &roots); err != nil {
 		t.Fatal(err)
 	}
-	foundChild := false
-	for _, item := range roots {
-		if item.NoteID == child.ID {
-			foundChild = true
-		}
-		if item.NoteID == parent.ID {
-			t.Fatalf("deleted note still present in tree: %#v", item)
-		}
+	if len(roots) != 0 {
+		t.Fatalf("active tree still contains deleted subtree: %#v", roots)
 	}
-	if !foundChild {
-		t.Fatalf("child note was not promoted to root: %#v", roots)
-	}
-	response = doJSONRequest(t, handler, http.MethodGet, "/api/search?q=permanente", nil)
+	response = doJSONRequest(t, handler, http.MethodGet, "/api/search?q=conteudo", nil)
 	if response.Code != http.StatusOK || len(decodeJSONArray(t, response)) != 0 {
-		t.Fatalf("search after permanent delete = %d %s", response.Code, response.Body.String())
+		t.Fatalf("search while note in Limbo = %d %s", response.Code, response.Body.String())
 	}
 	response = doJSONRequest(t, handler, http.MethodGet, "/api/notes/suggest?q=Excluir", nil)
 	if response.Code != http.StatusOK || len(decodeJSONArray(t, response)) != 0 {
-		t.Fatalf("suggest after permanent delete = %d %s", response.Code, response.Body.String())
+		t.Fatalf("suggest while note in Limbo = %d %s", response.Code, response.Body.String())
+	}
+	response = doJSONRequest(t, handler, http.MethodGet, "/api/attachments/"+attachment.ID+"/download", nil)
+	if response.Code != http.StatusNotFound {
+		t.Fatalf("download while owner in Limbo status = %d, want 404", response.Code)
+	}
+
+	restore := doJSONRequest(t, handler, http.MethodPost, "/api/notes/"+parent.ID+"/restore", map[string]any{
+		"includeDescendants": true,
+	})
+	if restore.Code != http.StatusOK {
+		t.Fatalf("restore status = %d; body = %s", restore.Code, restore.Body.String())
+	}
+	response = doJSONRequest(t, handler, http.MethodGet, "/api/notes/"+child.ID, nil)
+	if response.Code != http.StatusOK {
+		t.Fatalf("restored child status = %d; body = %s", response.Code, response.Body.String())
+	}
+	response = doJSONRequest(t, handler, http.MethodGet, "/api/attachments/"+attachment.ID+"/download", nil)
+	if response.Code != http.StatusOK {
+		t.Fatalf("restored attachment download status = %d; body = %s", response.Code, response.Body.String())
 	}
 }
 
-func TestDeleteNoteKeepsSharedBlobUntilLastReference(t *testing.T) {
+func TestLimboKeepsSharedBlobUntilLastReferenceExpires(t *testing.T) {
 	root := t.TempDir()
 	db, err := database.Open(filepath.Join(root, "shared-blob.db"))
 	if err != nil {
@@ -339,8 +331,12 @@ func TestDeleteNoteKeepsSharedBlobUntilLastReference(t *testing.T) {
 			t.Fatalf("upload to %s status = %d; body = %s", note.Title, response.Code, response.Body.String())
 		}
 	}
+	attachmentResponse := uploadAttachmentForTest(t, handler, first.ID, "duplicate.txt", content)
+	if attachmentResponse.Code != http.StatusCreated {
+		t.Fatalf("upload duplicate status = %d; body = %s", attachmentResponse.Code, attachmentResponse.Body.String())
+	}
 	var attachment Attachment
-	if err := json.Unmarshal(uploadAttachmentForTest(t, handler, first.ID, "duplicate.txt", content).Body.Bytes(), &attachment); err != nil {
+	if err := json.Unmarshal(attachmentResponse.Body.Bytes(), &attachment); err != nil {
 		t.Fatal(err)
 	}
 	blobPath := blobStoragePath(blobDir, attachment.SHA256)
@@ -353,22 +349,43 @@ func TestDeleteNoteKeepsSharedBlobUntilLastReference(t *testing.T) {
 		t.Fatal(err)
 	}
 	if blobCount != 1 {
-		t.Fatalf("shared blob rows after first delete = %d, want 1", blobCount)
+		t.Fatalf("shared blob rows while first is in Limbo = %d, want 1", blobCount)
 	}
 	if _, err := os.Stat(blobPath); err != nil {
-		t.Fatalf("shared blob file after first delete: %v", err)
+		t.Fatalf("shared blob file while first is in Limbo: %v", err)
 	}
+
+	old := time.Now().UTC().Add(-10 * 24 * time.Hour).Format(time.RFC3339Nano)
+	if _, err := db.Exec(`UPDATE notes SET deleted_at = ? WHERE id = ?`, old, first.ID); err != nil {
+		t.Fatal(err)
+	}
+	// Lazy purge removes only the expired note; the shared blob is still used by second.
+	_ = doJSONRequest(t, handler, http.MethodGet, "/api/limbo", nil)
+	if err := db.QueryRow(`SELECT COUNT(*) FROM blobs WHERE sha256 = ?`, attachment.SHA256).Scan(&blobCount); err != nil {
+		t.Fatal(err)
+	}
+	if blobCount != 1 {
+		t.Fatalf("shared blob rows after first expiry = %d, want 1", blobCount)
+	}
+	if _, err := os.Stat(blobPath); err != nil {
+		t.Fatalf("shared blob file after first expiry: %v", err)
+	}
+
 	if response := doJSONRequest(t, handler, http.MethodDelete, "/api/notes/"+second.ID, nil); response.Code != http.StatusNoContent {
 		t.Fatalf("delete second status = %d; body = %s", response.Code, response.Body.String())
 	}
+	if _, err := db.Exec(`UPDATE notes SET deleted_at = ? WHERE id = ?`, old, second.ID); err != nil {
+		t.Fatal(err)
+	}
+	_ = doJSONRequest(t, handler, http.MethodGet, "/api/limbo", nil)
 	if err := db.QueryRow(`SELECT COUNT(*) FROM blobs WHERE sha256 = ?`, attachment.SHA256).Scan(&blobCount); err != nil {
 		t.Fatal(err)
 	}
 	if blobCount != 0 {
-		t.Fatalf("blob rows after last delete = %d, want 0", blobCount)
+		t.Fatalf("blob rows after last expiry = %d, want 0", blobCount)
 	}
 	if _, err := os.Stat(blobPath); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("blob file after last delete: err = %v, want not exist", err)
+		t.Fatalf("blob file after last expiry: err = %v, want not exist", err)
 	}
 }
 

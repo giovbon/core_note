@@ -1,5 +1,5 @@
 import "./WebCaptureDialog.css";
-import { createSignal, Show } from "solid-js";
+import { createSignal, flush, Show } from "solid-js";
 import { api, type Note } from "../api";
 import { Button, Dialog, IconButton } from "../ui";
 import { Icon } from "./Icons";
@@ -39,9 +39,12 @@ export default function WebCaptureDialog(props: { onClose: () => void; onCapture
       }
       const title = article.title?.trim() || new URL(payload.url).hostname;
       const note = await api.createNote({ title, type: "text", parentId, document: markdownDocument(article.markdown, payload.url, title) });
-      await props.onCaptured(note);
       setBusy(false);
+      flush();
       close();
+      void props.onCaptured(note).catch((e) => {
+        console.error("Falha ao atualizar a árvore após a captura", e);
+      });
     } catch (e) {
       setError(e instanceof Error ? e.message : "Falha na captura");
       setBusy(false);

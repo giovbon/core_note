@@ -76,6 +76,7 @@ func newServerHandler(db *sql.DB, static fs.FS, blobDir string, auth *authManage
 	s := &Server{db: db, static: static, mux: http.NewServeMux(), blobDir: blobDir, auth: auth, indexer: semantic.NewIndexer(db, workerPath)}
 	s.routes()
 	go s.runInlineImageCleanupLoop()
+	go s.runLimboCleanupLoop()
 	var handler http.Handler = s.mux
 	if auth != nil {
 		handler = auth.middleware(handler)
@@ -100,6 +101,8 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /api/notes", s.createNote)
 	s.mux.HandleFunc("PATCH /api/notes/{id}", s.updateNote)
 	s.mux.HandleFunc("DELETE /api/notes/{id}", s.deleteNote)
+	s.mux.HandleFunc("POST /api/notes/{id}/restore", s.restoreNote)
+	s.mux.HandleFunc("GET /api/limbo", s.limboTree)
 	s.mux.HandleFunc("POST /api/branches", s.createBranch)
 	s.mux.HandleFunc("PATCH /api/branches/{id}", s.updateBranch)
 	s.mux.HandleFunc("DELETE /api/branches/{id}", s.deleteBranch)

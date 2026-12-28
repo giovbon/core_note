@@ -23,6 +23,7 @@ const defaults: AppSettings = {
   searchSemanticWeight: 40,
   textNoteFontSize: 16,
   taskMarkers: ["TODO"],
+      limboRetentionDays: 7,
 };
 
 describe("SettingsDialog", () => {
@@ -138,6 +139,7 @@ describe("SettingsDialog", () => {
         searchSemanticWeight: 40,
         textNoteFontSize: 16,
         taskMarkers: ["TODO"],
+      limboRetentionDays: 7,
       });
     });
   });
@@ -151,6 +153,7 @@ describe("SettingsDialog", () => {
       searchSemanticWeight: 40,
       textNoteFontSize: 20,
       taskMarkers: ["TODO"],
+      limboRetentionDays: 7,
     });
     const root = await renderDialog();
     await vi.waitFor(() => {
@@ -171,6 +174,7 @@ describe("SettingsDialog", () => {
         searchSemanticWeight: 40,
         textNoteFontSize: 20,
         taskMarkers: ["TODO"],
+      limboRetentionDays: 7,
       });
     });
   });
@@ -191,6 +195,7 @@ describe("SettingsDialog", () => {
         searchSemanticWeight: 40,
         textNoteFontSize: 16,
         taskMarkers: ["TODO"],
+      limboRetentionDays: 7,
       });
       expect(changed).toHaveBeenCalled();
     });
@@ -219,6 +224,18 @@ describe("SettingsDialog", () => {
     });
   });
 
+  it("configura o tempo de retenção do Limbo com padrão de 7 dias", async () => {
+    const root = await renderDialog();
+    await openTab(root, "Limbo", "#limbo-retention-days");
+    const input = root.querySelector<HTMLInputElement>("#limbo-retention-days")!;
+    expect(input.value).toBe("7");
+    input.value = "14";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    await vi.waitFor(() => {
+      expect(api.updateSettings).toHaveBeenCalledWith({ ...defaults, limboRetentionDays: 14 });
+    });
+  });
+
   it("carrega o estado salvo no modal", async () => {
     vi.mocked(api.settings).mockResolvedValue({
       maxAttachmentMiB: 16,
@@ -228,6 +245,7 @@ describe("SettingsDialog", () => {
       searchSemanticWeight: 40,
       textNoteFontSize: 18,
       taskMarkers: ["TODO"],
+      limboRetentionDays: 7,
     });
     const root = await renderDialog();
     expect(root.querySelector<HTMLElement>("#text-note-font-size-value")!.textContent).toContain("18 px");

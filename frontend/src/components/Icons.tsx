@@ -37,6 +37,7 @@ export type IconName =
   | "redo"
   | "external"
   | "restore"
+  | "restore-tree"
   | "check"
   | "log-out"
   | "edit";
@@ -248,6 +249,15 @@ const paths: Record<IconName, () => JSX.Element> = {
     <>
       <path d="M4 4v6h6" />
       <path d="M4.5 15a8 8 0 1 0 1.8-8.3L4 10" />
+    </>
+  ),
+  "restore-tree": () => (
+    <>
+      <path d="M4 4v6h6" />
+      <path d="M4.5 15a8 8 0 1 0 1.8-8.3L4 10" />
+      <path d="M14 10v9" />
+      <path d="M11.5 12h5" />
+      <path d="M11.5 15.5h5" />
     </>
   ),
   check: () => (<path d="m5 12 4.5 4.5L19 6.5" />),

@@ -64,7 +64,7 @@ test("edita uma nota após recarregar e cancela ou confirma a exclusão permanen
   await page.locator(".toolbar-actions").getByRole("button", { name: "Excluir", exact: true }).click();
   await expect(confirmDialog).toBeVisible();
   const deletion = page.waitForResponse((response) => response.request().method() === "DELETE");
-  await confirmDialog.getByRole("button", { name: "Excluir permanentemente" }).click();
+  await confirmDialog.getByRole("button", { name: "Mover para o Limbo" }).click();
   expect((await deletion).status()).toBe(204);
   await expect(page.getByRole("heading", { name: "Seu espaço de conhecimento" })).toBeVisible();
   await expect(page.locator(".tree-title").filter({ hasText: title })).toHaveCount(0);
@@ -151,7 +151,8 @@ test("anexos podem ser reordenados, baixados e excluídos com confirmação", as
   await expect(page.locator("header.topbar")).toBeVisible();
   await clickTreeNote(page, noteTitle);
   const noteRow = page.locator(".tree-row").filter({ hasText: noteTitle }).first();
-  await noteRow.getByRole("button", { name: "Expandir" }).click();
+  const expandButton = noteRow.getByRole("button", { name: "Expandir" });
+  if (await expandButton.count()) await expandButton.click();
   await expect(page.locator(".attachment-row").filter({ hasText: secondName })).toBeVisible();
   expect(await page.locator(".attachment-row .tree-title").allTextContents()).toEqual([secondName, firstName]);
 
@@ -226,7 +227,7 @@ test("renomeia anexos e abre imagens ampliadas em tela cheia", async ({ page }) 
   await viewer.getByRole("button", { name: "Fechar imagem ampliada" }).click();
   await expect(viewer).toBeHidden();
 
-  await page.getByRole("button", { name: "Renomear", exact: true }).click();
+  await page.locator(".file-note-title-button").click();
   const nameInput = page.getByLabel("Nome do anexo");
   await expect(nameInput).toBeVisible();
   const newName = `renomeada-${stamp}.png`;

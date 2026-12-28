@@ -130,7 +130,7 @@ Defina a variável no ambiente do serviço (por exemplo, em um arquivo de ambien
 - Controle otimista de versão: gravações baseadas em conteúdo desatualizado são rejeitadas e permitem escolher entre manter a versão local ou carregar a versão remota.
 - Árvore hierárquica virtualizada: filhos carregados ao expandir, páginas adicionais buscadas perto do fim da lista e somente as linhas visíveis (com pequena margem) renderizadas no DOM. A barra lateral pode ser recolhida pelo botão no topo, é redimensionável e tanto a largura quanto o estado recolhido ficam salvos no navegador.
 - Mover ramificações para outro pai por arrastar e soltar; mover para a raiz pelo alvo da seção Notas.
-- Ações de hierarquia em um menu discreto por nota (nova subnota, clonar a nota selecionada, excluir a nota permanentemente e desvincular a localização apenas quando a nota é clonada), com atalho de clonagem também visível na linha de destino quando há outra nota selecionada; a reordenação para cima/baixo fica nos controles da própria linha.
+- Ações de hierarquia em um menu discreto por nota (nova subnota, clonar a nota selecionada, mover a nota e suas subnotas para o Limbo e desvincular a localização apenas quando a nota é clonada), com atalho de clonagem também visível na linha de destino quando há outra nota selecionada; a reordenação para cima/baixo fica nos controles da própria linha.
 - Vincular a nota aberta em outro local (clone por referência, sem duplicar o conteúdo).
 - Desvincular uma localização de uma nota clonada sem apagar a nota; a API impede remover a última localização e a interface só oferece a ação quando a nota tem mais de uma localização.
 - Impedir ciclos na hierarquia.
@@ -138,7 +138,7 @@ Defina a variável no ambiente do serviço (por exemplo, em um arquivo de ambien
 - Anexar, baixar e remover arquivos de até 16 MiB; cada anexo comum aparece na árvore como uma nota de arquivo independente, com visualização própria (imagens e PDFs são exibidos dentro da interface) e pode ser arrastado para qualquer outra nota ou para a raiz; conteúdos idênticos compartilham blobs SHA-256 entre notas. Em PDFs, o cabeçalho com título e metadados pode ser recolhido para ampliar o conteúdo, e o estado escolhido é lembrado no navegador.
 - Links internos no editor rico: digite `[[` para abrir a lista de notas e filtrar pelo título enquanto escreve; setas navegam, Enter insere e Esc fecha. Quando o título digitado ainda não existe, o popup oferece **Criar nota** e insere o vínculo com a nova nota. Também é possível aplicar o link ao texto selecionado, e o painel de detalhes lista os **links de saída** da nota. Ao renomear uma nota, o texto dos links internos que apontam para ela é atualizado nos documentos salvos.
 - Baixar backup ZIP consistente com snapshot SQLite e blobs ou exportação portátil JSON com notas, ramificações, atributos, anexos e blobs.
-- Excluir notas permanentemente após um aviso explícito de que a ação é irreversível (não há lixeira nem restauração). A exclusão apaga a nota, seus atributos, visualizações e anexos em transação, remove o índex FTS e apaga blobs somente quando não restam outras referências; notas filhas são preservadas e promovidas à raiz quando perdem a última localização.
+- Excluir uma nota move a nota e todas as suas subnotas para o **Limbo**, preservando a hierarquia, atributos e anexos. O Limbo aparece como uma aba na barra lateral, com árvore expansível e restauração da nota sozinha ou da nota com toda a hierarquia. Em **Configurações → Limbo** define-se por quantos dias as notas ficam retidas antes da exclusão definitiva (padrão: 7 dias); ao expirar, a exclusão física remove os dados relacionados, o índice FTS e os blobs sem outras referências.
 - Pesquisa textual FTS5 por título e conteúdo, combinável com filtros por operador: `title:termo`, `label:nome=valor` (ou `label:nome` para presença), `parent:<id>` (filhos diretos), `in:<id>` (nota e descendentes) e valores entre aspas (`title:"termo exato"`). Documentos ricos mantêm uma projeção textual para indexação.
 - Editor rico para notas de texto com parágrafos, títulos, negrito, itálico, tachado, imagens inline (botão, colagem ou arrastar e soltar), código em linha/bloco, listas, citações e linha horizontal; a barra de formatação é inline e aparece só com texto selecionado; autossalvamento e controle de conflito preservados.
 - Editor de código com numeração de linhas, destaque de sintaxe para JavaScript, TypeScript, Python, Go, JSON, HTML, CSS, SQL e YAML, além de seleção manual de linguagem; conteúdo continua em texto simples e ocupa toda a área disponível do editor.
@@ -160,7 +160,9 @@ Defina a variável no ambiente do serviço (por exemplo, em um arquivo de ambien
 | POST | `/api/notes` | Criar nota; `parentId` opcional |
 | GET | `/api/notes/{id}` | Obter nota |
 | PATCH | `/api/notes/{id}` | Atualizar título/conteúdo/tipo; `expectedUpdatedAt` protege contra sobrescrita concorrente |
-| DELETE | `/api/notes/{id}` | Excluir permanentemente a nota, seus atributos/anexos e limpar o blob se ficar órfão |
+| DELETE | `/api/notes/{id}` | Mover a nota e suas subnotas para o Limbo (exclusão lógica) |
+| GET | `/api/limbo` | Listar a árvore de notas no Limbo (`parentId` opcional) |
+| POST | `/api/notes/{id}/restore` | Restaurar a nota; `includeDescendants: true` restaura toda a subárvore |
 | POST | `/api/branches` | Associar nota existente a outro pai (clone por referência) |
 | PATCH | `/api/branches/{id}` | Mover ou reordenar uma ramificação |
 | DELETE | `/api/branches/{id}` | Remover uma localização; a última é protegida com HTTP 409 |

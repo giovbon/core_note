@@ -16,7 +16,7 @@
 - [x] Política de órfãos: impedir a remoção da última localização de uma nota.
 - [x] Reordenação de branches e movimentação entre pais pela API e interface.
 - [x] Desvincular uma localização de nota clonada sem apagar a nota; a última localização é protegida pela API e a ação só aparece para notas com múltiplas localizações.
-- [x] Exclusão permanente com confirmação explícita, remoção transacional de dados relacionados e limpeza de blobs órfãos (sem lixeira).
+- [x] Exclusão em cascata para o Limbo com hierarquia preservada, restauração da nota ou da hierarquia completa, retenção configurável (padrão 7 dias) e limpeza definitiva transacional de dados e blobs órfãos.
 - [x] Autossalvamento com debounce (800 ms), gravação antes de trocar/excluir nota e controle otimista de concorrência (updatedAt).
 - [x] Paginação e limites explícitos nas APIs, com limit/offset e metadados de página.
 - [x] Erros JSON padronizados com ID de requisição, limites de entrada, recuperação de panic e logging HTTP estruturado em JSON.

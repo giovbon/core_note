@@ -22,6 +22,8 @@ vi.mock("./api", async (importOriginal) => {
       links: vi.fn(),
       attachmentsAt: vi.fn(),
       deleteNote: vi.fn(),
+      restoreNote: vi.fn(),
+      limboPage: vi.fn(),
       createNote: vi.fn(),
       uploadAttachment: vi.fn(),
       deleteAttachment: vi.fn(),
@@ -119,6 +121,7 @@ function setupDefaults() {
   vi.mocked(api.tasks).mockResolvedValue([]);
   vi.mocked(api.noteRecommendations).mockResolvedValue({ status: "unavailable", relatedNotes: [], suggestedTags: [], indexedNotes: 0 });
   vi.mocked(api.attachmentsAt).mockResolvedValue([] as Attachment[]);
+  vi.mocked(api.limboPage).mockResolvedValue({ items: [], total: 0, hasMore: false });
   vi.mocked(api.settings).mockResolvedValue({
     maxAttachmentMiB: 16,
     maxRelatedNotes: 6,
@@ -127,6 +130,7 @@ function setupDefaults() {
     searchSemanticWeight: 40,
     textNoteFontSize: 16,
     taskMarkers: ["TODO"],
+      limboRetentionDays: 7,
   });
   vi.mocked(api.updateSettings).mockImplementation(async (settings) => settings);
 }
@@ -204,6 +208,7 @@ describe("App", () => {
       searchSemanticWeight: 40,
       textNoteFontSize: 22,
       taskMarkers: ["TODO"],
+      limboRetentionDays: 7,
     });
     const root = await renderApp();
     await vi.waitFor(() => {
@@ -342,7 +347,7 @@ describe("App", () => {
     });
   });
 
-  it("exclui a nota permanentemente após confirmação com aviso irreversível", async () => {
+  it("move a nota e suas subnotas para o Limbo após confirmação", async () => {
     vi.mocked(api.deleteNote).mockResolvedValue(undefined);
     const root = await renderApp();
     expect(root.textContent).not.toContain("Lixeira");
@@ -355,17 +360,17 @@ describe("App", () => {
 
     await vi.waitFor(() => expect(root.querySelector(".confirm-dialog")).not.toBeNull());
     const dialog = root.querySelector<HTMLElement>(".confirm-dialog")!;
-    expect(dialog.textContent).toContain("permanentemente");
-    expect(dialog.textContent).toContain("não pode ser desfeita");
+    expect(dialog.textContent).toContain("Limbo");
+    expect(dialog.textContent).toContain("subnotas");
     const confirmButton = Array.from(dialog.querySelectorAll<HTMLButtonElement>("button"))
-      .find((button) => button.textContent?.trim() === "Excluir permanentemente");
+      .find((button) => button.textContent?.trim() === "Mover para o Limbo");
     expect(confirmButton).toBeTruthy();
     confirmButton!.click();
 
     await vi.waitFor(() => expect(api.deleteNote).toHaveBeenCalledWith("note-a"));
     await vi.waitFor(() => {
       expect(root.querySelector(".title-input")).toBeNull();
-      expect(root.querySelector(".toast")?.textContent).toContain("excluída permanentemente");
+      expect(root.querySelector(".toast")?.textContent).toContain("movidas para o Limbo");
     });
   });
 
@@ -396,7 +401,7 @@ describe("App", () => {
 
     await vi.waitFor(() => expect(root.querySelector(".confirm-dialog")).not.toBeNull());
     expect(root.querySelector(".confirm-dialog")?.textContent).toContain("Alpha");
-    expect(root.querySelector(".confirm-dialog")?.textContent).toContain("permanentemente");
+    expect(root.querySelector(".confirm-dialog")?.textContent).toContain("Limbo");
   });
 
   it("reordena anexos irmãos pela árvore", async () => {
@@ -597,28 +602,28 @@ describe("App", () => {
     await vi.waitFor(() => expect(root.querySelector(".context-menu")).not.toBeNull());
     const labels = Array.from(root.querySelectorAll<HTMLButtonElement>(".context-menu-item"))
       .map((button) => button.textContent?.trim() ?? "");
-    expect(labels).toContain("Excluir nota");
+    expect(labels).toContain("Excluir nota e subnotas");
     expect(labels).not.toContain("Mover para cima");
     expect(labels).not.toContain("Mover para baixo");
     expect(labels).not.toContain("Desvincular desta localização");
 
     const deleteButton = Array.from(root.querySelectorAll<HTMLButtonElement>(".context-menu-item"))
-      .find((button) => button.textContent?.trim() === "Excluir nota");
+      .find((button) => button.textContent?.trim() === "Excluir nota e subnotas");
     deleteButton!.click();
 
     await vi.waitFor(() => expect(root.querySelector(".confirm-dialog")).not.toBeNull());
     const confirmation = root.querySelector(".confirm-dialog")?.textContent ?? "";
-    expect(confirmation).toContain("permanentemente");
-    expect(confirmation).toContain("não pode ser desfeita");
+    expect(confirmation).toContain("Limbo");
+    expect(confirmation).toContain("subnotas");
     const confirmButton = Array.from(root.querySelectorAll<HTMLButtonElement>(".confirm-dialog button"))
-      .find((button) => button.textContent?.trim() === "Excluir permanentemente");
+      .find((button) => button.textContent?.trim() === "Mover para o Limbo");
     expect(confirmButton).toBeTruthy();
     confirmButton!.click();
 
     await vi.waitFor(() => expect(api.deleteNote).toHaveBeenCalledWith("note-a"));
     await vi.waitFor(() => {
       expect(root.querySelector(".context-menu")).toBeNull();
-      expect(root.querySelector(".toast")?.textContent).toContain("excluída permanentemente");
+      expect(root.querySelector(".toast")?.textContent).toContain("movidas para o Limbo");
     });
   });
 
@@ -698,6 +703,99 @@ describe("App", () => {
     await vi.waitFor(() => expect(root.querySelector<HTMLInputElement>(".title-input")?.value).toBe("Beta"));
     expect(vi.mocked(api.note)).toHaveBeenCalledWith("note-b");
     expect(root.querySelector<HTMLButtonElement>(".sidebar-mode-tab.active")?.textContent).toBe("Tarefas");
+  });
+
+  it("mantém as hierarquias abertas na árvore após fechar e abrir o aplicativo", async () => {
+    vi.mocked(api.treePage).mockImplementation(async (parentId) => {
+      if (!parentId) return { items: rootItems, total: rootItems.length, hasMore: false };
+      if (parentId === "note-a") return { items: [childItem], total: 1, hasMore: false };
+      return { items: [], total: 0, hasMore: false };
+    });
+    const root = await renderApp();
+    const alphaRow = () => Array.from(root.querySelectorAll<HTMLElement>(".tree-row"))
+      .find(row => row.querySelector(".tree-title")?.textContent === "Alpha")!;
+    const toggle = alphaRow().querySelector<HTMLButtonElement>(".tree-toggle")!;
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+
+    toggle.click();
+    await vi.waitFor(() => {
+      expect(Array.from(root.querySelectorAll(".tree-title")).some(node => node.textContent === "Filha")).toBe(true);
+    });
+    expect(JSON.parse(window.localStorage.getItem("notes-core.expanded-branches") ?? "[]")).toContain("branch-a");
+
+    dispose?.();
+    dispose = undefined;
+    container?.remove();
+    container = undefined;
+
+    const reopened = await renderApp();
+    await vi.waitFor(() => {
+      expect(Array.from(reopened.querySelectorAll(".tree-title")).some(node => node.textContent === "Filha")).toBe(true);
+    });
+    const reopenedRow = Array.from(reopened.querySelectorAll<HTMLElement>(".tree-row"))
+      .find(row => row.querySelector(".tree-title")?.textContent === "Alpha")!;
+    expect(reopenedRow.querySelector(".tree-toggle")?.getAttribute("aria-expanded")).toBe("true");
+  });
+
+  it("exibe o Limbo com hierarquia e restaura a nota ou a hierarquia completa", async () => {
+    const deletedAt = "2026-12-27T12:00:00Z";
+    const limboRoot: TreeItem = {
+      branchId: "limbo-branch-root",
+      noteId: "limbo-note-root",
+      title: "Excluída",
+      type: "text",
+      updatedAt: UPDATED_AT,
+      deletedAt,
+      hasChildren: true,
+      hasAttachments: false,
+      isCloned: false,
+    };
+    const limboChild: TreeItem = {
+      branchId: "limbo-branch-child",
+      noteId: "limbo-note-child",
+      title: "Subnota excluída",
+      type: "text",
+      updatedAt: UPDATED_AT,
+      deletedAt,
+      hasChildren: false,
+      hasAttachments: false,
+      isCloned: false,
+    };
+    let restored = false;
+    vi.mocked(api.limboPage).mockImplementation(async (parentId) => {
+      if (restored) return { items: [], total: 0, hasMore: false };
+      if (parentId === "limbo-note-root") return { items: [limboChild], total: 1, hasMore: false };
+      if (!parentId) return { items: [limboRoot], total: 1, hasMore: false };
+      return { items: [], total: 0, hasMore: false };
+    });
+    vi.mocked(api.restoreNote).mockImplementation(async () => {
+      restored = true;
+      return { restored: 2 };
+    });
+    const root = await renderApp();
+    const limboTab = Array.from(root.querySelectorAll<HTMLButtonElement>(".sidebar-mode-tab"))
+      .find(button => button.textContent === "Limbo");
+    expect(limboTab).toBeTruthy();
+    limboTab!.click();
+
+    await vi.waitFor(() => expect(root.querySelector(".limbo-panel .tree-title")?.textContent).toBe("Excluída"));
+    const parentRow = root.querySelector<HTMLElement>(".limbo-row")!;
+    expect(parentRow.querySelector(".tree-toggle")?.getAttribute("aria-expanded")).toBe("false");
+    parentRow.querySelector<HTMLButtonElement>(".tree-toggle")!.click();
+
+    await vi.waitFor(() => {
+      const titles = Array.from(root.querySelectorAll(".limbo-panel .tree-title")).map(node => node.textContent);
+      expect(titles).toContain("Subnota excluída");
+    });
+    const restoreHierarchy = root.querySelector<HTMLButtonElement>(
+      'button[aria-label*="com toda a hierarquia"]',
+    );
+    expect(root.querySelector<HTMLButtonElement>('button[aria-label^="Restaurar nota "]')).not.toBeNull();
+    restoreHierarchy!.click();
+
+    await vi.waitFor(() => expect(api.restoreNote).toHaveBeenCalledWith("limbo-note-root", true));
+    await vi.waitFor(() => expect(root.querySelector(".limbo-panel")?.textContent).toContain("O Limbo está vazio."));
+    expect(root.querySelector(".toast")?.textContent ?? root.textContent).toContain("restaurad");
   });
 
   it("mostra botão flutuante de detalhes ao rolar o cabeçalho da nota para fora", async () => {

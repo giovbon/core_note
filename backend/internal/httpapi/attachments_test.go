@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"io"
 	"mime"
 	"mime/multipart"
@@ -263,8 +264,8 @@ func TestAttachmentMoveBetweenNotesAndRoot(t *testing.T) {
 	if got := move("missing-note"); got.Code != http.StatusNotFound {
 		t.Fatalf("move to unknown note status = %d, want 404; body = %s", got.Code, got.Body.String())
 	}
-	if got := move(first.ID); got.Code != http.StatusNotFound {
-		t.Fatalf("move deleted attachment status = %d, want 404; body = %s", got.Code, got.Body.String())
+	if got := move(second.ID); got.Code != http.StatusNotFound {
+		t.Fatalf("move to Limbo note status = %d, want 404; body = %s", got.Code, got.Body.String())
 	}
 }
 
@@ -492,12 +493,30 @@ func TestAttachmentListDownloadAndBlobsAreRemovedWithDeletedNote(t *testing.T) {
 			t.Errorf("GET %s status = %d, want 404", target, response.Code)
 		}
 	}
+	// While the note is in the Limbo, its attachment and blob remain available
+	// for restoration.
 	var retained, blobs int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM note_attachments WHERE id = ?`, item.ID).Scan(&retained); err != nil || retained != 1 {
+		t.Fatalf("retained attachment count = %d, err = %v; want 1", retained, err)
+	}
+	if err := db.QueryRow(`SELECT COUNT(*) FROM blobs WHERE sha256 = ?`, item.SHA256).Scan(&blobs); err != nil || blobs != 1 {
+		t.Fatalf("retained blob count = %d, err = %v; want 1", blobs, err)
+	}
+
+	// After the retention period expires, the attachment and blob are removed.
+	old := time.Now().UTC().Add(-10 * 24 * time.Hour).Format(time.RFC3339Nano)
+	if _, err := db.Exec(`UPDATE notes SET deleted_at = ? WHERE id = ?`, old, note.ID); err != nil {
+		t.Fatal(err)
+	}
+	_ = doJSONRequest(t, handler, http.MethodGet, "/api/limbo", nil)
 	if err := db.QueryRow(`SELECT COUNT(*) FROM note_attachments WHERE id = ?`, item.ID).Scan(&retained); err != nil || retained != 0 {
-		t.Fatalf("retained attachment count = %d, err = %v; want 0", retained, err)
+		t.Fatalf("retained attachment after expiry = %d, err = %v; want 0", retained, err)
 	}
 	if err := db.QueryRow(`SELECT COUNT(*) FROM blobs WHERE sha256 = ?`, item.SHA256).Scan(&blobs); err != nil || blobs != 0 {
-		t.Fatalf("retained blob count = %d, err = %v; want 0", blobs, err)
+		t.Fatalf("retained blob after expiry = %d, err = %v; want 0", blobs, err)
+	}
+	if _, err := os.Stat(blobStoragePath(filepath.Join(root, "blobs"), item.SHA256)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("blob file after expiry err = %v, want not exist", err)
 	}
 }
 

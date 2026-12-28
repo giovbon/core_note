@@ -20,7 +20,7 @@ export default function SettingsDialog(props: {
   onTextNoteFontSizeChange?: (size: number) => void;
   onTaskMarkersChange?: () => void;
 }) {
-  const [section, setSection] = createSignal<"appearance" | "attachments" | "tasks" | "semantics" | "export">("appearance");
+  const [section, setSection] = createSignal<"appearance" | "attachments" | "tasks" | "semantics" | "limbo" | "export">("appearance");
   const [value, setValue] = createSignal("");
   const [settings, setSettings] = createSignal<AppSettings>({
     maxAttachmentMiB: 16,
@@ -30,6 +30,7 @@ export default function SettingsDialog(props: {
     searchSemanticWeight: 40,
     textNoteFontSize: DEFAULT_TEXT_NOTE_FONT_SIZE,
     taskMarkers: ["TODO"],
+    limboRetentionDays: 7,
   });
   const [markerDraft, setMarkerDraft] = createSignal("");
   const [markerError, setMarkerError] = createSignal("");
@@ -45,6 +46,7 @@ export default function SettingsDialog(props: {
         maxRelatedNotes: loaded.maxRelatedNotes ?? 6,
         textNoteFontSize: fontSize,
         taskMarkers: loaded.taskMarkers ?? ["TODO"],
+        limboRetentionDays: loaded.limboRetentionDays ?? 7,
       });
       setValue(String(loaded.maxAttachmentMiB));
       props.onTextNoteFontSizeChange?.(fontSize);
@@ -122,6 +124,19 @@ export default function SettingsDialog(props: {
     persist(next);
   }
 
+  function saveLimboRetentionDays(raw: string) {
+    const days = Number(raw);
+    if (!Number.isInteger(days) || days < 1 || days > 3650) {
+      setError("Informe um número inteiro entre 1 e 3650 dias.");
+      return;
+    }
+    if (days === settings().limboRetentionDays) return;
+    setError("");
+    const next = { ...settings(), limboRetentionDays: days };
+    setSettings(next);
+    persist(next);
+  }
+
   function addTaskMarker() {
     const marker = normalizeTaskMarker(markerDraft());
     if (!marker) {
@@ -160,6 +175,7 @@ export default function SettingsDialog(props: {
       case "attachments": return "Anexos";
       case "tasks": return "Tarefas";
       case "semantics": return "Semântica";
+      case "limbo": return "Limbo";
       case "export": return "Exportação";
     }
   };
@@ -188,6 +204,8 @@ export default function SettingsDialog(props: {
               onClick={() => { setSection("tasks"); setMarkerError(""); }}>Tarefas</button>
             <button type="button" class="settings-tab" aria-current={section() === "semantics" ? "page" : undefined}
               onClick={() => setSection("semantics")}>Semântica</button>
+            <button type="button" class="settings-tab" aria-current={section() === "limbo" ? "page" : undefined}
+              onClick={() => { setSection("limbo"); setError(""); }}>Limbo</button>
             <button type="button" class="settings-tab" aria-current={section() === "export" ? "page" : undefined} onClick={() => setSection("export")}>Exportação</button>
           </nav>
           <section class="settings-content" aria-labelledby="settings-section-title">
@@ -332,6 +350,22 @@ export default function SettingsDialog(props: {
                   <p>Ativo por padrão. Depois de 5 minutos sem indexação, o processo Rust é encerrado e libera cerca de 130 MB de RAM. A próxima edição recarrega o modelo, levando cerca de 1 segundo. Desative para manter o modelo sempre em memória.</p>
                 </div>
               </label>
+            </>}
+            {section() === "limbo" && <>
+              <label for="limbo-retention-days">Tempo de retenção no Limbo (dias)</label>
+              <input
+                id="limbo-retention-days"
+                class="ds-input"
+                type="number"
+                min="1"
+                max="3650"
+                step="1"
+                required
+                value={String(settings().limboRetentionDays)}
+                disabled={loading()}
+                onInput={event => saveLimboRetentionDays(event.currentTarget.value)}
+              />
+              <p>As notas excluídas permanecem no Limbo, com sua hierarquia, por este período antes de serem apagadas definitivamente. O padrão é 7 dias.</p>
             </>}
             {section() === "export" && <>
               <p>Exporte as notas em Markdown e os anexos em um arquivo ZIP.</p>
