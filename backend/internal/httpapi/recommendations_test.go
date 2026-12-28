@@ -37,10 +37,14 @@ func createNoteWithContent(t *testing.T, handler http.Handler, title, content st
 
 func insertTestEmbedding(t *testing.T, db *sql.DB, note Note, vector []float32) {
 	t.Helper()
+	var currentUpdatedAt string
+	if err := db.QueryRow("SELECT updated_at FROM notes WHERE id = ?", note.ID).Scan(&currentUpdatedAt); err != nil {
+		t.Fatal(err)
+	}
 	_, err := db.Exec(`
 		INSERT INTO note_embeddings(note_id, model_id, dimensions, vector, note_updated_at, embedded_at)
 		VALUES(?, ?, ?, ?, ?, ?)
-	`, note.ID, semantic.ModelID, semantic.Dimensions, semantic.EncodeVector(vector), note.UpdatedAt, note.CreatedAt)
+	`, note.ID, semantic.ModelID, semantic.Dimensions, semantic.EncodeVector(vector), currentUpdatedAt, note.CreatedAt)
 	if err != nil {
 		t.Fatal(err)
 	}
