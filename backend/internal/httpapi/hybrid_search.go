@@ -380,15 +380,15 @@ func (s *Server) addSemanticWordHighlights(queryVector []float32, candidates []s
 		seen := make(map[string]struct{})
 		for _, token := range tokens {
 			key := strings.ToLower(token.word)
-			index, exists := wordIndex[key]
-			if !exists || scores[index] < 0.18 {
+			wordIdx, exists := wordIndex[key]
+			if !exists || scores[wordIdx] < 0.18 {
 				continue
 			}
 			if _, exists := seen[key]; exists {
 				continue
 			}
 			seen[key] = struct{}{}
-			best = append(best, tokenScore{word: key, score: scores[index]})
+			best = append(best, tokenScore{word: key, score: scores[wordIdx]})
 		}
 		sort.Slice(best, func(i, j int) bool { return best[i].score > best[j].score })
 		if len(best) > 3 {
