@@ -8,6 +8,10 @@ export function markdownDocument(markdown: string, source: string, title?: strin
     if (!url) return "";
     try { const u = new URL(url, source); return /^https?:$/.test(u.protocol) ? u.href : ""; } catch { return ""; }
   };
+  // ProseMirror permits only one mark of each type on a text node. If
+  // extracted Markdown contains nested links, retain the innermost safe URL.
+  const withLink = (marks: ProseMirrorMark[], href: string): ProseMirrorMark[] =>
+    [...marks.filter(mark => mark.type !== "link"), { type: "link", attrs: { href } }];
   function convert(n: Md, marks: ProseMirrorMark[] = []): ProseMirrorNode[] {
     const children = (m = marks): ProseMirrorNode[] => (n.children ?? []).flatMap(c => convert(c, m));
     const text = (value: string, m = marks): ProseMirrorNode[] => value ? [{ type: "text", text: value, ...(m.length ? { marks: m } : {}) }] : [];
@@ -18,11 +22,11 @@ export function markdownDocument(markdown: string, source: string, title?: strin
       case "inlineCode": return text(n.value ?? "", [...marks, { type: "code" }]);
       case "link": {
         const href = safeUrl(n.url);
-        return children(href ? [...marks, { type: "link", attrs: { href } }] : marks);
+        return children(href ? withLink(marks, href) : marks);
       }
       case "image": {
         const href = safeUrl(n.url);
-        return text(n.alt || "Imagem", href ? [...marks, { type: "link", attrs: { href } }] : marks);
+        return text(n.alt || "Imagem", href ? withLink(marks, href) : marks);
       }
       case "break": return [{ type: "hardBreak" }];
       case "paragraph": return [{ type: "paragraph", content: children() }];
