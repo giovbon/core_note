@@ -116,6 +116,25 @@ export interface SearchResult {
   snippet: string;
 }
 
+export interface SearchHighlight {
+  start: number;
+  end: number;
+  kind: "text" | "semantic";
+}
+
+export interface HybridSearchResult extends SearchResult {
+  highlights: SearchHighlight[];
+  matchType: "text" | "semantic" | "both";
+  score: number;
+}
+
+export interface HybridSearchResponse {
+  results: HybridSearchResult[];
+  total: number;
+  semanticStatus: "ready" | "unavailable" | "not_applicable";
+  semanticMessage?: string;
+}
+
 export interface Attribute {
   id: string;
   noteId: string;
@@ -132,6 +151,8 @@ export interface AppSettings {
   maxAttachmentMiB: number;
   maxRelatedNotes: number;
   unloadSemanticWorkerWhenIdle: boolean;
+  searchTextWeight: number;
+  searchSemanticWeight: number;
 }
 
 export interface AuthStatus {
@@ -381,6 +402,9 @@ export const api = {
   },
   search(query: string): Promise<SearchResult[]> {
     return request<SearchResult[]>(`/api/search?q=${encodeURIComponent(query)}`);
+  },
+  hybridSearch(query: string): Promise<HybridSearchResponse> {
+    return request<HybridSearchResponse>(`/api/search/hybrid?q=${encodeURIComponent(query)}`);
   },
   suggestNotes(query: string): Promise<NoteSuggestion[]> {
     return request<NoteSuggestion[]>(`/api/notes/suggest?q=${encodeURIComponent(query)}&limit=10`);
