@@ -1056,8 +1056,8 @@ export default function App(props: { onLogout?: () => void } = {}) {
 
     if (isTagsAttribute && values.length === 0) return;
 
+    const created: Attribute[] = [];
     try {
-      const created: Attribute[] = [];
       for (const value of values) {
         const duplicate = isTagsAttribute && attributes().some((item) =>
           item.name.trim().toLocaleLowerCase() === name.toLocaleLowerCase() &&
