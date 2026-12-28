@@ -368,6 +368,40 @@ describe("App", () => {
     expect(root.querySelector(".search-highlight")).toBeNull();
   });
 
+  it("oculta os detalhes da nota anterior enquanto exibe resultados de pesquisa", async () => {
+    vi.mocked(api.hybridSearch).mockResolvedValue({
+      results: [{
+        noteId: "note-b",
+        title: "Beta",
+        type: "text",
+        updatedAt: UPDATED_AT,
+        snippet: "conteúdo beta",
+        highlights: [],
+        matchType: "text",
+        score: 1,
+      }],
+      total: 1,
+      semanticStatus: "ready",
+    });
+
+    const root = await renderApp();
+    await openNote(root, "Alpha");
+
+    const detailsButton = root.querySelector<HTMLButtonElement>('button[title="Mostrar ou ocultar detalhes da nota"]');
+    expect(detailsButton).toBeTruthy();
+    detailsButton!.click();
+    await vi.waitFor(() => expect(root.querySelector(".inspector")).not.toBeNull());
+
+    const input = root.querySelector<HTMLInputElement>('input[aria-label="Pesquisar notas"]')!;
+    changeInput(input, "Beta");
+    root.querySelector<HTMLFormElement>(".search-form")!.requestSubmit();
+
+    await vi.waitFor(() => {
+      expect(root.querySelector(".search-result-card")?.textContent).toContain("Beta");
+      expect(root.querySelector(".inspector")).toBeNull();
+    });
+  });
+
   function openTreeMenu(root: HTMLElement, title: string) {
     const row = Array.from(root.querySelectorAll<HTMLElement>(".tree-row"))
       .find((element) => element.querySelector(".tree-title")?.textContent === title);
