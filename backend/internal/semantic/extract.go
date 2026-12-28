@@ -50,12 +50,10 @@ func extractNoteBody(noteType, content string) string {
 			if !ok || element["isDeleted"] == true {
 				continue
 			}
-			if element["type"] == "text" {
-				if text, ok := element["text"].(string); ok && strings.TrimSpace(text) != "" {
-					add(text)
-				} else {
-					add(element["originalText"])
-				}
+			if text, ok := element["text"].(string); ok && strings.TrimSpace(text) != "" {
+				add(text)
+			} else {
+				add(element["originalText"])
 			}
 		}
 
