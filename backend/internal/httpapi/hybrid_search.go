@@ -201,7 +201,7 @@ func hybridSearchFilters(parsed parsedSearchQuery) ([]string, []any) {
 	clauses := []string{"n.is_deleted = 0"}
 	args := make([]any, 0, len(parsed.Titles)+len(parsed.Labels)*2+len(parsed.ParentIDs)+len(parsed.InIDs))
 	for _, title := range parsed.Titles {
-		clauses = append(clauses, `LOWER(n.title) LIKE ? ESCAPE '\\'`)
+		clauses = append(clauses, `LOWER(n.title) LIKE ? ESCAPE '\'`)
 		args = append(args, "%"+escapeLike(strings.ToLower(title))+"%")
 	}
 	for _, label := range parsed.Labels {
