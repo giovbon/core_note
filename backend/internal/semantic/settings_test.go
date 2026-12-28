@@ -45,7 +45,7 @@ func TestIndexerIdleUnloadDefaultsOnAndCanBeDisabled(t *testing.T) {
 	if _, err := db.Exec(`CREATE TABLE app_settings (key TEXT PRIMARY KEY, value INTEGER NOT NULL)`); err != nil {
 		t.Fatal(err)
 	}
-	note := noteSnapshot{ID: "note-a", Title: "Nota A", Content: "corpo", UpdatedAt: "2025-01-01"}
+	note := noteSnapshot{ID: "note-a", Title: "Nota A", Type: "text", Content: "corpo", UpdatedAt: "2025-01-01"}
 	insertIndexerNote(t, db, note)
 	logPath := filepath.Join(t.TempDir(), "worker.log")
 	indexer := &Indexer{
