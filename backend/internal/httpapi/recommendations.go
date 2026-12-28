@@ -11,7 +11,6 @@ import (
 )
 
 const (
-	relatedNotesLimit   = 6
 	tagSuggestionLimit  = 5
 	tagSourceNotesLimit = 10
 	// The embedding model gives weakly positive scores even to unrelated
@@ -71,6 +70,13 @@ func (s *Server) noteRecommendations(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "database_error", "Could not load note for recommendations")
 		return
 	}
+	settings, err := s.loadSettings(r)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "database_error", "Could not load recommendation settings")
+		return
+	}
+	relatedLimit := int(settings.MaxRelatedNotes)
+
 	if !semantic.HasMeaningfulContent(noteType, noteContent) {
 		writeJSON(w, http.StatusOK, NoteRecommendations{
 			Status: "ready", RelatedNotes: []RelatedNote{}, SuggestedTags: []SuggestedTag{},
@@ -173,14 +179,14 @@ func (s *Server) noteRecommendations(w http.ResponseWriter, r *http.Request) {
 		return scored[i].score > scored[j].score
 	})
 
-	related := make([]RelatedNote, 0, relatedNotesLimit)
+	related := make([]RelatedNote, 0, relatedLimit)
 	if len(scored) > 0 {
 		minScore := scored[0].score * relatedMinScoreRatio
 		if minScore < relatedMinScore {
 			minScore = relatedMinScore
 		}
 		for _, candidate := range scored {
-			if len(related) >= relatedNotesLimit {
+			if len(related) >= relatedLimit {
 				break
 			}
 			if candidate.score < minScore {
