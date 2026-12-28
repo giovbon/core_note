@@ -163,7 +163,7 @@ func (s *Server) noteRecommendations(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusInternalServerError, "database_error", "Could not read related note embeddings")
 			return
 		}
-		if !semantic.HasMeaningfulContent(candidate.Type, content, hasLabels) {
+		if !(semantic.HasMeaningfulContent(candidate.Type, content) || hasLabels) {
 			continue
 		}
 		vector, valid := semantic.DecodeVector(blob, semantic.Dimensions)
@@ -247,7 +247,7 @@ func (s *Server) countIndexedNotes(r *http.Request) int {
 		if err := rows.Scan(&noteType, &content, &hasLabels); err != nil {
 			return 0
 		}
-		if semantic.HasMeaningfulContent(noteType, content, hasLabels) {
+		if (semantic.HasMeaningfulContent(noteType, content) || hasLabels) {
 			count++
 		}
 	}
