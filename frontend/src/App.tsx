@@ -767,7 +767,7 @@ export default function App(props: { onLogout?: () => void } = {}) {
       cancelAutoSaveTimer();
       noteSession += 1;
       editRevision = 0;
-      setInspectorOpen(false);
+      setInspectorOpen(initialStoredBoolean(`notes-core.inspector-open.${id}`));
       setSelectedAttachment(null);
       setSelectedId(id);
       loadNoteRecommendations(id);
@@ -1507,7 +1507,12 @@ export default function App(props: { onLogout?: () => void } = {}) {
                       type="button"
                       title="Mostrar ou ocultar detalhes da nota"
                       aria-pressed={inspectorOpen() ? "true" : "false"}
-                      onClick={() => setInspectorOpen((open) => !open)}
+                      onClick={() => {
+                        const next = !inspectorOpen();
+                        setInspectorOpen(next);
+                        const id = selectedId();
+                        if (id) persistStoredBoolean(`notes-core.inspector-open.${id}`, next);
+                      }}
                     >
                       <Icon name="panel-right" size={14} /><span>Detalhes</span>
                     </button>
@@ -1723,7 +1728,11 @@ export default function App(props: { onLogout?: () => void } = {}) {
                   <span class="inspector-eyebrow">Detalhes</span>
                   <h2>{title() || "Sem título"}</h2>
                 </div>
-                <button class="icon-button" type="button" title="Fechar detalhes" aria-label="Fechar detalhes" onClick={() => setInspectorOpen(false)}>
+                <button class="icon-button" type="button" title="Fechar detalhes" aria-label="Fechar detalhes" onClick={() => {
+                  setInspectorOpen(false);
+                  const id = selectedId();
+                  if (id) persistStoredBoolean(`notes-core.inspector-open.${id}`, false);
+                }}>
                   <Icon name="x" size={15} />
                 </button>
               </div>
