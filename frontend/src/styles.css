@@ -1239,10 +1239,10 @@ kbd {
 .child-notes-header small { opacity:.65; }
 .child-view-switch { display:flex; gap:4px; }
 .child-notes-items { display:grid; align-content:start; }
-.child-note { text-align:left; color:inherit; font:inherit; background:rgba(128,128,128,.11); border:1px solid rgba(128,128,128,.22); border-radius:var(--radius); padding:14px; cursor:pointer; display:flex; flex-direction:column; gap:8px; min-width:0; transition:background .12s, border-color .12s; text-decoration:none !important; }
+.child-note { text-align:left; color:inherit; font:inherit; background:rgba(128,128,128,.07); border:1px solid rgba(128,128,128,.16); border-radius:var(--radius); padding:9px 12px; cursor:pointer; display:flex; flex-direction:row; align-items:center; gap:10px; min-width:0; transition:background .12s, border-color .12s; text-decoration:none !important; }
 .child-note:hover { background:rgba(128,128,128,.2); border-color:rgba(128,128,128,.35); }
 .child-note-preview { white-space:pre-wrap; overflow:hidden; display:-webkit-box; -webkit-line-clamp:4; -webkit-box-orient:vertical; opacity:.8; overflow-wrap:anywhere; }
-.child-note-title { font-weight: 600; }
+.child-note-title { flex:1; min-width:0; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }\n.child-note-icon { display:grid; place-items:center; flex:none; color:var(--muted); }
 .child-note-meta { opacity: .65; font-size: 13px; margin: 0; }
 
 .child-view-list { grid-template-columns:1fr; gap:6px; }
