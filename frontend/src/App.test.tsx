@@ -32,6 +32,7 @@ vi.mock("./api", async (importOriginal) => {
       createAttribute: vi.fn(),
       deleteAttribute: vi.fn(),
       search: vi.fn(),
+      hybridSearch: vi.fn(),
       suggestNotes: vi.fn(),
       noteRecommendations: vi.fn(),
       uploadInlineImage: vi.fn(),
@@ -338,14 +339,21 @@ describe("App", () => {
     });
   });
 
-  it("envia operadores de busca para a API e mostra resultados sem trecho", async () => {
-    vi.mocked(api.search).mockResolvedValue([{
-      noteId: "note-b",
-      title: "Beta",
-      type: "text",
-      updatedAt: UPDATED_AT,
-      snippet: "",
-    }]);
+  it("envia operadores de busca para a API híbrida e mostra os resultados na área principal", async () => {
+    vi.mocked(api.hybridSearch).mockResolvedValue({
+      results: [{
+        noteId: "note-b",
+        title: "Beta",
+        type: "text",
+        updatedAt: UPDATED_AT,
+        snippet: "",
+        highlights: [],
+        matchType: "text",
+        score: 1,
+      }],
+      total: 1,
+      semanticStatus: "ready",
+    });
     const root = await renderApp();
     const form = root.querySelector<HTMLFormElement>(".search-form")!;
     const input = root.querySelector<HTMLInputElement>('input[aria-label="Pesquisar notas"]')!;
@@ -353,11 +361,11 @@ describe("App", () => {
     await vi.waitFor(() => expect(root.querySelector(".search-clear")).not.toBeNull());
     form.requestSubmit();
 
-    await vi.waitFor(() => expect(api.search).toHaveBeenCalledWith("label:status=draft"));
+    await vi.waitFor(() => expect(api.hybridSearch).toHaveBeenCalledWith("label:status=draft"));
     await vi.waitFor(() => {
-      expect(root.querySelector(".search-result")?.textContent).toContain("Beta");
+      expect(root.querySelector(".search-result-card")?.textContent).toContain("Beta");
     });
-    expect(root.querySelector(".result-snippet")).toBeNull();
+    expect(root.querySelector(".search-highlight")).toBeNull();
   });
 
   function openTreeMenu(root: HTMLElement, title: string) {
