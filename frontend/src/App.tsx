@@ -1,5 +1,5 @@
 import { createMemo, createSignal, createEffect, onCleanup, For, onSettled, Show } from "solid-js";
-import { APIError, api, type Attachment, type Attribute, type Note, type NoteRecommendations, type SuggestedTag, type NoteSuggestion, type SearchResult, type TreeItem as TreeNodeData } from "./api";
+import { APIError, api, type Attachment, type Attribute, type HybridSearchResponse, type HybridSearchResult, type Note, type NoteRecommendations, type SuggestedTag, type NoteSuggestion, type SearchResult, type TreeItem as TreeNodeData } from "./api";
 import TreeItem, { ATTACHMENT_DRAG_MIME, type TreeMenuAnchor } from "./components/TreeItem";
 import RichTextEditor from "./components/RichTextEditor";
 import CodeMirrorEditor from "./components/CodeMirrorEditor";
@@ -22,6 +22,15 @@ const SIDEBAR_MAX_WIDTH = 540;
 const SIDEBAR_STORAGE_KEY = "notes-core.sidebar-width";
 const SIDEBAR_COLLAPSED_STORAGE_KEY = "notes-core.sidebar-collapsed";
 const PDF_HEADER_COLLAPSED_STORAGE_KEY = "notes-core.pdf-header-collapsed";
+
+interface SearchSession {
+  id: string;
+  query: string;
+  response: HybridSearchResponse | null;
+  loading: boolean;
+  error: string;
+}
+
 
 interface TreeCollection {
   items: TreeNodeData[];
@@ -124,7 +133,12 @@ export default function App(props: { onLogout?: () => void } = {}) {
   const [content, setContent] = createSignal("");
   const [richDocument, setRichDocument] = createSignal<import("./api").ProseMirrorDocument | null>(null);
   const [searchQuery, setSearchQuery] = createSignal("");
-  const [searchResults, setSearchResults] = createSignal<SearchResult[] | null>(null);
+  const [sidebarMode, setSidebarMode] = createSignal<"notes" | "search">("notes");
+  const [mainView, setMainView] = createSignal<"note" | "search">("note");
+  const [searchSessions, setSearchSessions] = createSignal<SearchSession[]>([]);
+  const [activeSearchId, setActiveSearchId] = createSignal<string | null>(null);
+  const activeSearchSession = createMemo(() => searchSessions().find(item => item.id === activeSearchId()) ?? null);
+  let searchSessionSerial = 0;
   const [busy, setBusy] = createSignal(false);
   const [saveState, setSaveState] = createSignal<"saved" | "dirty" | "saving" | "error" | "conflict">("saved");
   const [conflictRemote, setConflictRemote] = createSignal<Note | null>(null);
@@ -746,6 +760,8 @@ export default function App(props: { onLogout?: () => void } = {}) {
   }
 
   async function openNote(id: string, branchId?: string) {
+    setMainView("note");
+    setSidebarMode("notes");
     if (id === selectedId() && !selectedAttachment()) {
       const request = ++openRequest;
       await revealNote(id, request, branchId);
@@ -1212,24 +1228,79 @@ export default function App(props: { onLogout?: () => void } = {}) {
     return noteId === note()?.id ? title() || note()?.title || "Nota" : "Nota";
   }
 
+  async function loadSearchSession(id: string, query: string) {
+    setSearchSessions(current => current.map(item => item.id === id
+      ? { ...item, loading: true, error: "" }
+      : item));
+    try {
+      const response = await api.hybridSearch(query);
+      setSearchSessions(current => current.map(item => item.id === id
+        ? { ...item, response, loading: false, error: "" }
+        : item));
+    } catch (error) {
+      setSearchSessions(current => current.map(item => item.id === id
+        ? { ...item, loading: false, error: error instanceof Error ? error.message : "Falha na pesquisa" }
+        : item));
+    }
+  }
+
   async function search(event: SubmitEvent) {
     event.preventDefault();
     const query = searchQuery().trim();
     setTreeMenu(null);
-    if (!query) {
-      setSearchResults(null);
-      return;
+    if (!query) return;
+    const id = `search-${Date.now()}-${++searchSessionSerial}`;
+    setSearchSessions(current => [...current, { id, query, response: null, loading: true, error: "" }]);
+    setActiveSearchId(id);
+    setSidebarMode("search");
+    setMainView("search");
+    void loadSearchSession(id, query);
+  }
+
+  function selectSearchSession(id: string) {
+    setActiveSearchId(id);
+    setSidebarMode("search");
+    setMainView("search");
+    const session = searchSessions().find(item => item.id === id);
+    if (session && !session.response && !session.loading) void loadSearchSession(id, session.query);
+  }
+
+  function closeSearchSession(id: string) {
+    const remaining = searchSessions().filter(item => item.id !== id);
+    setSearchSessions(remaining);
+    if (activeSearchId() === id) {
+      const next = remaining[remaining.length - 1];
+      setActiveSearchId(next?.id ?? null);
+      if (next) {
+        setSidebarMode("search");
+        setMainView("search");
+      } else {
+        setMainView("note");
+      }
     }
-    try {
-      setSearchResults(await api.search(query));
-    } catch (error) {
-      setMessage(error instanceof Error ? error.message : "Falha na pesquisa");
+  }
+
+  function searchSnippetParts(result: HybridSearchResult): { text: string; kind?: string }[] {
+    const chars = Array.from(result.snippet);
+    const ranges = [...(result.highlights ?? [])]
+      .filter(item => item.start >= 0 && item.end > item.start && item.start < chars.length)
+      .sort((a, b) => a.start - b.start);
+    const parts: { text: string; kind?: string }[] = [];
+    let cursor = 0;
+    for (const range of ranges) {
+      const start = Math.min(range.start, chars.length);
+      const end = Math.min(range.end, chars.length);
+      if (start < cursor || end <= start) continue;
+      if (start > cursor) parts.push({ text: chars.slice(cursor, start).join("") });
+      parts.push({ text: chars.slice(start, end).join(""), kind: range.kind });
+      cursor = end;
     }
+    if (cursor < chars.length) parts.push({ text: chars.slice(cursor).join("") });
+    return parts.length > 0 ? parts : [{ text: result.snippet }];
   }
 
   function clearSearch() {
     setSearchQuery("");
-    setSearchResults(null);
     searchInput?.focus();
   }
 
@@ -1339,28 +1410,21 @@ export default function App(props: { onLogout?: () => void } = {}) {
         <aside id="workspace-sidebar" class="sidebar" style={{ width: `${sidebarWidth()}px`, flex: `0 0 ${sidebarWidth()}px` }}>
           <div class="sidebar-head">
             <div class="sidebar-heading">
-              <span>Espaço de trabalho</span>
-              <button class="icon-button" type="button" title="Nova nota" aria-label="Nova nota" disabled={busy()} onClick={() => setNewNoteTarget({ parentId: null })}>
-                <Icon name="plus" size={15} />
-              </button>
+              <div class="sidebar-mode-switch" role="tablist" aria-label="Modo da barra lateral">
+                <button type="button" role="tab" aria-selected={sidebarMode() === "notes"} class={sidebarMode() === "notes" ? "sidebar-mode-tab active" : "sidebar-mode-tab"}
+                  onClick={() => { setSidebarMode("notes"); if (mainView() === "search") setMainView("note"); }}>Notas</button>
+                <button type="button" role="tab" aria-selected={sidebarMode() === "search"} class={sidebarMode() === "search" ? "sidebar-mode-tab active" : "sidebar-mode-tab"}
+                  onClick={() => { setSidebarMode("search"); if (activeSearchId()) setMainView("search"); }}>Pesquisas</button>
+              </div>
+              <Show when={sidebarMode() === "notes"}>
+                <button class="icon-button" type="button" title="Nova nota" aria-label="Nova nota" disabled={busy()} onClick={() => setNewNoteTarget({ parentId: null })}>
+                  <Icon name="plus" size={15} />
+                </button>
+              </Show>
             </div>
           </div>
 
-          <Show when={searchResults() === null} fallback={
-              <div class="search-results">
-                <div class="section-caption">Resultados ({searchResults()?.length ?? 0})</div>
-                <For each={searchResults() ?? []}>
-                  {(result) => (
-                    <button class="search-result" type="button" onClick={() => openNote(result.noteId)}>
-                      <span class="result-title">{result.title}</span>
-                      <Show when={result.snippet}>
-                        <span class="result-snippet">{result.snippet.replace(/<\/?mark>/g, "")}</span>
-                      </Show>
-                    </button>
-                  )}
-                </For>
-              </div>
-            }>
+          <Show when={sidebarMode() === "search"} fallback={<>
               <div
                 class="section-caption tree-root-target"
                 onDragOver={(event) => event.preventDefault()}
@@ -1436,7 +1500,29 @@ export default function App(props: { onLogout?: () => void } = {}) {
                 </ul>
                 <div class="tree-window-spacer" style={{ height: `${treeWindow().after}px` }} aria-hidden="true" />
               </div>
-            </Show>
+            </>
+          }>
+            <div class="search-session-list">
+              <Show when={searchSessions().length > 0} fallback={
+                <p class="search-session-empty">Suas consultas aparecerão aqui.</p>
+              }>
+                <For each={searchSessions()}>
+                  {(session) => (
+                    <div class={activeSearchId() === session.id ? "search-session active" : "search-session"}>
+                      <button type="button" class="search-session-select" title={session.query} onClick={() => selectSearchSession(session.id)}>
+                        <Icon name="search" size={14} />
+                        <span>{session.query}</span>
+                        <small>{session.loading ? "…" : session.response?.total ?? (session.error ? "!" : "")}</small>
+                      </button>
+                      <button type="button" class="search-session-close" aria-label={`Fechar pesquisa ${session.query}`} title="Fechar pesquisa" onClick={() => closeSearchSession(session.id)}>
+                        <Icon name="x" size={13} />
+                      </button>
+                    </div>
+                  )}
+                </For>
+              </Show>
+            </div>
+          </Show>
         </aside>
         </Show>
 
@@ -1458,6 +1544,8 @@ export default function App(props: { onLogout?: () => void } = {}) {
 
         <div class="main-area">
           <main class="editor-area">
+            <Show when={mainView() === "search"} fallback={
+              <>
             <Show when={selectedAttachment()} fallback={
               <Show when={note()} fallback={
                 <div class="welcome-state">
@@ -1724,6 +1812,68 @@ export default function App(props: { onLogout?: () => void } = {}) {
                   </article>
                 </>
               )}
+            </Show>
+              </>
+            }>
+              <Show when={activeSearchSession()} fallback={
+                <div class="search-workspace-empty">
+                  <Icon name="search" size={26} />
+                  <h2>Nenhuma pesquisa selecionada</h2>
+                  <p>Digite uma consulta no campo superior para iniciar uma pesquisa.</p>
+                </div>
+              }>
+                {(session) => (
+                  <section class="search-workspace">
+                    <header class="search-workspace-header">
+                      <div>
+                        <span class="section-caption">Pesquisa</span>
+                        <h1>{session().query}</h1>
+                      </div>
+                      <span class="search-result-count">{session().loading ? "Pesquisando…" : `${session().response?.total ?? 0} resultados`}</span>
+                    </header>
+                    <Show when={session().loading}>
+                      <div class="search-loading" role="status">
+                        <span class="search-loading-spinner" />
+                        <span>Pesquisando notas e preparando a busca semântica…</span>
+                      </div>
+                    </Show>
+                    <Show when={session().error}>
+                      <p class="search-error" role="alert">{session().error}</p>
+                    </Show>
+                    <Show when={session().response?.semanticStatus === "unavailable"}>
+                      <p class="search-semantic-warning" role="status">
+                        {session().response?.semanticMessage || "Busca semântica indisponível; mostrando correspondências textuais."}
+                      </p>
+                    </Show>
+                    <Show when={!session().loading && !session().error && (session().response?.results.length ?? 0) === 0}>
+                      <p class="search-no-results">Nenhuma nota correspondeu à pesquisa.</p>
+                    </Show>
+                    <div class="search-result-list">
+                      <For each={session().response?.results ?? []}>
+                        {(result) => (
+                          <button type="button" class="search-result-card" onClick={() => void openNote(result.noteId)}>
+                            <div class="search-result-card-heading">
+                              <Icon name={result.type === "code" ? "code" : result.type === "drawing" ? "image" : result.type === "mindmap" ? "git-branch" : "file-text"} size={16} />
+                              <strong>{result.title}</strong>
+                              <span class={`search-match-badge ${result.matchType}`}>
+                                {result.matchType === "both" ? "Termos + semântica" : result.matchType === "semantic" ? "Semântica" : "Termos"}
+                              </span>
+                            </div>
+                            <p class="search-result-snippet">
+                              <For each={searchSnippetParts(result)}>
+                                {(part) => part.kind
+                                  ? <mark class={`search-highlight ${part.kind}`}>{part.text}</mark>
+                                  : <span>{part.text}</span>}
+                              </For>
+                            </p>
+                            <span class="search-result-meta">{new Date(result.updatedAt).toLocaleDateString("pt-BR")}</span>
+                          </button>
+                        )}
+                      </For>
+                    </div>
+                  </section>
+                )}
+              </Show>
             </Show>
           </main>
 
