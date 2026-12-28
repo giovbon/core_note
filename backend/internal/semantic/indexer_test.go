@@ -59,14 +59,21 @@ func TestEmbeddingTextPrioritizesNoteTitle(t *testing.T) {
 }
 
 func TestStructuredTextSkipsPresentationFields(t *testing.T) {
-	var values []string
-	collectStructuredText(map[string]any{
-		"topic": "Docker", "style": "dark",
-		"children": []any{map[string]any{"topic": "Volumes", "id": "node-1"}},
-	}, "", &values)
-	if len(values) != 2 || values[0] != "Volumes" || values[1] != "Docker" {
-		t.Fatalf("structured text = %#v, want Volumes and Docker", values)
-	}
+ got := noteBody("mindmap", `{"nodeData":{"topic":"Docker","id":"node-1","children":[{"topic":"Volumes"}]},"style":"dark"}`)
+ if got != "Docker\nVolumes" { t.Fatalf("unexpected text: %q", got) }
+}
+
+func TestStructuredNoteExtraction(t *testing.T) {
+ tests := []struct{ kind, content, want string }{
+  {"drawing", `{"elements":[{"type":"rectangle","text":"ignore"},{"type":"text","text":"Olá"},{"type":"text","text":"deleted","isDeleted":true}],"files":{"x":"base64"}}`, "Olá"},
+  {"spreadsheet", `{"columns":[{"field":"c1","title":"Preço"},{"field":"c2","title":"Item"}],"rows":[{"c1":12,"c2":"Livro","other":"ignore"}]}`, "Preço\nItem\n12\nLivro"},
+  {"drawing", `{"elements":[],"appState":{"color":"red"}}`, ""},
+  {"mindmap", "invalid json", ""},
+  {"unknown", `{"text":"ignore"}`, ""},
+ }
+ for _, tt := range tests {
+  if got := noteBody(tt.kind, tt.content); got != tt.want { t.Errorf("%s: got %q, want %q", tt.kind, got, tt.want) }
+ }
 }
 
 func TestHasMeaningfulContent(t *testing.T) {
@@ -84,7 +91,7 @@ func TestHasMeaningfulContent(t *testing.T) {
 		{"drawing with text", "drawing", `{"elements":[{"type":"rectangle","text":"caixa"}]}`, true},
 		{"empty spreadsheet", "spreadsheet", `{"columns":[],"rows":[]}`, false},
 		{"mind map with topic", "mindmap", `{"nodeData":{"topic":"Mapa"}}`, true},
-		{"invalid structured json", "drawing", "não é json", true},
+		{"invalid structured json", "drawing", "não é json", false},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
