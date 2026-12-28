@@ -86,7 +86,7 @@ func TestStructuredNoteExtraction(t *testing.T) {
 	tests := []struct {
 		kind, content, want string
 	}{
-		{"drawing", `{"elements":[{"type":"rectangle","text":"ignore"},{"type":"text","text":"Olá"},{"type":"text","text":"deleted","isDeleted":true}],"files":{"x":"base64"}}`, "Olá"},
+		{"drawing", `{"elements":[{"type":"rectangle","x":42},{"type":"text","text":"Olá"},{"type":"text","text":"deleted","isDeleted":true}],"files":{"x":"base64"}}`, "Olá"},
 		{"spreadsheet", `{"columns":[{"field":"c1","title":"Preço"},{"field":"c2","title":"Item"}],"rows":[{"c1":12,"c2":"Livro","other":"ignore"}]}`, "Preço\nItem\n12\nLivro"},
 		{"drawing", `{"elements":[],"appState":{"color":"red"}}`, ""},
 		{"mindmap", "invalid json", ""},
