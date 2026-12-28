@@ -21,3 +21,6 @@
 
 # Runtime launcher files
 /.run/
+
+# Rust build artifacts
+/embedding-worker/target/

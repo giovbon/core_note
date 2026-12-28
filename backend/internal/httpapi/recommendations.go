@@ -14,6 +14,10 @@ const (
 	relatedNotesLimit   = 6
 	tagSuggestionLimit  = 5
 	tagSourceNotesLimit = 10
+	// Tag suggestions only use notes reasonably close to the best match. The
+	// embedding model gives weakly positive scores to unrelated notes, so a
+	// zero cutoff lets tags from other subjects leak into the suggestions.
+	tagSourceMinScoreRatio = 0.6
 )
 
 type RelatedNote struct {
@@ -206,9 +210,10 @@ func (s *Server) suggestTagsFromRelated(r *http.Request, noteID string, related 
 	if sourceCount > tagSourceNotesLimit {
 		sourceCount = tagSourceNotesLimit
 	}
-	if sourceCount == 0 {
+	if sourceCount == 0 || related[0].score <= 0 {
 		return []SuggestedTag{}, nil
 	}
+	minSourceScore := related[0].score * tagSourceMinScoreRatio
 
 	currentRows, err := s.db.QueryContext(r.Context(),
 		`SELECT name, value FROM attributes WHERE note_id = ? AND kind = 'label'`, noteID)
@@ -259,8 +264,9 @@ func (s *Server) suggestTagsFromRelated(r *http.Request, noteID string, related 
 		if _, present := existing[key]; present {
 			continue
 		}
-		// Tags from orthogonal or negatively correlated notes add noise.
-		if sourceScore := sourceSimilarity(related, sourceID, sourceCount); sourceScore <= 0 {
+		// Ignore notes much less similar than the best match; their labels
+		// usually belong to another subject.
+		if sourceScore := sourceSimilarity(related, sourceID, sourceCount); sourceScore < minSourceScore {
 			continue
 		}
 		entry := scores[key]

@@ -27,7 +27,9 @@ func TestNoteRecommendationsUsesNearestNotesAndTheirLabels(t *testing.T) {
 	fartherVector := make([]float32, semantic.Dimensions)
 	currentVector[0] = 1
 	nearestVector[0], nearestVector[1] = 0.9, 0.1
-	fartherVector[2] = 1
+	// Weakly positive similarity, like the unrelated notes returned by the
+	// embedding model. Its labels must not leak into the suggestions.
+	fartherVector[0], fartherVector[2] = 0.2, 1
 
 	for _, item := range []struct {
 		note Note
@@ -78,7 +80,12 @@ func TestNoteRecommendationsUsesNearestNotesAndTheirLabels(t *testing.T) {
 		t.Fatalf("related notes = %#v, want nearest note first", result.RelatedNotes)
 	}
 	if len(result.SuggestedTags) != 2 || result.SuggestedTags[0].Name != "docker" {
-		t.Fatalf("suggested tags = %#v, want labels from the nearest notes", result.SuggestedTags)
+		t.Fatalf("suggested tags = %#v, want only labels from the nearest notes", result.SuggestedTags)
+	}
+	for _, tag := range result.SuggestedTags {
+		if tag.Name == "linux" {
+			t.Fatalf("suggested tags = %#v, weak match labels must not be suggested", result.SuggestedTags)
+		}
 	}
 }
 
