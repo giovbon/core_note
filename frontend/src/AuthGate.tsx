@@ -76,9 +76,12 @@ export default function AuthGate() {
       fallback={
         <main class="auth-screen">
           <section class="auth-card" aria-labelledby="auth-title">
-            <div class="auth-brand-mark" aria-hidden="true">N</div>
+            <img class="auth-logo" src="/brand/core-mark.png" alt="" aria-hidden="true" />
             <p class="auth-eyebrow">ESPAÇO PESSOAL</p>
-            <h1 id="auth-title">Notes Core</h1>
+            <h1 id="auth-title" class="auth-title">
+              <span class="sr-only">Core</span>
+              <img class="auth-wordmark" src="/brand/core-wordmark.png" alt="" aria-hidden="true" />
+            </h1>
             <Show when={phase() === "checking"}>
               <p class="auth-description">Verificando acesso…</p>
               <div class="auth-loading" role="status" aria-label="Verificando acesso" />

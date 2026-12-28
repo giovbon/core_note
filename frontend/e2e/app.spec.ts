@@ -8,7 +8,7 @@ function uniqueTitle(prefix: string): string {
 
 async function login(page: Page) {
   await page.goto("/");
-  await expect(page.getByRole("heading", { name: "Notes Core" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Core" })).toBeVisible();
   await page.getByLabel("Senha").fill(PASSWORD);
   await page.getByRole("button", { name: "Entrar" }).click();
   await expect(page.locator("header.topbar")).toBeVisible();

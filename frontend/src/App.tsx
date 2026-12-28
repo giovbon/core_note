@@ -1354,8 +1354,8 @@ export default function App(props: { onLogout?: () => void } = {}) {
           <Icon name="panel-left" size={16} />
         </button>
         <div class="brand">
-          <span class="brand-mark"><Icon name="file-text" size={15} /></span>
-          <span>Notes Core</span>
+          <img class="brand-mark-img" src="/brand/core-mark.png" alt="" aria-hidden="true" />
+          <img class="brand-wordmark" src="/brand/core-wordmark.png" alt="Core" />
         </div>
         <form class="search-form" onSubmit={search}>
           <span class="search-icon"><Icon name="search" size={15} /></span>
@@ -1548,7 +1548,9 @@ export default function App(props: { onLogout?: () => void } = {}) {
             <Show when={selectedAttachment()} fallback={
               <Show when={note()} fallback={
                 <div class="welcome-state">
-                  <div class="welcome-icon"><Icon name="file-text" size={26} /></div>
+                  <div class="welcome-art" aria-hidden="true">
+                    <img src="/brand/core-illustration.webp" alt="" />
+                  </div>
                   <h1>Seu espaço de conhecimento</h1>
                   <p>Selecione uma nota na árvore ou crie uma nova para começar.</p>
 
@@ -1816,7 +1818,7 @@ export default function App(props: { onLogout?: () => void } = {}) {
             }>
               <Show when={activeSearchSession()} fallback={
                 <div class="search-workspace-empty">
-                  <Icon name="search" size={26} />
+                  <img class="search-empty-mark" src="/brand/core-mark.png" alt="" aria-hidden="true" />
                   <h2>Nenhuma pesquisa selecionada</h2>
                   <p>Digite uma consulta no campo superior para iniciar uma pesquisa.</p>
                 </div>
