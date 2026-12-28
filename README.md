@@ -71,14 +71,17 @@ O projeto pode ser executado como imagem Docker. O build é multi-stage: compila
 
 Na primeira execução, `./run.sh` gera uma senha aleatória de 256 bits e a guarda em `.run/auth.env`, com permissão `600`. O diretório inteiro `.run/` é ignorado pelo Git e pelo Docker. A senha é reutilizada nas próximas inicializações; consulte-a com `cat .run/auth.env`. Uma variável `NOTES_AUTH_PASSWORD` definida no ambiente tem precedência e também é persistida nesse arquivo local.
 
-Para usar o container, primeiro encerre a execução nativa do `./run.sh` (Ctrl+C), que também utiliza a porta 8080. Em seguida:
+Para usar a imagem publicada, primeiro encerre a execução nativa do `./run.sh` (Ctrl+C), que também utiliza a porta 8080. Crie um `.env` local com a senha (mínimo de 12 bytes) e inicie:
 
 ```bash
-docker compose up --build -d
+printf 'NOTES_AUTH_PASSWORD=%s\n' 'use-uma-senha-longa-e-exclusiva' > .env
+chmod 600 .env
+docker compose pull
+docker compose up -d
 docker compose logs -f notes-core
 ```
 
-A aplicação ficará em `http://127.0.0.1:8080`. O Compose publica a porta somente no loopback do host e monta o volume nomeado `notes-core-data` em `/data`; banco SQLite e blobs de anexos permanecem após recriar ou atualizar o container. Para parar: `docker compose down`. **Não use `docker compose down -v`** a menos que queira apagar também os dados persistentes.
+O Compose usa `giovbon/notes-core:latest` por padrão (defina `NOTES_CORE_IMAGE` para outra tag, como `giovbon/notes-core:sha-COMMIT`). A aplicação ficará em `http://127.0.0.1:8080`. O Compose publica a porta somente no loopback do host e monta o volume nomeado `notes-core-data` em `/data`; banco SQLite, anexos e cache do modelo permanecem após recriar ou atualizar o container. Para parar: `docker compose down`. **Não use `docker compose down -v`** a menos que queira apagar também os dados persistentes.
 
 O container executa como usuário não-root e falha ao iniciar sem `NOTES_AUTH_PASSWORD`. Para acesso externo, mantenha a porta interna restrita e use proxy reverso/túnel com HTTPS, conforme a seção de autenticação.
 

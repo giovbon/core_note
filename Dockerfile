@@ -28,7 +28,9 @@ COPY embedding-worker/Cargo.toml embedding-worker/Cargo.lock ./
 RUN mkdir src && printf '%s\n' 'fn main() {}' > src/main.rs && cargo build --release
 RUN rm -rf src
 COPY embedding-worker/src ./src
-RUN cargo build --release
+# COPY preserves source mtimes, which can be older than the dummy build above.
+# Touch the sources so Cargo replaces the stub binary instead of reusing it.
+RUN find src -type f -exec touch {} + && cargo build --release
 
 FROM alpine:3.22 AS runtime
 RUN apk add --no-cache ca-certificates \

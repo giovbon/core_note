@@ -1,11 +1,9 @@
 services:
   notes-core:
-    image: notes-core:local
-    build:
-      context: .
+    image: ${NOTES_CORE_IMAGE:-giovbon/notes-core:latest}
     restart: unless-stopped
-    env_file:
-      - .run/auth.env
+    environment:
+      NOTES_AUTH_PASSWORD: ${NOTES_AUTH_PASSWORD:?Crie um arquivo .env com NOTES_AUTH_PASSWORD}
     ports:
       - "127.0.0.1:8080:8080"
     volumes:

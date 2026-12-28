@@ -16,6 +16,7 @@
 # App data and builds
 /data/
 /dist/
+.env
 *.log
 .DS_Store
 
