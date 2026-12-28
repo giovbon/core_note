@@ -58,7 +58,7 @@ func TestHybridSearchAppliesExistingStructuredFilters(t *testing.T) {
 		t.Fatalf("create filter label: status = %d, body = %s", response.Code, response.Body.String())
 	}
 
-	response = doJSONRequest(t, handler, http.MethodGet, "/api/search/hybrid?q=label:topic=architecture+distributed", nil)
+	response = doJSONRequest(t, handler, http.MethodGet, "/api/search/hybrid?q=title:Distributed+label:topic=architecture+distributed", nil)
 	if response.Code != http.StatusOK {
 		t.Fatalf("hybrid search status = %d, body = %s", response.Code, response.Body.String())
 	}
