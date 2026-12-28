@@ -122,6 +122,7 @@ describe("SettingsDialog", () => {
   it("carrega o estado salvo no modal", async () => {
     vi.mocked(api.settings).mockResolvedValue({
       maxAttachmentMiB: 16,
+      maxRelatedNotes: 6,
       unloadSemanticWorkerWhenIdle: false,
     });
     const root = await renderDialog();
