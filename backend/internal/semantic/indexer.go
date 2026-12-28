@@ -386,7 +386,7 @@ func (i *Indexer) workerRequestLocked(payload []byte) ([]byte, error) {
 			i.lastWorkerUse = time.Now()
 			return line, nil
 		}
-		i.disposeWorker()
+		i.disposeWorkerLocked()
 
 		var timeoutErr *workerTimeoutError
 		if errors.As(err, &timeoutErr) || !reused || attempt > 0 {
