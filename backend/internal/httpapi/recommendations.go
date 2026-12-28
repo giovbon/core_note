@@ -158,7 +158,7 @@ func (s *Server) noteRecommendations(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusInternalServerError, "database_error", "Could not read related note embeddings")
 			return
 		}
-			vector, valid := semantic.DecodeVector(blob, semantic.Dimensions)
+		vector, valid := semantic.DecodeVector(blob, semantic.Dimensions)
 		if !valid {
 			continue
 		}
