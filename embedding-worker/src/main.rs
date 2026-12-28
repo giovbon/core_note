@@ -1,4 +1,4 @@
-use anyhow::{bail, Context, Result};
+use anyhow::{Context, Result, bail};
 use model2vec_rs::model::StaticModel;
 use serde::{Deserialize, Serialize};
 use std::io::{self, Read};
@@ -50,8 +50,7 @@ fn run() -> Result<()> {
         bail!("worker request exceeds the 2 MiB limit");
     }
 
-    let request: Request =
-        serde_json::from_str(&input).context("decode worker request JSON")?;
+    let request: Request = serde_json::from_str(&input).context("decode worker request JSON")?;
     if request.items.is_empty() || request.items.len() > MAX_ITEMS {
         bail!("worker request must contain between 1 and {MAX_ITEMS} items");
     }
@@ -96,14 +95,24 @@ fn run() -> Result<()> {
             );
         }
         if embedding.iter().any(|value| !value.is_finite()) {
-            bail!("model returned a non-finite embedding for note {}", source.id);
+            bail!(
+                "model returned a non-finite embedding for note {}",
+                source.id
+            );
         }
-        items.push(OutputItem { id: source.id, embedding });
+        items.push(OutputItem {
+            id: source.id,
+            embedding,
+        });
     }
 
     serde_json::to_writer(
         io::stdout().lock(),
-        &Response { model_id: MODEL_ID, dimensions: EXPECTED_DIMENSIONS, items },
+        &Response {
+            model_id: MODEL_ID,
+            dimensions: EXPECTED_DIMENSIONS,
+            items,
+        },
     )
     .context("write embedding response JSON")?;
     println!();

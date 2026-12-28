@@ -16,7 +16,7 @@ Uma reconstrução independente, browser-only, inspirada no modelo funcional do 
 ## Requisitos
 
 - Go 1.23 ou superior.
-- Node.js 22.14 ou superior e npm.
+- Node.js 22.22.2 ou superior e npm.
 - Rust 1.88+ e Cargo são opcionais no desenvolvimento local; necessários para compilar o worker semântico. A imagem Docker já inclui o worker.
 
 ## Desenvolvimento no WSL Ubuntu
@@ -45,7 +45,7 @@ NOTES_DB="$HOME/notes.db" ./run.sh           # define outro arquivo SQLite
 NOTES_EMBEDDING_WORKER=off ./run.sh       # desativa explicitamente a indexação semântica
 ```
 
-Requisitos: Go 1.23+, Node.js 22.14+ e npm. No WSL, prefira manter o projeto no filesystem Linux (por exemplo, `~/projects/notes-core`) em vez de `/mnt/c/...`, pois operações de arquivos tendem a ser mais rápidas.
+Requisitos: Go 1.23+, Node.js 22.22.2+ e npm. No WSL, prefira manter o projeto no filesystem Linux (por exemplo, `~/projects/notes-core`) em vez de `/mnt/c/...`, pois operações de arquivos tendem a ser mais rápidas.
 
 Para gerar a versão integrada de produção, compile o frontend e depois o backend:
 
