@@ -22,6 +22,7 @@ const defaults: AppSettings = {
   searchTextWeight: 60,
   searchSemanticWeight: 40,
   textNoteFontSize: 16,
+  taskMarkers: ["TODO"],
 };
 
 describe("SettingsDialog", () => {
@@ -136,6 +137,7 @@ describe("SettingsDialog", () => {
         searchTextWeight: 60,
         searchSemanticWeight: 40,
         textNoteFontSize: 16,
+        taskMarkers: ["TODO"],
       });
     });
   });
@@ -148,6 +150,7 @@ describe("SettingsDialog", () => {
       searchTextWeight: 60,
       searchSemanticWeight: 40,
       textNoteFontSize: 20,
+      taskMarkers: ["TODO"],
     });
     const root = await renderDialog();
     await vi.waitFor(() => {
@@ -167,6 +170,7 @@ describe("SettingsDialog", () => {
         searchTextWeight: 60,
         searchSemanticWeight: 40,
         textNoteFontSize: 20,
+        taskMarkers: ["TODO"],
       });
     });
   });
@@ -186,8 +190,32 @@ describe("SettingsDialog", () => {
         searchTextWeight: 60,
         searchSemanticWeight: 40,
         textNoteFontSize: 16,
+        taskMarkers: ["TODO"],
       });
       expect(changed).toHaveBeenCalled();
+    });
+  });
+
+  it("cadastra e remove palavras de marcação de tarefas", async () => {
+    const root = await renderDialog();
+    await openTab(root, "Tarefas", "#task-marker-input");
+    const input = root.querySelector<HTMLInputElement>("#task-marker-input")!;
+    input.value = "fixme:";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    const addButton = root.querySelector<HTMLButtonElement>(".task-marker-form button")!;
+    await vi.waitFor(() => expect(addButton.disabled).toBe(false));
+    addButton.click();
+
+    await vi.waitFor(() => {
+      expect(api.updateSettings).toHaveBeenCalledWith({ ...defaults, taskMarkers: ["TODO", "FIXME"] });
+    });
+    await vi.waitFor(() => {
+      expect(root.querySelector(".task-marker-list")?.textContent).toContain("FIXME:");
+    });
+
+    root.querySelector<HTMLButtonElement>('button[aria-label="Remover marcador TODO"]')!.click();
+    await vi.waitFor(() => {
+      expect(api.updateSettings).toHaveBeenLastCalledWith({ ...defaults, taskMarkers: ["FIXME"] });
     });
   });
 
@@ -199,6 +227,7 @@ describe("SettingsDialog", () => {
       searchTextWeight: 60,
       searchSemanticWeight: 40,
       textNoteFontSize: 18,
+      taskMarkers: ["TODO"],
     });
     const root = await renderDialog();
     expect(root.querySelector<HTMLElement>("#text-note-font-size-value")!.textContent).toContain("18 px");

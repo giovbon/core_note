@@ -10,6 +10,8 @@ import (
 	"os"
 	"strings"
 	"time"
+
+	"example.com/notes-core/backend/internal/notetext"
 )
 
 type Note struct {
@@ -136,8 +138,8 @@ func (s *Server) createNote(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if _, err := tx.ExecContext(r.Context(), `
-		INSERT INTO notes(id, title, type, mime, content, document_json, document_version, created_at, updated_at)
-		VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)`, id, req.Title, req.Type, defaultMIME(req.Type), req.Content, documentJSON, currentDocumentVersion, now, now); err != nil {
+		INSERT INTO notes(id, title, type, mime, content, document_json, document_version, search_content, created_at, updated_at)
+		VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, id, req.Title, req.Type, defaultMIME(req.Type), req.Content, documentJSON, currentDocumentVersion, notetext.Extract(req.Type, req.Content), now, now); err != nil {
 		writeError(w, http.StatusInternalServerError, "database_error", "Could not create note")
 		return
 	}
@@ -273,6 +275,18 @@ func (s *Server) updateNote(w http.ResponseWriter, r *http.Request) {
 		}
 		writeError(w, http.StatusNotFound, "note_not_found", "Note not found")
 		return
+	}
+	if req.Type != nil || len(req.Document) > 0 || req.Content != nil {
+		var noteType, noteContent string
+		if err := tx.QueryRowContext(r.Context(), `SELECT type, content FROM notes WHERE id = ?`, id).Scan(&noteType, &noteContent); err != nil {
+			writeError(w, http.StatusInternalServerError, "database_error", "Could not refresh note search text")
+			return
+		}
+		if _, err := tx.ExecContext(r.Context(), `UPDATE notes SET search_content = ? WHERE id = ?`,
+			notetext.Extract(noteType, noteContent), id); err != nil {
+			writeError(w, http.StatusInternalServerError, "database_error", "Could not refresh note search text")
+			return
+		}
 	}
 	if hasTitle {
 		if err := s.updateLinksToNote(r.Context(), tx, id, updatedTitle); err != nil {

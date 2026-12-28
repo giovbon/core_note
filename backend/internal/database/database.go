@@ -113,5 +113,8 @@ func migrate(db *sql.DB, files fs.FS) error {
 			return fmt.Errorf("commit migration %s: %w", name, err)
 		}
 	}
+	if err := backfillSearchContent(db); err != nil {
+		return fmt.Errorf("backfill search content: %w", err)
+	}
 	return nil
 }

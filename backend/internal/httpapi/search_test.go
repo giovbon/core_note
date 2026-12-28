@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"slices"
 	"sort"
+	"strings"
 	"testing"
 	"testing/fstest"
 
@@ -24,6 +25,97 @@ func TestFTSMatchQueryQuotesPlainTerms(t *testing.T) {
 func TestFTSMatchQueryEmpty(t *testing.T) {
 	if got := ftsMatchQuery("  \n\t "); got != "" {
 		t.Fatalf("ftsMatchQuery(empty) = %q, want empty", got)
+	}
+}
+
+func TestSearchIndexesOnlyTextInsideDrawingNotes(t *testing.T) {
+	db, err := database.Open(filepath.Join(t.TempDir(), "search-drawing.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	handler := New(db, fstest.MapFS{})
+
+	drawing := `{"elements":[{"type":"text","text":"giovaninos","originalText":"giovaninos","fontFamily":"5","isDeleted":false},{"type":"text","text":"apagado","isDeleted":true}],"appState":{"viewBackgroundColor":"#ffffff"}}`
+	response := doJSONRequest(t, handler, http.MethodPost, "/api/notes", map[string]any{
+		"title": "Novo desenho", "type": "drawing", "content": drawing,
+	})
+	if response.Code != http.StatusCreated {
+		t.Fatalf("create drawing status = %d; body = %s", response.Code, response.Body.String())
+	}
+	var note Note
+	if err := json.Unmarshal(response.Body.Bytes(), &note); err != nil {
+		t.Fatal(err)
+	}
+
+	search := func(query string) []SearchResult {
+		t.Helper()
+		response := doJSONRequest(t, handler, http.MethodGet, "/api/search?q="+url.QueryEscape(query), nil)
+		if response.Code != http.StatusOK {
+			t.Fatalf("search %q status = %d; body = %s", query, response.Code, response.Body.String())
+		}
+		var results []SearchResult
+		if err := json.Unmarshal(response.Body.Bytes(), &results); err != nil {
+			t.Fatalf("decode search %q: %v", query, err)
+		}
+		return results
+	}
+
+	for _, query := range []string{"originalText", "fontFamily", "appState", "apagado"} {
+		if results := search(query); len(results) != 0 {
+			t.Fatalf("search %q returned drawing metadata: %#v", query, results)
+		}
+	}
+	results := search("giovaninos")
+	if len(results) != 1 || results[0].NoteID != note.ID {
+		t.Fatalf("search text inside drawing = %#v, want %s", results, note.ID)
+	}
+	if strings.Contains(results[0].Snippet, "originalText") || strings.Contains(results[0].Snippet, "fontFamily") {
+		t.Fatalf("snippet leaked drawing JSON: %q", results[0].Snippet)
+	}
+	if !strings.Contains(results[0].Snippet, "giovaninos") {
+		t.Fatalf("snippet = %q, want drawing text", results[0].Snippet)
+	}
+	titleResults := search("title:Novo")
+	if len(titleResults) != 1 || strings.Contains(titleResults[0].Snippet, "originalText") {
+		t.Fatalf("title-filtered drawing snippet = %#v, want extracted text only", titleResults)
+	}
+
+	hybridResponse := doJSONRequest(t, handler, http.MethodGet, "/api/search/hybrid?q="+url.QueryEscape("originalText"), nil)
+	if hybridResponse.Code != http.StatusOK {
+		t.Fatalf("hybrid search status = %d; body = %s", hybridResponse.Code, hybridResponse.Body.String())
+	}
+	var hybrid HybridSearchResponse
+	if err := json.Unmarshal(hybridResponse.Body.Bytes(), &hybrid); err != nil {
+		t.Fatal(err)
+	}
+	if hybrid.Total != 0 {
+		t.Fatalf("hybrid search matched drawing metadata: %#v", hybrid.Results)
+	}
+	hybridResponse = doJSONRequest(t, handler, http.MethodGet, "/api/search/hybrid?q="+url.QueryEscape("giovaninos"), nil)
+	if hybridResponse.Code != http.StatusOK {
+		t.Fatalf("hybrid search status = %d; body = %s", hybridResponse.Code, hybridResponse.Body.String())
+	}
+	if err := json.Unmarshal(hybridResponse.Body.Bytes(), &hybrid); err != nil {
+		t.Fatal(err)
+	}
+	if hybrid.Total != 1 || hybrid.Results[0].NoteID != note.ID {
+		t.Fatalf("hybrid search text inside drawing = %#v, want %s", hybrid.Results, note.ID)
+	}
+	if strings.Contains(hybrid.Results[0].Snippet, "originalText") || !strings.Contains(hybrid.Results[0].Snippet, "giovaninos") {
+		t.Fatalf("hybrid snippet = %q, want only drawing text", hybrid.Results[0].Snippet)
+	}
+
+	updatedDrawing := `{"elements":[{"type":"text","text":"novo texto","originalText":"novo texto","fontFamily":"5"}]}`
+	response = doJSONRequest(t, handler, http.MethodPatch, "/api/notes/"+note.ID, map[string]any{"content": updatedDrawing})
+	if response.Code != http.StatusOK {
+		t.Fatalf("update drawing status = %d; body = %s", response.Code, response.Body.String())
+	}
+	if results := search("giovaninos"); len(results) != 0 {
+		t.Fatalf("stale drawing text still searchable: %#v", results)
+	}
+	if results := search("novo"); len(results) != 1 || results[0].NoteID != note.ID {
+		t.Fatalf("updated drawing text search = %#v, want %s", results, note.ID)
 	}
 }
 

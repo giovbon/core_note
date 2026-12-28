@@ -1,10 +1,12 @@
 import { createEffect, createMemo, createSignal, For, onCleanup, onSettled, Show } from "solid-js";
 import { Editor, Mark, Node, mergeAttributes } from "@tiptap/core";
+import { Slice, type Node as ProseMirrorNode } from "@tiptap/pm/model";
 import StarterKit from "@tiptap/starter-kit";
 import { NoteTable, NoteTableRow, NoteTableHeader, NoteTableCell } from "./NoteTable";
 import { markdownDocument } from "../markdownDocument";
 import "./NoteTable.css";
 import { api, type NoteSuggestion, type ProseMirrorDocument } from "../api";
+import { findMarkerOccurrence, type TaskRevealTarget } from "../taskMarkers";
 import { Icon } from "./Icons";
 
 interface Props {
@@ -15,6 +17,39 @@ interface Props {
   onOpenNote: (id: string) => void;
   onCreateNote?: (title: string) => Promise<NoteSuggestion | null>;
   onError?: (message: string) => void;
+  revealTarget?: TaskRevealTarget | null;
+}
+
+function locateMarkerInDocument(doc: ProseMirrorNode, marker: string, occurrence: number): { from: number; to: number } | null {
+  let text = "";
+  const positions: number[] = [];
+  const appendBoundary = (pos: number) => {
+    text += "\n";
+    positions.push(pos);
+  };
+  doc.descendants((node, pos) => {
+    if (node.isText && node.text) {
+      for (let index = 0; index < node.text.length; index += 1) {
+        text += node.text[index];
+        positions.push(pos + index);
+      }
+      return true;
+    }
+    if (node.type.name === "hardBreak") {
+      appendBoundary(pos);
+      return false;
+    }
+    if (!node.isInline && node.type.name !== "doc") {
+      appendBoundary(pos);
+    }
+    return true;
+  });
+  const match = findMarkerOccurrence(text, marker, occurrence);
+  if (!match) return null;
+  const from = positions[match.start];
+  const last = positions[match.end - 1];
+  if (from === undefined || last === undefined) return null;
+  return { from, to: last + 1 };
 }
 
 const InternalLink = Mark.create({
@@ -110,6 +145,7 @@ export default function RichTextEditor(props: Props) {
   let suggestionElement: HTMLDivElement | undefined;
   let imageInput: HTMLInputElement | undefined;
   let lastNoteId: string | undefined;
+  let lastRevealKey = "";
   const [editor, setEditor] = createSignal<Editor | null>(null);
   const [selectionVersion, setSelectionVersion] = createSignal(0);
   const [editorFocused, setEditorFocused] = createSignal(false);
@@ -402,9 +438,11 @@ export default function RichTextEditor(props: Props) {
             type: "paragraph",
             ...(line ? { content: [{ type: "text", text: line }] } : {}),
           }));
-          view.dispatch(view.state.tr.replaceSelection(
-            view.state.schema.nodeFromJSON({ type: "doc", content: paragraphs }).slice(0)
-          ).scrollIntoView());
+          const pasted = view.state.schema.nodeFromJSON({ type: "doc", content: paragraphs });
+          // Open the pasted slice so its first and last lines merge into the
+          // current paragraph instead of splitting it around a block insert.
+          const slice = new Slice(pasted.content, 1, 1);
+          view.dispatch(view.state.tr.replaceSelection(slice).scrollIntoView());
           return true;
         },
         // Do not import external HTML or files by dropping them into the editor.
@@ -552,6 +590,23 @@ export default function RichTextEditor(props: Props) {
         state.instance.commands.setContent(state.incoming, { emitUpdate: false });
         lastNoteId = state.noteId;
       }
+    },
+  );
+
+  createEffect(
+    () => ({
+      instance: editor(),
+      noteId: props.noteId,
+      reveal: props.revealTarget,
+    }),
+    (state) => {
+      if (!state.instance || !state.reveal) return;
+      const key = `${state.noteId}:${state.reveal.key}`;
+      if (key === lastRevealKey) return;
+      const selection = locateMarkerInDocument(state.instance.state.doc, state.reveal.marker, state.reveal.occurrence);
+      if (!selection) return;
+      lastRevealKey = key;
+      state.instance.chain().focus().setTextSelection(selection).scrollIntoView().run();
     },
   );
 

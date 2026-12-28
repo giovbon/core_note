@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render } from "@solidjs/web";
+import { Slice } from "@tiptap/pm/model";
 import RichTextEditor from "./RichTextEditor";
 import { api, type ProseMirrorDocument } from "../api";
 
@@ -133,6 +134,46 @@ describe("RichTextEditor internal links", () => {
     expect(onOpenNote).not.toHaveBeenCalled();
   });
 
+  it("seleciona a ocorrência da marcação de tarefa ao abrir a nota", async () => {
+    const documentWithTasks: ProseMirrorDocument = {
+      type: "doc",
+      content: [
+        { type: "paragraph", content: [{ type: "text", text: "Primeiro TODO: uma tarefa" }] },
+        { type: "paragraph", content: [{ type: "text", text: "Segundo TODO: outra tarefa" }] },
+      ],
+    };
+    container = document.createElement("div");
+    document.body.appendChild(container);
+    dispose = render(
+      () => (
+        <RichTextEditor
+          noteId="task-note"
+          document={documentWithTasks}
+          text="Primeiro TODO: uma tarefa\nSegundo TODO: outra tarefa"
+          onChange={() => {}}
+          onOpenNote={() => {}}
+          revealTarget={{ key: "task-1", marker: "TODO", occurrence: 1 }}
+        />
+      ),
+      container,
+    );
+
+    await vi.waitFor(() => {
+      const editorDom = container!.querySelector(".tiptap-content") as HTMLElement & {
+        editor?: {
+          state: {
+            doc: { textBetween: (from: number, to: number) => string };
+            selection: { from: number; to: number };
+          };
+        };
+      };
+      expect(editorDom.editor).toBeTruthy();
+      const { state } = editorDom.editor!;
+      expect(state.doc.textBetween(state.selection.from, state.selection.to)).toBe("TODO:");
+      expect(state.selection.from).toBeGreaterThan("Primeiro TODO: uma tarefa".length);
+    });
+  });
+
   it("oferece criar nota quando o link [[...]] não existe e insere o vínculo", async () => {
     container = document.createElement("div");
     document.body.appendChild(container);
@@ -207,6 +248,46 @@ describe("RichTextEditor internal links", () => {
       expect(container!.querySelector(".suggestion-item .suggestion-title")?.textContent).toBe("Nova nota");
     }, { timeout: 2000 });
     expect(container.querySelector(".suggestion-popup")?.textContent).not.toContain("Criar nota");
+  });
+
+  it("cola texto de uma linha inline no parágrafo atual", async () => {
+    container = document.createElement("div");
+    document.body.appendChild(container);
+    dispose = render(
+      () => (
+        <RichTextEditor
+          noteId="source-note"
+          document={{ type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "abc" }] }] }}
+          text="abc"
+          onChange={() => {}}
+          onOpenNote={() => {}}
+        />
+      ),
+      container,
+    );
+
+    await vi.waitFor(() => {
+      expect(container!.querySelector(".tiptap-content")).not.toBeNull();
+    });
+    const editorDom = container.querySelector(".tiptap-content") as HTMLElement & {
+      editor: {
+        commands: { focus: () => void; setTextSelection: (position: number) => void };
+        view: { someProp: (name: string, fn: (prop: (view: unknown, event: ClipboardEvent, slice: Slice) => boolean) => boolean) => boolean };
+      };
+    };
+    editorDom.editor.commands.focus();
+    editorDom.editor.commands.setTextSelection(2);
+    const event = {
+      clipboardData: { files: [], getData: (type: string) => (type === "text/plain" ? "X" : "") },
+      preventDefault: vi.fn(),
+    } as unknown as ClipboardEvent;
+    editorDom.editor.view.someProp("handlePaste", (handler) => handler(editorDom.editor.view, event, Slice.empty));
+
+    await vi.waitFor(() => {
+      const paragraphs = container!.querySelectorAll(".tiptap-content p");
+      expect(paragraphs).toHaveLength(1);
+      expect(paragraphs[0].textContent).toBe("aXbc");
+    });
   });
 
   it("persiste listas ordenadas sem atributos de apresentação do editor", async () => {

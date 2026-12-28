@@ -23,21 +23,23 @@ const minTextNoteFontSize int64 = 12
 const maxTextNoteFontSize int64 = 28
 
 type appSettings struct {
-	MaxAttachmentMiB             int64 `json:"maxAttachmentMiB"`
-	MaxRelatedNotes              int64 `json:"maxRelatedNotes"`
-	UnloadSemanticWorkerWhenIdle bool  `json:"unloadSemanticWorkerWhenIdle"`
-	SearchTextWeight             int64 `json:"searchTextWeight"`
-	SearchSemanticWeight         int64 `json:"searchSemanticWeight"`
-	TextNoteFontSize             int64 `json:"textNoteFontSize"`
+	MaxAttachmentMiB             int64    `json:"maxAttachmentMiB"`
+	MaxRelatedNotes              int64    `json:"maxRelatedNotes"`
+	UnloadSemanticWorkerWhenIdle bool     `json:"unloadSemanticWorkerWhenIdle"`
+	SearchTextWeight             int64    `json:"searchTextWeight"`
+	SearchSemanticWeight         int64    `json:"searchSemanticWeight"`
+	TextNoteFontSize             int64    `json:"textNoteFontSize"`
+	TaskMarkers                  []string `json:"taskMarkers"`
 }
 
 type settingsUpdate struct {
-	MaxAttachmentMiB             *int64 `json:"maxAttachmentMiB"`
-	MaxRelatedNotes              *int64 `json:"maxRelatedNotes"`
-	UnloadSemanticWorkerWhenIdle *bool  `json:"unloadSemanticWorkerWhenIdle"`
-	SearchTextWeight             *int64 `json:"searchTextWeight"`
-	SearchSemanticWeight         *int64 `json:"searchSemanticWeight"`
-	TextNoteFontSize             *int64 `json:"textNoteFontSize"`
+	MaxAttachmentMiB             *int64    `json:"maxAttachmentMiB"`
+	MaxRelatedNotes              *int64    `json:"maxRelatedNotes"`
+	UnloadSemanticWorkerWhenIdle *bool     `json:"unloadSemanticWorkerWhenIdle"`
+	SearchTextWeight             *int64    `json:"searchTextWeight"`
+	SearchSemanticWeight         *int64    `json:"searchSemanticWeight"`
+	TextNoteFontSize             *int64    `json:"textNoteFontSize"`
+	TaskMarkers                  *[]string `json:"taskMarkers"`
 }
 
 func (s *Server) attachmentLimitMiB(r *http.Request) (int64, error) {
@@ -124,6 +126,10 @@ func (s *Server) loadSettings(r *http.Request) (appSettings, error) {
 	if err != nil {
 		return appSettings{}, err
 	}
+	taskMarkers, err := loadTaskMarkers(r.Context(), s.db)
+	if err != nil {
+		return appSettings{}, err
+	}
 	return appSettings{
 		MaxAttachmentMiB:             limit,
 		MaxRelatedNotes:              relatedLimit,
@@ -131,6 +137,7 @@ func (s *Server) loadSettings(r *http.Request) (appSettings, error) {
 		SearchTextWeight:             textWeight,
 		SearchSemanticWeight:         semanticWeight,
 		TextNoteFontSize:             fontSize,
+		TaskMarkers:                  taskMarkers,
 	}, nil
 }
 
@@ -173,6 +180,15 @@ func (s *Server) updateSettings(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid_settings", "Text note font size must be between 12 and 28 px")
 		return
 	}
+	var normalizedMarkers []string
+	if update.TaskMarkers != nil {
+		normalized, err := normalizeTaskMarkers(*update.TaskMarkers)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "invalid_settings", err.Error())
+			return
+		}
+		normalizedMarkers = normalized
+	}
 	current, err := s.loadSettings(r)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "database_error", "Could not load settings")
@@ -195,6 +211,9 @@ func (s *Server) updateSettings(w http.ResponseWriter, r *http.Request) {
 	if update.TextNoteFontSize != nil {
 		current.TextNoteFontSize = *update.TextNoteFontSize
 	}
+	if update.TaskMarkers != nil {
+		current.TaskMarkers = normalizedMarkers
+	}
 
 	tx, err := s.db.BeginTx(r.Context(), nil)
 	if err != nil {
@@ -214,6 +233,18 @@ func (s *Server) updateSettings(w http.ResponseWriter, r *http.Request) {
 			ON CONFLICT(key) DO UPDATE SET value = excluded.value`, key, value); err != nil {
 			writeError(w, http.StatusInternalServerError, "database_error", "Could not save settings")
 			return
+		}
+	}
+	if update.TaskMarkers != nil {
+		if _, err := tx.ExecContext(r.Context(), `DELETE FROM task_markers`); err != nil {
+			writeError(w, http.StatusInternalServerError, "database_error", "Could not save task markers")
+			return
+		}
+		for position, marker := range current.TaskMarkers {
+			if _, err := tx.ExecContext(r.Context(), `INSERT INTO task_markers(marker, position) VALUES(?, ?)`, marker, position); err != nil {
+				writeError(w, http.StatusInternalServerError, "database_error", "Could not save task markers")
+				return
+			}
 		}
 	}
 	if err := tx.Commit(); err != nil {

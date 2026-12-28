@@ -72,6 +72,14 @@ func seedDatabaseAtVersion(t *testing.T, db *sql.DB, version int) {
 	`, now); err != nil {
 		t.Fatalf("seed branch: %v", err)
 	}
+	if _, err := db.Exec(`
+		INSERT INTO notes(id, title, type, mime, content, is_deleted, created_at, updated_at)
+		VALUES('legacy-drawing', 'Drawing Note', 'drawing', 'application/json',
+			'{"elements":[{"type":"text","text":"conteudo desenhotexto","originalText":"conteudo desenhotexto","fontFamily":"5"}],"appState":{"viewBackgroundColor":"#ffffff"}}',
+			0, ?, ?)
+	`, now, now); err != nil {
+		t.Fatalf("seed legacy drawing: %v", err)
+	}
 
 	attributeKind := "label"
 	if version < 5 {
@@ -260,12 +268,32 @@ func TestMigrationMatrixUpgradesEveryHistoricalVersion(t *testing.T) {
 				}
 			}
 
+			var drawingSearchContent sql.NullString
+			if err := db.QueryRow(`SELECT search_content FROM notes WHERE id = 'legacy-drawing'`).Scan(&drawingSearchContent); err != nil {
+				t.Fatalf("read legacy drawing search content: %v", err)
+			}
+			if !drawingSearchContent.Valid || drawingSearchContent.String != "conteudo desenhotexto" {
+				t.Fatalf("legacy drawing search content = %#v, want extracted text", drawingSearchContent)
+			}
+
 			var matches int
 			if err := db.QueryRow(`SELECT COUNT(*) FROM notes_fts WHERE notes_fts MATCH 'legacy'`).Scan(&matches); err != nil {
 				t.Fatalf("query FTS after upgrade: %v", err)
 			}
 			if matches != 1 {
 				t.Fatalf("FTS matches for legacy = %d, want 1", matches)
+			}
+			if err := db.QueryRow(`SELECT COUNT(*) FROM notes_fts WHERE notes_fts MATCH 'desenhotexto'`).Scan(&matches); err != nil {
+				t.Fatalf("query updated drawing FTS: %v", err)
+			}
+			if matches != 1 {
+				t.Fatalf("FTS matches for drawing text = %d, want 1", matches)
+			}
+			if err := db.QueryRow(`SELECT COUNT(*) FROM notes_fts WHERE notes_fts MATCH 'originalText'`).Scan(&matches); err != nil {
+				t.Fatalf("query drawing metadata FTS: %v", err)
+			}
+			if matches != 0 {
+				t.Fatalf("FTS matches for drawing JSON metadata = %d, want 0", matches)
 			}
 			if _, err := db.Exec(`UPDATE notes SET title = 'Renamed After Upgrade' WHERE id = 'legacy-note'`); err != nil {
 				t.Fatalf("update title after upgrade: %v", err)

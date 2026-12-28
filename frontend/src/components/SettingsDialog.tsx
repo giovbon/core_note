@@ -1,4 +1,4 @@
-import { createSignal, onSettled } from "solid-js";
+import { createSignal, For, onSettled, Show } from "solid-js";
 import {
   api,
   DEFAULT_TEXT_NOTE_FONT_SIZE,
@@ -6,6 +6,7 @@ import {
   TEXT_NOTE_FONT_SIZE_MIN,
   type AppSettings,
 } from "../api";
+import { isValidTaskMarker, normalizeTaskMarker } from "../taskMarkers";
 import { Button, Dialog, IconButton } from "../ui";
 import { Icon } from "./Icons";
 
@@ -17,8 +18,9 @@ export default function SettingsDialog(props: {
   onClose: () => void;
   onRelatedNotesLimitChange?: () => void;
   onTextNoteFontSizeChange?: (size: number) => void;
+  onTaskMarkersChange?: () => void;
 }) {
-  const [section, setSection] = createSignal<"appearance" | "attachments" | "semantics" | "export">("appearance");
+  const [section, setSection] = createSignal<"appearance" | "attachments" | "tasks" | "semantics" | "export">("appearance");
   const [value, setValue] = createSignal("");
   const [settings, setSettings] = createSignal<AppSettings>({
     maxAttachmentMiB: 16,
@@ -27,7 +29,10 @@ export default function SettingsDialog(props: {
     searchTextWeight: 60,
     searchSemanticWeight: 40,
     textNoteFontSize: DEFAULT_TEXT_NOTE_FONT_SIZE,
+    taskMarkers: ["TODO"],
   });
+  const [markerDraft, setMarkerDraft] = createSignal("");
+  const [markerError, setMarkerError] = createSignal("");
   const [loading, setLoading] = createSignal(true);
   const [saving, setSaving] = createSignal(false);
   const [error, setError] = createSignal("");
@@ -35,7 +40,12 @@ export default function SettingsDialog(props: {
   onSettled(() => {
     void api.settings().then(loaded => {
       const fontSize = clampTextNoteFontSize(loaded.textNoteFontSize ?? DEFAULT_TEXT_NOTE_FONT_SIZE);
-      setSettings({ ...loaded, maxRelatedNotes: loaded.maxRelatedNotes ?? 6, textNoteFontSize: fontSize });
+      setSettings({
+        ...loaded,
+        maxRelatedNotes: loaded.maxRelatedNotes ?? 6,
+        textNoteFontSize: fontSize,
+        taskMarkers: loaded.taskMarkers ?? ["TODO"],
+      });
       setValue(String(loaded.maxAttachmentMiB));
       props.onTextNoteFontSizeChange?.(fontSize);
     })
@@ -112,10 +122,43 @@ export default function SettingsDialog(props: {
     persist(next);
   }
 
+  function addTaskMarker() {
+    const marker = normalizeTaskMarker(markerDraft());
+    if (!marker) {
+      setMarkerError("Informe uma palavra de marcação.");
+      return;
+    }
+    if (!isValidTaskMarker(marker)) {
+      setMarkerError("Use de 1 a 32 letras, números, hífen ou sublinhado, sem dois-pontos.");
+      return;
+    }
+    if (settings().taskMarkers.includes(marker)) {
+      setMarkerError(`“${marker}” já está cadastrado.`);
+      return;
+    }
+    if (settings().taskMarkers.length >= 20) {
+      setMarkerError("Cadastre no máximo 20 palavras de marcação.");
+      return;
+    }
+    const next = { ...settings(), taskMarkers: [...settings().taskMarkers, marker] };
+    setSettings(next);
+    setMarkerDraft("");
+    setMarkerError("");
+    persist(next, () => props.onTaskMarkersChange?.());
+  }
+
+  function removeTaskMarker(marker: string) {
+    const next = { ...settings(), taskMarkers: settings().taskMarkers.filter(item => item !== marker) };
+    setSettings(next);
+    setMarkerError("");
+    persist(next, () => props.onTaskMarkersChange?.());
+  }
+
   const sectionTitle = () => {
     switch (section()) {
       case "appearance": return "Aparência";
       case "attachments": return "Anexos";
+      case "tasks": return "Tarefas";
       case "semantics": return "Semântica";
       case "export": return "Exportação";
     }
@@ -141,6 +184,8 @@ export default function SettingsDialog(props: {
               onClick={() => setSection("appearance")}>Aparência</button>
             <button type="button" class="settings-tab" aria-current={section() === "attachments" ? "page" : undefined}
               onClick={() => setSection("attachments")}>Anexos</button>
+            <button type="button" class="settings-tab" aria-current={section() === "tasks" ? "page" : undefined}
+              onClick={() => { setSection("tasks"); setMarkerError(""); }}>Tarefas</button>
             <button type="button" class="settings-tab" aria-current={section() === "semantics" ? "page" : undefined}
               onClick={() => setSection("semantics")}>Semântica</button>
             <button type="button" class="settings-tab" aria-current={section() === "export" ? "page" : undefined} onClick={() => setSection("export")}>Exportação</button>
@@ -197,6 +242,56 @@ export default function SettingsDialog(props: {
               value={value()} disabled={loading()}
               onInput={event => { setValue(event.currentTarget.value); saveLimit(event.currentTarget.value); }} />
             <p>Aplica-se a novos uploads, inclusive imagens inseridas nas notas. Anexos existentes não são afetados.</p>
+            </>}
+            {section() === "tasks" && <>
+              <p>
+                As palavras cadastradas são encontradas nas notas de texto e de código quando aparecem em maiúsculas
+                seguidas de dois-pontos, por exemplo <code>TODO:</code>. Para adicionar outra palavra, digite-a abaixo;
+                os dois-pontos são automáticos.
+              </p>
+              <form class="task-marker-form" onSubmit={(event) => { event.preventDefault(); addTaskMarker(); }}>
+                <label for="task-marker-input">Nova palavra de marcação</label>
+                <div class="task-marker-input-row">
+                  <input
+                    id="task-marker-input"
+                    type="text"
+                    maxlength="33"
+                    placeholder="Ex.: FIXME"
+                    value={markerDraft()}
+                    disabled={loading()}
+                    onInput={(event) => { setMarkerDraft(event.currentTarget.value); setMarkerError(""); }}
+                  />
+                  <Button type="submit" variant="primary" size="sm" disabled={loading() || !markerDraft().trim()}>
+                    <Icon name="plus" size={14} /> Adicionar
+                  </Button>
+                </div>
+              </form>
+              <Show when={markerError()}>
+                <p role="alert" class="settings-error">{markerError()}</p>
+              </Show>
+              <div class="task-marker-list" aria-label="Palavras de marcação cadastradas">
+                <Show when={settings().taskMarkers.length > 0} fallback={
+                  <p class="task-marker-empty">Nenhuma palavra cadastrada. As tarefas não serão encontradas até adicionar uma.</p>
+                }>
+                  <For each={settings().taskMarkers}>
+                    {(marker) => (
+                      <span class="task-marker-chip">
+                        <code>{marker}:</code>
+                        <button
+                          type="button"
+                          class="task-marker-remove"
+                          title={`Remover ${marker}`}
+                          aria-label={`Remover marcador ${marker}`}
+                          disabled={loading()}
+                          onClick={() => removeTaskMarker(marker)}
+                        >
+                          <Icon name="x" size={12} />
+                        </button>
+                      </span>
+                    )}
+                  </For>
+                </Show>
+              </div>
             </>}
             {section() === "semantics" && <>
               <label for="related-notes-limit">Máximo de notas relacionadas</label>

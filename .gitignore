@@ -12,6 +12,7 @@
 /frontend/.vite/
 /frontend/test-results/
 /frontend/playwright-report/
+/backend/internal/web/dist/
 
 # App data and builds
 /data/

@@ -170,7 +170,7 @@ func (s *Server) search(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	snippetExpr := "substr(n.content, 1, 200)"
+	snippetExpr := "CASE WHEN n.type IN ('text', 'code') THEN substr(n.content, 1, 200) ELSE substr(COALESCE(n.search_content, ''), 1, 200) END"
 	orderBy := "n.updated_at DESC, n.title COLLATE NOCASE, n.id"
 	if match != "" {
 		snippetExpr = "snippet(notes_fts, 2, '<mark>', '</mark>', ' … ', 16)"

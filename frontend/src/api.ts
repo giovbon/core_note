@@ -136,6 +136,16 @@ export interface HybridSearchResponse {
   semanticMessage?: string;
 }
 
+export interface TaskItem {
+  noteId: string;
+  noteTitle: string;
+  noteType: string;
+  marker: string;
+  occurrence: number;
+  excerpt: string;
+  updatedAt: string;
+}
+
 export interface Attribute {
   id: string;
   noteId: string;
@@ -159,6 +169,7 @@ export interface AppSettings {
   searchTextWeight: number;
   searchSemanticWeight: number;
   textNoteFontSize: number;
+  taskMarkers: string[];
 }
 
 export interface AuthStatus {
@@ -417,6 +428,9 @@ export const api = {
   },
   hybridSearch(query: string): Promise<HybridSearchResponse> {
     return request<HybridSearchResponse>(`/api/search/hybrid?q=${encodeURIComponent(query)}`);
+  },
+  tasks(): Promise<TaskItem[]> {
+    return request<TaskItem[]>("/api/tasks");
   },
   suggestNotes(query: string): Promise<NoteSuggestion[]> {
     return request<NoteSuggestion[]>(`/api/notes/suggest?q=${encodeURIComponent(query)}&limit=10`);

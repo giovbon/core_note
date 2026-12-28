@@ -26,6 +26,7 @@ vi.mock("./api", async (importOriginal) => {
       uploadAttachment: vi.fn(),
       deleteAttachment: vi.fn(),
       moveAttachment: vi.fn(),
+      renameAttachment: vi.fn(),
       updateBranch: vi.fn(),
       createBranch: vi.fn(),
       deleteBranch: vi.fn(),
@@ -33,6 +34,7 @@ vi.mock("./api", async (importOriginal) => {
       deleteAttribute: vi.fn(),
       search: vi.fn(),
       hybridSearch: vi.fn(),
+      tasks: vi.fn(),
       suggestNotes: vi.fn(),
       noteRecommendations: vi.fn(),
       uploadInlineImage: vi.fn(),
@@ -114,6 +116,7 @@ function setupDefaults() {
   vi.mocked(api.inheritedAttributes).mockResolvedValue([] as InheritedAttribute[]);
   vi.mocked(api.backlinks).mockResolvedValue([] as SearchResult[]);
   vi.mocked(api.links).mockResolvedValue([] as SearchResult[]);
+  vi.mocked(api.tasks).mockResolvedValue([]);
   vi.mocked(api.noteRecommendations).mockResolvedValue({ status: "unavailable", relatedNotes: [], suggestedTags: [], indexedNotes: 0 });
   vi.mocked(api.attachmentsAt).mockResolvedValue([] as Attachment[]);
   vi.mocked(api.settings).mockResolvedValue({
@@ -123,6 +126,7 @@ function setupDefaults() {
     searchTextWeight: 60,
     searchSemanticWeight: 40,
     textNoteFontSize: 16,
+    taskMarkers: ["TODO"],
   });
   vi.mocked(api.updateSettings).mockImplementation(async (settings) => settings);
 }
@@ -199,6 +203,7 @@ describe("App", () => {
       searchTextWeight: 60,
       searchSemanticWeight: 40,
       textNoteFontSize: 22,
+      taskMarkers: ["TODO"],
     });
     const root = await renderApp();
     await vi.waitFor(() => {
@@ -446,6 +451,44 @@ describe("App", () => {
     await vi.waitFor(() => expect(api.deleteAttachment).toHaveBeenCalledWith("att-1"));
   });
 
+  it("renomeia anexo clicando diretamente no título, sem botão Renomear", async () => {
+    const attachment: Attachment = {
+      id: "att-1",
+      noteId: "note-a",
+      parentId: null,
+      sha256: "a".repeat(64),
+      fileName: "2026-12-26_00-42.png",
+      mediaType: "image/png",
+      size: 1024,
+      createdAt: UPDATED_AT,
+      position: 0,
+    };
+    vi.mocked(api.attachmentsAt).mockImplementation(async (parentId) => parentId === null ? [{ ...attachment }] : []);
+    vi.mocked(api.renameAttachment).mockImplementation(async (id, fileName) => ({ ...attachment, id, fileName }));
+    const root = await renderApp();
+    await vi.waitFor(() => expect(root.querySelectorAll(".attachment-row")).toHaveLength(1));
+
+    root.querySelector<HTMLButtonElement>(".attachment-row .tree-label")!.click();
+    await vi.waitFor(() => expect(root.querySelector(".file-note-title")?.textContent).toBe(attachment.fileName));
+
+    const actionLabels = Array.from(root.querySelectorAll<HTMLButtonElement>(".file-note-actions button"))
+      .map((button) => button.textContent?.trim() ?? "");
+    expect(actionLabels).not.toContain("Renomear");
+
+    root.querySelector<HTMLButtonElement>(".file-note-title-button")!.click();
+    const input = await vi.waitFor(() => {
+      const field = root.querySelector<HTMLInputElement>(".file-note-rename-input");
+      expect(field?.value).toBe(attachment.fileName);
+      return field!;
+    });
+    changeInput(input, "foto-renomeada.png");
+    await Promise.resolve();
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+
+    await vi.waitFor(() => expect(api.renameAttachment).toHaveBeenCalledWith("att-1", "foto-renomeada.png"));
+    await vi.waitFor(() => expect(root.querySelector(".file-note-title")?.textContent).toBe("foto-renomeada.png"));
+  });
+
   it("lista links de saída no painel de detalhes e abre o destino", async () => {
     const outgoing: SearchResult = {
       noteId: "note-b",
@@ -597,5 +640,81 @@ describe("App", () => {
 
     await vi.waitFor(() => expect(api.deleteBranch).toHaveBeenCalledWith("branch-b"));
     expect(api.deleteNote).not.toHaveBeenCalled();
+  });
+
+  it("menu de contexto envia arquivo para a nota clicada", async () => {
+    vi.mocked(api.uploadAttachment).mockResolvedValue({
+      id: "attachment-1",
+      noteId: "note-b",
+      parentId: "note-b",
+      sha256: "abc",
+      fileName: "anexo.txt",
+      mediaType: "text/plain",
+      size: 12,
+      createdAt: UPDATED_AT,
+    });
+    const root = await renderApp();
+    openTreeMenu(root, "Beta");
+
+    await vi.waitFor(() => expect(root.querySelector(".context-menu")).not.toBeNull());
+    const uploadButton = Array.from(root.querySelectorAll<HTMLButtonElement>(".context-menu-item"))
+      .find((button) => button.textContent?.trim() === "Anexar arquivo");
+    expect(uploadButton).toBeTruthy();
+    uploadButton!.click();
+    await vi.waitFor(() => expect(root.querySelector(".context-menu")).toBeNull());
+
+    const inputs = root.querySelectorAll<HTMLInputElement>('input[type="file"]');
+    const input = inputs[inputs.length - 1];
+    const file = new File(["conteúdo"], "anexo.txt", { type: "text/plain" });
+    Object.defineProperty(input, "files", { configurable: true, value: [file] });
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+
+    await vi.waitFor(() => expect(api.uploadAttachment).toHaveBeenCalledWith("note-b", file));
+  });
+
+  it("lista tarefas encontradas e abre a nota mantendo o painel de tarefas", async () => {
+    vi.mocked(api.tasks).mockResolvedValue([{
+      noteId: "note-b",
+      noteTitle: "Beta",
+      noteType: "text",
+      marker: "TODO",
+      occurrence: 0,
+      excerpt: "TODO: revisar contrato",
+      updatedAt: UPDATED_AT,
+    }]);
+    const root = await renderApp();
+    const tab = Array.from(root.querySelectorAll<HTMLButtonElement>(".sidebar-mode-tab"))
+      .find((button) => button.textContent === "Tarefas");
+    expect(tab).toBeTruthy();
+    tab!.click();
+
+    await vi.waitFor(() => expect(api.tasks).toHaveBeenCalledTimes(1));
+    await vi.waitFor(() => {
+      expect(root.querySelector(".task-item")?.textContent).toContain("TODO:");
+      expect(root.querySelector(".task-item")?.textContent).toContain("Beta");
+    });
+
+    root.querySelector<HTMLButtonElement>(".task-item")!.click();
+    await vi.waitFor(() => expect(root.querySelector<HTMLInputElement>(".title-input")?.value).toBe("Beta"));
+    expect(vi.mocked(api.note)).toHaveBeenCalledWith("note-b");
+    expect(root.querySelector<HTMLButtonElement>(".sidebar-mode-tab.active")?.textContent).toBe("Tarefas");
+  });
+
+  it("mostra botão flutuante de detalhes ao rolar o cabeçalho da nota para fora", async () => {
+    const root = await renderApp();
+    await openNote(root, "Alpha");
+    const article = root.querySelector<HTMLElement>(".note-editor")!;
+    expect(root.querySelector(".floating-details-button")).toBeNull();
+
+    article.scrollTop = 200;
+    article.dispatchEvent(new Event("scroll"));
+    await vi.waitFor(() => expect(root.querySelector(".floating-details-button")).not.toBeNull());
+
+    root.querySelector<HTMLButtonElement>(".floating-details-button")!.click();
+    await vi.waitFor(() => expect(root.querySelector(".inspector")).not.toBeNull());
+
+    article.scrollTop = 0;
+    article.dispatchEvent(new Event("scroll"));
+    await vi.waitFor(() => expect(root.querySelector(".floating-details-button")).toBeNull());
   });
 });

@@ -12,6 +12,7 @@ import { Annotation, Compartment, type Extension } from "@codemirror/state";
 
 const externalValueChange = Annotation.define<boolean>();
 import { EditorView } from "@codemirror/view";
+import { findMarkerOccurrence, type TaskRevealTarget } from "../taskMarkers";
 
 type CodeLanguage =
   | "plain"
@@ -30,6 +31,7 @@ interface Props {
   title: string;
   value: string;
   onChange: (value: string) => void;
+  revealTarget?: TaskRevealTarget | null;
 }
 
 const languageOptions: Array<{ value: CodeLanguage; label: string }> = [
@@ -156,6 +158,7 @@ const editorTheme = EditorView.theme({
 export default function CodeMirrorEditor(props: Props) {
   let hostElement: HTMLDivElement | undefined;
   let lastNoteId: string | undefined;
+  let lastRevealKey = "";
   const languageSlot = new Compartment();
   const [view, setView] = createSignal<EditorView | null>(null);
   const [language, setLanguage] = createSignal<CodeLanguage>(detectLanguage(props.title));
@@ -222,6 +225,28 @@ export default function CodeMirrorEditor(props: Props) {
           annotations: externalValueChange.of(true),
         });
       }
+    },
+  );
+
+  createEffect(
+    () => {
+      const currentView = view();
+      const noteId = props.noteId;
+      const reveal = props.revealTarget;
+      return { currentView, noteId, reveal };
+    },
+    (state) => {
+      if (!state.currentView || !state.reveal) return;
+      const key = `${state.noteId}:${state.reveal.key}`;
+      if (key === lastRevealKey) return;
+      const match = findMarkerOccurrence(state.currentView.state.doc.toString(), state.reveal.marker, state.reveal.occurrence);
+      if (!match) return;
+      lastRevealKey = key;
+      state.currentView.dispatch({
+        selection: { anchor: match.start, head: match.end },
+        effects: EditorView.scrollIntoView(match.start, { y: "center" }),
+      });
+      state.currentView.focus();
     },
   );
 

@@ -1,5 +1,6 @@
 import { createMemo, createSignal, createEffect, onCleanup, For, onSettled, Show } from "solid-js";
-import { APIError, api, DEFAULT_TEXT_NOTE_FONT_SIZE, TEXT_NOTE_FONT_SIZE_MAX, TEXT_NOTE_FONT_SIZE_MIN, type Attachment, type Attribute, type HybridSearchResponse, type HybridSearchResult, type Note, type NoteRecommendations, type SuggestedTag, type NoteSuggestion, type SearchResult, type TreeItem as TreeNodeData } from "./api";
+import { APIError, api, DEFAULT_TEXT_NOTE_FONT_SIZE, TEXT_NOTE_FONT_SIZE_MAX, TEXT_NOTE_FONT_SIZE_MIN, type Attachment, type Attribute, type HybridSearchResponse, type HybridSearchResult, type Note, type NoteRecommendations, type SuggestedTag, type NoteSuggestion, type SearchResult, type TaskItem, type TreeItem as TreeNodeData } from "./api";
+import type { TaskRevealTarget } from "./taskMarkers";
 import TreeItem, { ATTACHMENT_DRAG_MIME, type TreeMenuAnchor } from "./components/TreeItem";
 import RichTextEditor from "./components/RichTextEditor";
 import CodeMirrorEditor from "./components/CodeMirrorEditor";
@@ -140,6 +141,8 @@ export default function App(props: { onLogout?: () => void } = {}) {
   const [attachmentRenameBusy, setAttachmentRenameBusy] = createSignal(false);
   const [imageViewerOpen, setImageViewerOpen] = createSignal(false);
   const [treeMenu, setTreeMenu] = createSignal<TreeMenuAnchor | null>(null);
+  const [pendingAttachmentNoteId, setPendingAttachmentNoteId] = createSignal<string | null>(null);
+  const [showFloatingDetails, setShowFloatingDetails] = createSignal(false);
   const [pendingDelete, setPendingDelete] = createSignal<{ noteId: string; noteTitle: string } | null>(null);
   const [pendingAttachmentDelete, setPendingAttachmentDelete] = createSignal<Attachment | null>(null);
   const [expandedBranches, setExpandedBranches] = createSignal<Set<string>>(new Set());
@@ -150,12 +153,18 @@ export default function App(props: { onLogout?: () => void } = {}) {
   const [content, setContent] = createSignal("");
   const [richDocument, setRichDocument] = createSignal<import("./api").ProseMirrorDocument | null>(null);
   const [searchQuery, setSearchQuery] = createSignal("");
-  const [sidebarMode, setSidebarMode] = createSignal<"notes" | "search">("notes");
+  const [sidebarMode, setSidebarMode] = createSignal<"notes" | "search" | "tasks">("notes");
   const [mainView, setMainView] = createSignal<"note" | "search">("note");
   const [searchSessions, setSearchSessions] = createSignal<SearchSession[]>([]);
   const [activeSearchId, setActiveSearchId] = createSignal<string | null>(null);
   const activeSearchSession = createMemo(() => searchSessions().find(item => item.id === activeSearchId()) ?? null);
   let searchSessionSerial = 0;
+  const [tasks, setTasks] = createSignal<TaskItem[]>([]);
+  const [tasksLoading, setTasksLoading] = createSignal(false);
+  const [tasksError, setTasksError] = createSignal("");
+  const [taskReveal, setTaskReveal] = createSignal<TaskRevealTarget | null>(null);
+  let taskRequest = 0;
+  let taskRevealSerial = 0;
   const [busy, setBusy] = createSignal(false);
   const [saveState, setSaveState] = createSignal<"saved" | "dirty" | "saving" | "error" | "conflict">("saved");
   const [conflictRemote, setConflictRemote] = createSignal<Note | null>(null);
@@ -211,6 +220,7 @@ export default function App(props: { onLogout?: () => void } = {}) {
   let noteSession = 0;
   let openRequest = 0;
   let attachmentInput: HTMLInputElement | undefined;
+  let contextAttachmentInput: HTMLInputElement | undefined;
   let searchInput: HTMLInputElement | undefined;
   const [backlinks, setBacklinks] = createSignal<SearchResult[]>([]);
   const [backlinkError, setBacklinkError] = createSignal("");
@@ -606,6 +616,7 @@ export default function App(props: { onLogout?: () => void } = {}) {
           } else {
             setSaveState("dirty");
           }
+          if (sidebarMode() === "tasks") void loadTasks();
         }
       } catch (error) {
         if (session === noteSession && selectedId() === current.id) {
@@ -788,11 +799,12 @@ export default function App(props: { onLogout?: () => void } = {}) {
     }
   }
 
-  async function openNote(id: string, branchId?: string) {
+  async function openNote(id: string, branchId?: string, options?: { preserveSidebar?: boolean; reveal?: TaskRevealTarget }) {
     setMainView("note");
-    setSidebarMode("notes");
+    if (!options?.preserveSidebar) setSidebarMode("notes");
     if (id === selectedId() && !selectedAttachment()) {
       const request = ++openRequest;
+      setTaskReveal(options?.preserveSidebar ? options.reveal ?? null : null);
       await revealNote(id, request, branchId);
       return;
     }
@@ -802,6 +814,7 @@ export default function App(props: { onLogout?: () => void } = {}) {
 
     setMessage("");
     setTreeMenu(null);
+    setShowFloatingDetails(false);
     try {
       const result = await api.note(id);
       const [loadedAttributes, loadedInheritedAttributes] = await Promise.all([
@@ -834,6 +847,7 @@ export default function App(props: { onLogout?: () => void } = {}) {
       void loadTreeAttachments(id);
       setConflictRemote(null);
       setSaveState("saved");
+      setTaskReveal(options?.preserveSidebar ? options.reveal ?? null : null);
       await revealNote(id, request);
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "Não foi possível abrir a nota");
@@ -848,6 +862,8 @@ export default function App(props: { onLogout?: () => void } = {}) {
     noteSession += 1;
     editRevision = 0;
     setTreeMenu(null);
+    setShowFloatingDetails(false);
+    setTaskReveal(null);
     setSelectedId(null);
     recommendationRequest += 1;
     clearRecommendationTimer();
@@ -961,6 +977,7 @@ export default function App(props: { onLogout?: () => void } = {}) {
       ]);
       if (isOpenNote) {
         setNote(null);
+        setShowFloatingDetails(false);
         setSelectedId(null);
         setTitle("");
         setContent("");
@@ -1204,26 +1221,43 @@ export default function App(props: { onLogout?: () => void } = {}) {
     setExpandedBranches((current) => new Set([...current, ...branchIds]));
   }
 
-  async function uploadNoteAttachment(file: File) {
-    const current = note();
-    if (!current || attachmentBusy()) return;
+  async function uploadNoteAttachment(file: File, targetNoteId = note()?.id) {
+    if (!targetNoteId || attachmentBusy()) return;
     setAttachmentBusy(true);
     try {
-      const created = await api.uploadAttachment(current.id, file);
+      const created = await api.uploadAttachment(targetNoteId, file);
       setChildOrderRevision((revision) => revision + 1);
       setAttachmentsByParent((currentMap) => ({
         ...currentMap,
-        [treeKey(current.id)]: [...(currentMap[treeKey(current.id)] ?? []), created],
+        [treeKey(targetNoteId)]: [...(currentMap[treeKey(targetNoteId)] ?? []), created],
       }));
-      expandBranchesForNote(current.id);
+      expandBranchesForNote(targetNoteId);
       await refreshTree();
-      await Promise.all([loadTreePage(current.id, true), loadTreeAttachments(current.id)]);
+      await Promise.all([loadTreePage(targetNoteId, true), loadTreeAttachments(targetNoteId)]);
       setMessage(`"${created.fileName}" foi anexado como nota de arquivo.`);
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "Não foi possível anexar o arquivo");
     } finally {
       setAttachmentBusy(false);
     }
+  }
+
+  function requestUploadToNote(noteId: string) {
+    setTreeMenu(null);
+    setPendingAttachmentNoteId(noteId);
+    contextAttachmentInput?.click();
+  }
+
+  function handleNoteScroll(event: Event) {
+    const container = event.currentTarget as HTMLElement;
+    const header = container.querySelector<HTMLElement>(".note-header, .drawing-title-bar");
+    const containerRect = container.getBoundingClientRect();
+    const headerRect = header?.getBoundingClientRect();
+    if (headerRect && containerRect.height > 0 && headerRect.height > 0) {
+      setShowFloatingDetails(headerRect.bottom <= containerRect.top + 8);
+      return;
+    }
+    setShowFloatingDetails(container.scrollTop > 120);
   }
 
   function requestDeleteAttachment(item: Attachment) {
@@ -1404,6 +1438,44 @@ export default function App(props: { onLogout?: () => void } = {}) {
     searchInput?.focus();
   }
 
+  async function loadTasks() {
+    const request = ++taskRequest;
+    setTasksLoading(true);
+    setTasksError("");
+    try {
+      const result = await api.tasks();
+      if (request !== taskRequest) return;
+      setTasks(result);
+    } catch (error) {
+      if (request !== taskRequest) return;
+      setTasksError(error instanceof Error ? error.message : "Falha ao carregar tarefas");
+    } finally {
+      if (request === taskRequest) setTasksLoading(false);
+    }
+  }
+
+  async function openTask(task: TaskItem) {
+    const reveal: TaskRevealTarget = {
+      key: `${Date.now()}-${++taskRevealSerial}`,
+      marker: task.marker,
+      occurrence: task.occurrence,
+    };
+    await openNote(task.noteId, undefined, { preserveSidebar: true, reveal });
+  }
+
+  function taskExcerptParts(task: TaskItem): { text: string; marker?: boolean }[] {
+    const needle = `${task.marker}:`;
+    const index = task.excerpt.indexOf(needle);
+    if (index < 0) return [{ text: task.excerpt }];
+    const parts: { text: string; marker?: boolean }[] = [];
+    if (index > 0) parts.push({ text: task.excerpt.slice(0, index) });
+    parts.push({ text: needle, marker: true });
+    if (index + needle.length < task.excerpt.length) {
+      parts.push({ text: task.excerpt.slice(index + needle.length) });
+    }
+    return parts;
+  }
+
   async function runMenuAction(action: () => Promise<void> | void) {
     let pending: Promise<void> | void;
     try {
@@ -1442,6 +1514,13 @@ export default function App(props: { onLogout?: () => void } = {}) {
       window.removeEventListener("resize", closeMenuOnResize);
     };
   });
+
+  function toggleInspector() {
+    const next = !inspectorOpen();
+    setInspectorOpen(next);
+    const id = selectedId();
+    if (id) persistStoredBoolean(`notes-core.inspector-open.${id}`, next);
+  }
 
   function renderNoteActions() {
     return (
@@ -1485,12 +1564,7 @@ export default function App(props: { onLogout?: () => void } = {}) {
           type="button"
           title="Mostrar ou ocultar detalhes da nota"
           aria-pressed={inspectorOpen() ? "true" : "false"}
-          onClick={() => {
-            const next = !inspectorOpen();
-            setInspectorOpen(next);
-            const id = selectedId();
-            if (id) persistStoredBoolean(`notes-core.inspector-open.${id}`, next);
-          }}
+          onClick={toggleInspector}
         >
           <Icon name="panel-right" size={14} /><span>Detalhes</span>
         </button>
@@ -1560,6 +1634,9 @@ export default function App(props: { onLogout?: () => void } = {}) {
             if (currentId) loadNoteRecommendations(currentId);
           }}
           onTextNoteFontSizeChange={(size) => setTextNoteFontSize(clampTextNoteFontSize(size))}
+          onTaskMarkersChange={() => {
+            if (sidebarMode() === "tasks") void loadTasks();
+          }}
         />
       </Show>
 
@@ -1574,16 +1651,24 @@ export default function App(props: { onLogout?: () => void } = {}) {
                   onClick={() => { setSidebarMode("notes"); if (mainView() === "search") setMainView("note"); }}>Notas</button>
                 <button type="button" role="tab" aria-selected={sidebarMode() === "search" ? "true" : "false"} class={sidebarMode() === "search" ? "sidebar-mode-tab active" : "sidebar-mode-tab"}
                   onClick={() => { setSidebarMode("search"); if (activeSearchId()) setMainView("search"); }}>Pesquisas</button>
+                <button type="button" role="tab" aria-selected={sidebarMode() === "tasks" ? "true" : "false"} class={sidebarMode() === "tasks" ? "sidebar-mode-tab active" : "sidebar-mode-tab"}
+                  onClick={() => { setSidebarMode("tasks"); if (mainView() === "search") setMainView("note"); void loadTasks(); }}>Tarefas</button>
               </div>
               <Show when={sidebarMode() === "notes"}>
                 <button class="icon-button" type="button" title="Nova nota" aria-label="Nova nota" disabled={busy()} onClick={() => setNewNoteTarget({ parentId: null })}>
                   <Icon name="plus" size={15} />
                 </button>
               </Show>
+              <Show when={sidebarMode() === "tasks"}>
+                <button class="icon-button" type="button" title="Atualizar tarefas" aria-label="Atualizar tarefas" disabled={tasksLoading()} onClick={() => void loadTasks()}>
+                  <Icon name="restore" size={15} />
+                </button>
+              </Show>
             </div>
           </div>
 
           <Show when={sidebarMode() === "search"} fallback={<>
+            <Show when={sidebarMode() === "tasks"} fallback={<>
               <div
                 class="section-caption tree-root-target"
                 onDragOver={(event) => event.preventDefault()}
@@ -1702,6 +1787,56 @@ export default function App(props: { onLogout?: () => void } = {}) {
               </div>
             </>
           }>
+            <div class="task-panel">
+              <div class="section-caption task-panel-caption">
+                <span>Marcações</span>
+                <Show when={!tasksLoading() && !tasksError()}>
+                  <span class="task-count">{tasks().length}</span>
+                </Show>
+              </div>
+              <Show when={tasksLoading()} fallback={
+                <Show when={tasksError()} fallback={
+                  <Show when={tasks().length > 0} fallback={
+                    <p class="search-session-empty">Nenhuma marcação encontrada nas notas.</p>
+                  }>
+                    <div class="task-list">
+                      <For each={tasks()}>
+                        {(task) => (
+                          <button
+                            type="button"
+                            class="task-item"
+                            title={`${task.noteTitle} — ${task.marker}:`}
+                            onClick={() => void openTask(task)}
+                          >
+                            <span class="task-item-heading">
+                              <span class="task-marker-badge">{task.marker}:</span>
+                              <span class="task-note-title">{task.noteTitle}</span>
+                            </span>
+                            <span class="task-excerpt">
+                              <For each={taskExcerptParts(task)}>
+                                {(part) => part.marker
+                                  ? <mark class="task-marker-highlight">{part.text}</mark>
+                                  : <span>{part.text}</span>}
+                              </For>
+                            </span>
+                          </button>
+                        )}
+                      </For>
+                    </div>
+                  </Show>
+                }>
+                  <p class="task-error" role="alert">{tasksError()}</p>
+                </Show>
+              }>
+                <div class="task-loading" role="status">
+                  <span class="search-loading-spinner" />
+                  <span>Procurando marcações…</span>
+                </div>
+              </Show>
+            </div>
+          </Show>
+          </>
+          }>
             <div class="search-session-list">
               <Show when={searchSessions().length > 0} fallback={
                 <p class="search-session-empty">Suas consultas aparecerão aqui.</p>
@@ -1757,7 +1892,7 @@ export default function App(props: { onLogout?: () => void } = {}) {
 
                 </div>
               }>
-                <article class={note()?.type === "drawing" ? `note-editor drawing-note${drawingExpanded() ? " drawing-expanded" : ""}` : note()?.type === "mindmap" ? `note-editor mindmap-note${drawingExpanded() ? " mindmap-expanded" : ""}` : note()?.type === "spreadsheet" ? "note-editor spreadsheet-note" : note()?.type === "code" ? "note-editor code-note" : "note-editor"}>
+                <article onScroll={handleNoteScroll} class={note()?.type === "drawing" ? `note-editor drawing-note${drawingExpanded() ? " drawing-expanded" : ""}` : note()?.type === "mindmap" ? `note-editor mindmap-note${drawingExpanded() ? " mindmap-expanded" : ""}` : note()?.type === "spreadsheet" ? "note-editor spreadsheet-note" : note()?.type === "code" ? "note-editor code-note" : "note-editor"}>
                   <Show when={note()?.type === "drawing"}>
                     <NoteTitleBar
                       title={title()}
@@ -1822,6 +1957,7 @@ export default function App(props: { onLogout?: () => void } = {}) {
                         title={title()}
                         value={content()}
                         onChange={(value) => { setContent(value); markDirty(); }}
+                        revealTarget={taskReveal()}
                       />
                     </Show>
                   }>
@@ -1834,6 +1970,7 @@ export default function App(props: { onLogout?: () => void } = {}) {
                       text={content()}
                       onChange={(document) => { setRichDocument(document); markDirty(); }}
                       onError={(error) => setMessage(error)}
+                      revealTarget={taskReveal()}
                     />
                     </>
                     </Show>
@@ -1869,8 +2006,29 @@ export default function App(props: { onLogout?: () => void } = {}) {
                       }
                     >
                       <div class="file-note-header-info">
-                        <Show when={renamingAttachment()} fallback={<h1 class="file-note-title">{attachment().fileName}</h1>}>
+                        <Show
+                          when={renamingAttachment()}
+                          fallback={
+                            <h1 class="file-note-title">
+                              <button
+                                class="file-note-title-button"
+                                type="button"
+                                title="Clique para renomear"
+                                onClick={() => startRenamingAttachment(attachment())}
+                              >
+                                {attachment().fileName}
+                              </button>
+                            </h1>
+                          }
+                        >
                           <input
+                            ref={(element) => {
+                              queueMicrotask(() => {
+                                if (document.activeElement === element) return;
+                                element.focus();
+                                element.select();
+                              });
+                            }}
                             class="ds-input file-note-rename-input"
                             aria-label="Nome do anexo"
                             value={attachmentNameDraft()}
@@ -1916,28 +2074,22 @@ export default function App(props: { onLogout?: () => void } = {}) {
                       </div>
                       <div class="file-note-actions">
                         <Show when={message()}><span class="save-message">{message()}</span></Show>
-                        <Show when={renamingAttachment()} fallback={
-                          <>
-                            <button class="button button-ghost" type="button" onClick={() => startRenamingAttachment(attachment())}>
-                              <Icon name="edit" size={14} /><span>Renomear</span>
-                            </button>
-                            <Show when={attachment().mediaType.startsWith("image/")}>
-                              <button
-                                class="button button-ghost"
-                                type="button"
-                                title="Ver imagem ampliada em tela cheia"
-                                onClick={() => setImageViewerOpen(true)}
-                              >
-                                <Icon name="maximize" size={14} /><span>Ampliar</span>
-                              </button>
-                            </Show>
-                          </>
-                        }>
+                        <Show when={renamingAttachment()}>
                           <button class="button button-primary" type="button" disabled={attachmentRenameBusy()} onClick={() => void saveAttachmentName()}>
                             <Icon name="check" size={14} /><span>Salvar nome</span>
                           </button>
                           <button class="button button-ghost" type="button" disabled={attachmentRenameBusy()} onClick={cancelRenamingAttachment}>
                             Cancelar
+                          </button>
+                        </Show>
+                        <Show when={attachment().mediaType.startsWith("image/")}>
+                          <button
+                            class="button button-ghost"
+                            type="button"
+                            title="Ver imagem ampliada em tela cheia"
+                            onClick={() => setImageViewerOpen(true)}
+                          >
+                            <Icon name="maximize" size={14} /><span>Ampliar</span>
                           </button>
                         </Show>
                         <button class="button button-ghost danger" type="button" disabled={attachmentRenameBusy()} onClick={() => requestDeleteAttachment(attachment())}>
@@ -2058,6 +2210,19 @@ export default function App(props: { onLogout?: () => void } = {}) {
                   </section>
                 )}
               </Show>
+            </Show>
+            <Show when={mainView() === "note" && note() && !selectedAttachment() && showFloatingDetails()}>
+              <button
+                class={inspectorOpen() ? "button button-ghost floating-details-button active" : "button button-ghost floating-details-button"}
+                type="button"
+                title="Mostrar ou ocultar detalhes da nota"
+                aria-label="Mostrar ou ocultar detalhes da nota"
+                aria-pressed={inspectorOpen() ? "true" : "false"}
+                onClick={toggleInspector}
+              >
+                <Icon name="panel-right" size={16} />
+                <span>Detalhes</span>
+              </button>
             </Show>
           </main>
 
@@ -2306,13 +2471,23 @@ export default function App(props: { onLogout?: () => void } = {}) {
               aria-label={`Ações de ${menu().node.title}`}
               style={{
                 left: `${Math.max(8, Math.min(menu().x - 212, window.innerWidth - 224))}px`,
-                top: `${Math.max(8, Math.min(menu().y, window.innerHeight - 252))}px`,
+                top: `${Math.max(8, Math.min(menu().y, window.innerHeight - 292))}px`,
               }}
               onPointerDown={(event) => event.stopPropagation()}
             >
               <div class="context-menu-title">{menu().node.title}</div>
               <button class="context-menu-item" type="button" role="menuitem" onClick={() => void runMenuAction(() => createTreeChild(menu().node.noteId, menu().node.branchId))}>
                 <Icon name="plus" size={14} /><span>Nova subnota</span>
+              </button>
+              <button
+                class="context-menu-item"
+                type="button"
+                role="menuitem"
+                title="Anexar um arquivo a esta nota"
+                disabled={attachmentBusy()}
+                onClick={() => requestUploadToNote(menu().node.noteId)}
+              >
+                <Icon name="upload" size={14} /><span>Anexar arquivo</span>
               </button>
               <Show when={selectedId() && selectedId() !== menu().node.noteId}>
                 <div class="context-menu-divider" />
@@ -2346,6 +2521,22 @@ export default function App(props: { onLogout?: () => void } = {}) {
           </div>
         )}
       </Show>
+
+      <input
+        ref={contextAttachmentInput}
+        class="visually-hidden-input"
+        type="file"
+        tabindex="-1"
+        aria-hidden="true"
+        onChange={(event) => {
+          const input = event.currentTarget;
+          const selected = input.files?.[0];
+          const targetNoteId = pendingAttachmentNoteId();
+          input.value = "";
+          setPendingAttachmentNoteId(null);
+          if (selected && targetNoteId) void uploadNoteAttachment(selected, targetNoteId);
+        }}
+      />
 
       <Show when={message() && !note() && !selectedAttachment()}>
         <div class="toast" role="status">{message()}</div>

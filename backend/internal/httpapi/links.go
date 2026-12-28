@@ -8,13 +8,15 @@ import (
 	"errors"
 	"net/http"
 	"time"
+
+	"example.com/notes-core/backend/internal/notetext"
 )
 
 // updateLinksToNote rewrites the visible text of every internalLink mark that
 // points to noteID, so links stored in other documents follow title changes.
 func (s *Server) updateLinksToNote(ctx context.Context, tx *sql.Tx, noteID, title string) error {
 	rows, err := tx.QueryContext(ctx, `
-		SELECT id, document_json FROM notes
+		SELECT id, type, document_json FROM notes
 		WHERE document_json IS NOT NULL
 		AND EXISTS (
 			SELECT 1 FROM json_tree(notes.document_json) j
@@ -29,12 +31,13 @@ func (s *Server) updateLinksToNote(ctx context.Context, tx *sql.Tx, noteID, titl
 
 	type linkedNote struct {
 		id       string
+		noteType string
 		document string
 	}
 	var candidates []linkedNote
 	for rows.Next() {
 		var item linkedNote
-		if err := rows.Scan(&item.id, &item.document); err != nil {
+		if err := rows.Scan(&item.id, &item.noteType, &item.document); err != nil {
 			rows.Close()
 			return err
 		}
@@ -62,8 +65,8 @@ func (s *Server) updateLinksToNote(ctx context.Context, tx *sql.Tx, noteID, titl
 			return err
 		}
 		if _, err := tx.ExecContext(ctx, `
-			UPDATE notes SET content = ?, document_json = ?, updated_at = ? WHERE id = ?
-		`, projection, string(validated), updatedAt, candidate.id); err != nil {
+			UPDATE notes SET content = ?, document_json = ?, search_content = ?, updated_at = ? WHERE id = ?
+		`, projection, string(validated), notetext.Extract(candidate.noteType, projection), updatedAt, candidate.id); err != nil {
 			return err
 		}
 	}
