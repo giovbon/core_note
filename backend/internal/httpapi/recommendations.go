@@ -59,9 +59,13 @@ type tagScore struct {
 func (s *Server) noteRecommendations(w http.ResponseWriter, r *http.Request) {
 	noteID := r.PathValue("id")
 	var noteType, noteContent string
+	var hasLabels bool
 	err := s.db.QueryRowContext(r.Context(),
-		`SELECT type, content FROM notes WHERE id = ? AND is_deleted = 0`, noteID,
-	).Scan(&noteType, &noteContent)
+		`SELECT n.type, n.content,
+		        EXISTS(SELECT 1 FROM attributes a WHERE a.note_id = n.id AND a.kind = 'label'
+		               AND (trim(a.name) <> '' OR trim(a.value) <> ''))
+		 FROM notes n WHERE n.id = ? AND n.is_deleted = 0`, noteID,
+	).Scan(&noteType, &noteContent, &hasLabels)
 	if errors.Is(err, sql.ErrNoRows) {
 		writeError(w, http.StatusNotFound, "note_not_found", "Note not found")
 		return
@@ -77,7 +81,7 @@ func (s *Server) noteRecommendations(w http.ResponseWriter, r *http.Request) {
 	}
 	relatedLimit := int(settings.MaxRelatedNotes)
 
-	if !semantic.HasMeaningfulContent(noteType, noteContent) {
+	if !semantic.HasMeaningfulContent(noteType, noteContent) && !hasLabels {
 		writeJSON(w, http.StatusOK, NoteRecommendations{
 			Status: "ready", RelatedNotes: []RelatedNote{}, SuggestedTags: []SuggestedTag{},
 			IndexedNotes: s.countIndexedNotes(r),
@@ -134,7 +138,7 @@ func (s *Server) noteRecommendations(w http.ResponseWriter, r *http.Request) {
 	}
 
 	rows, err := s.db.QueryContext(r.Context(), `
-		SELECT n.id, n.title, n.type, n.content, e.vector
+		SELECT n.id, n.title, n.type, e.vector
 		FROM notes n
 		JOIN note_embeddings e ON e.note_id = n.id
 		WHERE n.id <> ? AND n.is_deleted = 0
@@ -148,17 +152,13 @@ func (s *Server) noteRecommendations(w http.ResponseWriter, r *http.Request) {
 	scored := make([]scoredRelatedNote, 0)
 	for rows.Next() {
 		var candidate scoredRelatedNote
-		var content string
 		var blob []byte
-		if err := rows.Scan(&candidate.NoteID, &candidate.Title, &candidate.Type, &content, &blob); err != nil {
+		if err := rows.Scan(&candidate.NoteID, &candidate.Title, &candidate.Type, &blob); err != nil {
 			rows.Close()
 			writeError(w, http.StatusInternalServerError, "database_error", "Could not read related note embeddings")
 			return
 		}
-		if !semantic.HasMeaningfulContent(candidate.Type, content) {
-			continue
-		}
-		vector, valid := semantic.DecodeVector(blob, semantic.Dimensions)
+			vector, valid := semantic.DecodeVector(blob, semantic.Dimensions)
 		if !valid {
 			continue
 		}
@@ -226,7 +226,6 @@ func (s *Server) countIndexedNotes(r *http.Request) int {
 		JOIN notes n ON n.id = e.note_id
 		WHERE n.is_deleted = 0 AND e.model_id = ?
 		  AND e.dimensions = ? AND e.note_updated_at = n.updated_at
-		  AND trim(n.content, char(9, 10, 13, 32)) <> ''
 	`, semantic.ModelID, semantic.Dimensions).Scan(&count); err != nil {
 		return 0
 	}
