@@ -236,8 +236,8 @@ func TestWorkerProcessIsReusedAcrossBatches(t *testing.T) {
 
 func TestWorkerProcessRestartsAfterCrashBetweenBatches(t *testing.T) {
 	db := openIndexerTestDB(t)
-	first := noteSnapshot{ID: "note-a", Title: "Nota A", Content: "primeiro corpo", UpdatedAt: "2025-01-01"}
-	second := noteSnapshot{ID: "note-b", Title: "Nota B", Content: "segundo corpo", UpdatedAt: "2025-01-02"}
+	first := noteSnapshot{ID: "note-a", Title: "Nota A", Type: "text", Content: "primeiro corpo", UpdatedAt: "2025-01-01"}
+	second := noteSnapshot{ID: "note-b", Title: "Nota B", Type: "text", Content: "segundo corpo", UpdatedAt: "2025-01-02"}
 	insertIndexerNote(t, db, first)
 	insertIndexerNote(t, db, second)
 
@@ -276,7 +276,7 @@ func TestWorkerProcessRestartsAfterCrashBetweenBatches(t *testing.T) {
 
 func TestWorkerProcessTimeoutKillsAndResetsWorker(t *testing.T) {
 	db := openIndexerTestDB(t)
-	note := noteSnapshot{ID: "note-a", Title: "Nota A", Content: "corpo", UpdatedAt: "2025-01-01"}
+	note := noteSnapshot{ID: "note-a", Title: "Nota A", Type: "text", Content: "corpo", UpdatedAt: "2025-01-01"}
 	insertIndexerNote(t, db, note)
 
 	indexer := &Indexer{
@@ -308,7 +308,7 @@ func TestWorkerProcessTimeoutKillsAndResetsWorker(t *testing.T) {
 
 func TestWorkerProcessReportsStderrOnFailure(t *testing.T) {
 	db := openIndexerTestDB(t)
-	note := noteSnapshot{ID: "note-a", Title: "Nota A", Content: "corpo", UpdatedAt: "2025-01-01"}
+	note := noteSnapshot{ID: "note-a", Title: "Nota A", Type: "text", Content: "corpo", UpdatedAt: "2025-01-01"}
 	insertIndexerNote(t, db, note)
 
 	indexer := &Indexer{
