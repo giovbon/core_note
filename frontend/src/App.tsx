@@ -1410,9 +1410,9 @@ export default function App(props: { onLogout?: () => void } = {}) {
           <div class="sidebar-head">
             <div class="sidebar-heading">
               <div class="sidebar-mode-switch" role="tablist" aria-label="Modo da barra lateral">
-                <button type="button" aria-pressed={sidebarMode() === "notes"} class={sidebarMode() === "notes" ? "sidebar-mode-tab active" : "sidebar-mode-tab"}
+                <button type="button"  class={sidebarMode() === "notes" ? "sidebar-mode-tab active" : "sidebar-mode-tab"}
                   onClick={() => { setSidebarMode("notes"); if (mainView() === "search") setMainView("note"); }}>Notas</button>
-                <button type="button" aria-pressed={sidebarMode() === "search"} class={sidebarMode() === "search" ? "sidebar-mode-tab active" : "sidebar-mode-tab"}
+                <button type="button"  class={sidebarMode() === "search" ? "sidebar-mode-tab active" : "sidebar-mode-tab"}
                   onClick={() => { setSidebarMode("search"); if (activeSearchId()) setMainView("search"); }}>Pesquisas</button>
               </div>
               <Show when={sidebarMode() === "notes"}>
