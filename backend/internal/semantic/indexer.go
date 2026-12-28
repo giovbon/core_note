@@ -89,12 +89,18 @@ func (e *workerTimeoutError) Error() string {
 	return fmt.Sprintf("embedding worker timed out after %s", e.timeout)
 }
 
+type NoteAttribute struct {
+	Name  string
+	Value string
+}
+
 type noteSnapshot struct {
-	ID        string
-	Title     string
-	Type      string
-	Content   string
-	UpdatedAt string
+	ID         string
+	Title      string
+	Type       string
+	Content    string
+	Attributes []NoteAttribute
+	UpdatedAt  string
 }
 
 type workerRequest struct {
@@ -225,16 +231,60 @@ func (i *Indexer) pendingBatch() ([]noteSnapshot, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
 	notes := make([]noteSnapshot, 0, batchSize)
 	for rows.Next() {
 		var note noteSnapshot
 		if err := rows.Scan(&note.ID, &note.Title, &note.Type, &note.Content, &note.UpdatedAt); err != nil {
+			rows.Close()
 			return nil, err
 		}
 		notes = append(notes, note)
 	}
-	return notes, rows.Err()
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return nil, err
+	}
+	rows.Close()
+	if len(notes) == 0 {
+		return notes, nil
+	}
+
+	// Load local labels in a second bounded query. Attributes are deliberately
+	// local to the note: inherited labels describe its parent context, not its
+	// own content, and would require descendant-wide invalidation.
+	args := make([]any, 0, len(notes))
+	placeholders := make([]string, 0, len(notes))
+	byID := make(map[string]int, len(notes))
+	for index, note := range notes {
+		args = append(args, note.ID)
+		placeholders = append(placeholders, "?")
+		byID[note.ID] = index
+	}
+	attributeRows, err := i.db.Query(
+		`SELECT note_id, name, value
+		 FROM attributes
+		 WHERE kind = 'label' AND note_id IN (`+strings.Join(placeholders, ",")+`)
+		 ORDER BY note_id, position, name`,
+		args...,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer attributeRows.Close()
+	for attributeRows.Next() {
+		var noteID string
+		var attribute NoteAttribute
+		if err := attributeRows.Scan(&noteID, &attribute.Name, &attribute.Value); err != nil {
+			return nil, err
+		}
+		if index, ok := byID[noteID]; ok {
+			notes[index].Attributes = append(notes[index].Attributes, attribute)
+		}
+	}
+	if err := attributeRows.Err(); err != nil {
+		return nil, err
+	}
+	return notes, nil
 }
 
 func startWorkerSession(path string) (*workerSession, error) {
@@ -405,7 +455,7 @@ func readLineLimited(reader *bufio.Reader, limit int) ([]byte, error) {
 func (i *Indexer) processBatch(notes []noteSnapshot) error {
 	indexable := make([]noteSnapshot, 0, len(notes))
 	for _, note := range notes {
-		if HasMeaningfulContent(note.Type, note.Content) {
+		if HasMeaningfulContent(note.Type, note.Content, note.Attributes) {
 			indexable = append(indexable, note)
 		}
 	}
@@ -472,7 +522,7 @@ func (i *Indexer) processBatch(notes []noteSnapshot) error {
 		if currentUpdatedAt != note.UpdatedAt {
 			continue
 		}
-		if !HasMeaningfulContent(note.Type, note.Content) {
+		if !HasMeaningfulContent(note.Type, note.Content, note.Attributes) {
 			// Notes without body text must not feed recommendations. Remove any
 			// stale embedding and remember this version so it is not retried.
 			if _, err := tx.Exec(`DELETE FROM note_embeddings WHERE note_id = ?`, note.ID); err != nil {
@@ -516,15 +566,54 @@ func (i *Indexer) processBatch(notes []noteSnapshot) error {
 	return nil
 }
 
-// HasMeaningfulContent reports whether a note has body text to index. Titles
-// alone are not enough: embedding them produces vectors for empty notes that
-// then show up as unrelated recommendations.
-func HasMeaningfulContent(noteType, content string) bool {
-	return noteBody(noteType, content) != ""
+// HasMeaningfulContent reports whether a note has body text or descriptive
+// local labels. Titles alone are not enough to create a useful vector.
+func HasMeaningfulContent(noteType, content string, attributes ...[]NoteAttribute) bool {
+	if noteBody(noteType, content) != "" {
+		return true
+	}
+	if len(attributes) == 0 {
+		return false
+	}
+	for _, attribute := range attributes[0] {
+		if strings.TrimSpace(attribute.Name) != "" || strings.TrimSpace(attribute.Value) != "" {
+			return true
+		}
+	}
+	return false
 }
 
 func noteBody(noteType, content string) string {
 	return extractNoteBody(noteType, content)
+}
+
+func embeddingText(note noteSnapshot) string {
+	var builder strings.Builder
+	builder.WriteString("Título: ")
+	builder.WriteString(strings.TrimSpace(note.Title))
+	builder.WriteString("\nTipo: ")
+	builder.WriteString(strings.TrimSpace(note.Type))
+	if len(note.Attributes) > 0 {
+		builder.WriteString("\n\nMetadados:")
+		for _, attribute := range note.Attributes {
+			name := strings.TrimSpace(attribute.Name)
+			value := strings.TrimSpace(attribute.Value)
+			if name == "" && value == "" {
+				continue
+			}
+			builder.WriteString("\n- ")
+			builder.WriteString(name)
+			if value != "" {
+				builder.WriteString(": ")
+				builder.WriteString(value)
+			}
+		}
+	}
+	if body := noteBody(note.Type, note.Content); body != "" {
+		builder.WriteString("\n\nConteúdo:\n")
+		builder.WriteString(body)
+	}
+	return truncateUTF8(builder.String(), maxInputBytes)
 }
 
 func truncateUTF8(value string, maxBytes int) string {
