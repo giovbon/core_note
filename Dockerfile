@@ -8,7 +8,7 @@ COPY backend ./backend
 COPY frontend ./frontend
 RUN cd frontend && npm run build
 
-FROM --platform=$BUILDPLATFORM golang:1.23-alpine AS backend-build
+FROM --platform=$BUILDPLATFORM golang:1.25-alpine AS backend-build
 WORKDIR /src/backend
 COPY backend/go.mod backend/go.sum ./
 RUN go mod download
