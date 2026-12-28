@@ -14,6 +14,18 @@ updates:
       frontend-minor-patch:
         patterns: ["*"]
         update-types: ["minor", "patch"]
+    ignore:
+      # Majors estruturais: exigem migração coordenada e revisão manual.
+      - dependency-name: "typescript"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "react"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "react-dom"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "@types/react"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "@types/react-dom"
+        update-types: ["version-update:semver-major"]
     open-pull-requests-limit: 5
     labels: ["dependencies", "frontend"]
 
@@ -60,6 +72,10 @@ updates:
       - dependency-name: "golang"
       - dependency-name: "rust"
       - dependency-name: "alpine"
+    ignore:
+      # Node 25 não é suportado pelo jsdom atual; aguardar Node 26+.
+      - dependency-name: "node"
+        update-types: ["version-update:semver-major"]
     open-pull-requests-limit: 3
     labels: ["dependencies", "docker"]
 

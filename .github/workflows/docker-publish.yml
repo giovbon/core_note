@@ -10,9 +10,9 @@ on:
 permissions:
   contents: read
 
-# Cancel obsolete image builds when a newer commit arrives.
+# Cancel obsolete image builds only for the same branch/PR.
 concurrency:
-  group: docker-image
+  group: docker-image-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
