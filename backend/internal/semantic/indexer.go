@@ -35,6 +35,7 @@ const (
 )
 
 type Indexer struct {
+	workerMu       sync.Mutex
 	db             *sql.DB
 	workerPath     string
 	wake           chan struct{}
@@ -194,6 +195,8 @@ func (i *Indexer) run() {
 // idle worker should be stopped. Unloading is enabled by default; disabling it
 // in settings keeps the model resident for instant incremental indexing.
 func (i *Indexer) nextIdleWait(now time.Time) time.Duration {
+	i.workerMu.Lock()
+	defer i.workerMu.Unlock()
 	if i.worker == nil || !i.unloadWorkerWhenIdle() {
 		return idlePollInterval
 	}
@@ -207,7 +210,7 @@ func (i *Indexer) nextIdleWait(now time.Time) time.Duration {
 	remaining := timeout - now.Sub(i.lastWorkerUse)
 	if remaining <= 0 {
 		slog.Info("semantic index: unloading idle embedding worker", "idle_timeout", timeout)
-		i.disposeWorker()
+		i.disposeWorkerLocked()
 		i.lastWorkerUse = time.Time{}
 		return idlePollInterval
 	}
@@ -342,6 +345,15 @@ func (w *workerSession) close() {
 }
 
 func (i *Indexer) disposeWorker() {
+	if i == nil {
+		return
+	}
+	i.workerMu.Lock()
+	defer i.workerMu.Unlock()
+	i.disposeWorkerLocked()
+}
+
+func (i *Indexer) disposeWorkerLocked() {
 	if i.worker != nil {
 		i.worker.close()
 		i.worker = nil
@@ -349,6 +361,12 @@ func (i *Indexer) disposeWorker() {
 }
 
 func (i *Indexer) workerRequest(payload []byte) ([]byte, error) {
+	i.workerMu.Lock()
+	defer i.workerMu.Unlock()
+	return i.workerRequestLocked(payload)
+}
+
+func (i *Indexer) workerRequestLocked(payload []byte) ([]byte, error) {
 	timeout := i.requestTimeout
 	if timeout <= 0 {
 		timeout = workerTimeout
@@ -377,6 +395,65 @@ func (i *Indexer) workerRequest(payload []byte) ([]byte, error) {
 		// An already running worker can disappear between batches (for
 		// example, if it was killed externally). Retry once with a fresh one.
 	}
+}
+
+// EmbedTexts asks the shared worker to embed arbitrary query or token text.
+ // It serializes access with background indexing and starts the worker on demand,
+ // so searches also honor the unload-when-idle preference.
+func (i *Indexer) EmbedTexts(texts []string) ([][]float32, error) {
+	if i == nil {
+		return nil, errors.New("semantic embedding worker is unavailable")
+	}
+	if len(texts) == 0 {
+		return [][]float32{}, nil
+	}
+	input := workerRequest{Items: make([]workerInput, 0, len(texts))}
+	for index, text := range texts {
+		text = strings.TrimSpace(text)
+		if text == "" {
+			return nil, fmt.Errorf("embedding text %d is empty", index)
+		}
+		input.Items = append(input.Items, workerInput{ID: fmt.Sprintf("query-%d", index), Text: text})
+	}
+	payload, err := json.Marshal(input)
+	if err != nil {
+		return nil, fmt.Errorf("encode query embedding request: %w", err)
+	}
+	responseBytes, err := i.workerRequest(payload)
+	if err != nil {
+		return nil, err
+	}
+	var response workerResponse
+	if err := json.Unmarshal(responseBytes, &response); err != nil {
+		return nil, fmt.Errorf("decode query embedding response: %w", err)
+	}
+	if response.ModelID != ModelID || response.Dimensions != Dimensions {
+		return nil, fmt.Errorf("embedding worker returned incompatible model %q with %d dimensions", response.ModelID, response.Dimensions)
+	}
+	if len(response.Items) != len(input.Items) {
+		return nil, fmt.Errorf("embedding worker returned %d vectors for %d texts", len(response.Items), len(input.Items))
+	}
+	byID := make(map[string][]float32, len(response.Items))
+	for _, item := range response.Items {
+		if len(item.Embedding) != Dimensions {
+			return nil, fmt.Errorf("embedding for %s has %d dimensions", item.ID, len(item.Embedding))
+		}
+		for _, value := range item.Embedding {
+			if math.IsNaN(float64(value)) || math.IsInf(float64(value), 0) {
+				return nil, fmt.Errorf("embedding for %s contains a non-finite value", item.ID)
+			}
+		}
+		byID[item.ID] = item.Embedding
+	}
+	vectors := make([][]float32, len(input.Items))
+	for index, item := range input.Items {
+		vector, ok := byID[item.ID]
+		if !ok {
+			return nil, fmt.Errorf("embedding worker omitted %s", item.ID)
+		}
+		vectors[index] = vector
+	}
+	return vectors, nil
 }
 
 func (w *workerSession) exchange(payload []byte, timeout time.Duration) ([]byte, error) {
