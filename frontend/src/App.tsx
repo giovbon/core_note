@@ -113,7 +113,7 @@ export default function App(props: { onLogout?: () => void } = {}) {
   const [sidebarWidth, setSidebarWidth] = createSignal(initialSidebarWidth());
   const [sidebarCollapsed, setSidebarCollapsed] = createSignal(initialStoredBoolean(SIDEBAR_COLLAPSED_STORAGE_KEY));
   const [pdfHeaderCollapsed, setPdfHeaderCollapsed] = createSignal(initialStoredBoolean(PDF_HEADER_COLLAPSED_STORAGE_KEY));
-  const [inspectorOpen, setInspectorOpen] = createSignal(typeof window === "undefined" || window.innerWidth >= 1180);
+  const [inspectorOpen, setInspectorOpen] = createSignal(false);
   const [selectedId, setSelectedId] = createSignal<string | null>(null);
   const [selectedBranchId, setSelectedBranchId] = createSignal<string | null>(null);
   const [selectedAttachment, setSelectedAttachment] = createSignal<Attachment | null>(null);
@@ -736,6 +736,7 @@ export default function App(props: { onLogout?: () => void } = {}) {
       cancelAutoSaveTimer();
       noteSession += 1;
       editRevision = 0;
+      setInspectorOpen(false);
       setSelectedAttachment(null);
       setSelectedId(id);
       setNote(result);
@@ -764,6 +765,7 @@ export default function App(props: { onLogout?: () => void } = {}) {
   }
 
   async function openAttachment(item: Attachment) {
+    setInspectorOpen(false);
     ++openRequest;
     if (!(await flushPendingSave())) return;
     cancelAutoSaveTimer();

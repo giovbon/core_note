@@ -5,20 +5,14 @@ type Props = { noteId: string; value: Record<string, unknown>; onChange: (value:
 const printable = (value: unknown) => value == null ? "" : typeof value === "string" ? value : typeof value === "object" ? Array.isArray(value) ? value.join(", ") : stringify(value).trim() : String(value);
 
 export default function FrontmatterEditor(props: Props) {
-  const [collapsed, setCollapsed] = createSignal(false);
-  createEffect(
-    () => props.noteId,
-    (id) => {
-      try { setCollapsed(localStorage.getItem("notes-core.frontmatter-collapsed." + id) === "1"); }
-      catch { setCollapsed(false); }
-    },
-  );
-  function toggleCollapsed() {
-    const next = !collapsed();
-    setCollapsed(next);
-    try { localStorage.setItem("notes-core.frontmatter-collapsed." + props.noteId, next ? "1" : "0"); }
-    catch { /* storage unavailable */ }
-  }
+  const [collapsed, setCollapsed] = createSignal(true);
+  createEffect(() => {
+    props.noteId;
+    setCollapsed(true);
+    setRawMode(false);
+    setAdding(false);
+  });
+  function toggleCollapsed() { setCollapsed(!collapsed()); }
   const [rawMode, setRawMode] = createSignal(false);
   const [raw, setRaw] = createSignal("");
   const [error, setError] = createSignal("");
