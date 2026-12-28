@@ -30,7 +30,7 @@
     "solid-js": "2.0.6",
     "@excalidraw/excalidraw": "0.18.1",
     "react": "18.3.1",
-    "react-dom": "18.3.1",
+    "react-dom": "19.3.1",
     "mind-elixir": "6.0.4",
     "tabulator-tables": "6.3.1",
     "webxtract": "0.0.7",
@@ -45,6 +45,6 @@
     "vite": "8.4.5",
     "vitest": "5.1.2",
     "@types/react": "18.3.33",
-    "@types/react-dom": "18.3.7"
+    "@types/react-dom": "19.3.0"
   }
 }
