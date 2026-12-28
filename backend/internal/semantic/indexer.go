@@ -23,7 +23,8 @@ const (
 	ModelID           = "minishlab/blink-multilingual-64M-int8"
 	Dimensions        = 256
 	batchSize         = 12
-	maxInputBytes     = 16 * 1024
+	maxInputBytes            = 16 * 1024
+	maxEmbeddingMetadataBytes = 2 * 1024
 	workerTimeout     = 10 * time.Minute
 	retryDelay        = 20 * time.Second
 	idlePollInterval  = 30 * time.Second
@@ -593,22 +594,28 @@ func embeddingText(note noteSnapshot) string {
 	builder.WriteString(strings.TrimSpace(note.Title))
 	builder.WriteString("\nTipo: ")
 	builder.WriteString(strings.TrimSpace(note.Type))
-	if len(note.Attributes) > 0 {
-		builder.WriteString("\n\nMetadados:")
-		for _, attribute := range note.Attributes {
-			name := strings.TrimSpace(attribute.Name)
-			value := strings.TrimSpace(attribute.Value)
-			if name == "" && value == "" {
-				continue
-			}
-			builder.WriteString("\n- ")
-			builder.WriteString(name)
-			if value != "" {
-				builder.WriteString(": ")
-				builder.WriteString(value)
-			}
+
+	// Keep labels useful without letting a large metadata set crowd the
+	// actual note text out of the model's fixed input window.
+	var metadata strings.Builder
+	for _, attribute := range note.Attributes {
+		name := strings.TrimSpace(attribute.Name)
+		value := strings.TrimSpace(attribute.Value)
+		if name == "" && value == "" {
+			continue
+		}
+		metadata.WriteString("\n- ")
+		metadata.WriteString(name)
+		if value != "" {
+			metadata.WriteString(": ")
+			metadata.WriteString(value)
 		}
 	}
+	if metadata.Len() > 0 {
+		builder.WriteString("\n\nMetadados:")
+		builder.WriteString(truncateUTF8(metadata.String(), maxEmbeddingMetadataBytes))
+	}
+
 	if body := noteBody(note.Type, note.Content); body != "" {
 		builder.WriteString("\n\nConteúdo:\n")
 		builder.WriteString(body)
