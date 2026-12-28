@@ -69,17 +69,6 @@ func TestNoteRecommendationsUsesNearestNotesAndTheirLabels(t *testing.T) {
 	fartherVector[0], fartherVector[2] = 0.2, 1
 
 	for _, item := range []struct {
-		note Note
-		vec  []float32
-	}{
-		{current, currentVector},
-		{nearest, nearestVector},
-		{farther, fartherVector},
-	} {
-		insertTestEmbedding(t, db, item.note, item.vec)
-	}
-
-	for _, item := range []struct {
 		noteID string
 		name   string
 		value  string
@@ -94,6 +83,17 @@ func TestNoteRecommendationsUsesNearestNotesAndTheirLabels(t *testing.T) {
 		if response.Code != http.StatusCreated {
 			t.Fatalf("create tag %q: status %d, body %s", item.name, response.Code, response.Body.String())
 		}
+	}
+
+	for _, item := range []struct {
+		note Note
+		vec  []float32
+	}{
+		{current, currentVector},
+		{nearest, nearestVector},
+		{farther, fartherVector},
+	} {
+		insertTestEmbedding(t, db, item.note, item.vec)
 	}
 
 	response := doJSONRequest(t, handler, http.MethodGet, "/api/notes/"+current.ID+"/recommendations", nil)
@@ -257,14 +257,14 @@ func TestNoteRecommendationsIgnoreWeakBestMatch(t *testing.T) {
 	otherVector := make([]float32, semantic.Dimensions)
 	currentVector[0] = 1
 	otherVector[0], otherVector[1] = 0.1, 0.99
-	insertTestEmbedding(t, db, current, currentVector)
-	insertTestEmbedding(t, db, other, otherVector)
 	response := doJSONRequest(t, handler, http.MethodPost, "/api/notes/"+other.ID+"/attributes", map[string]any{
 		"name": "assunto-fraco", "value": "",
 	})
 	if response.Code != http.StatusCreated {
 		t.Fatalf("create weak-match tag: status %d, body %s", response.Code, response.Body.String())
 	}
+	insertTestEmbedding(t, db, current, currentVector)
+	insertTestEmbedding(t, db, other, otherVector)
 
 	response = doJSONRequest(t, handler, http.MethodGet, "/api/notes/"+current.ID+"/recommendations", nil)
 	if response.Code != http.StatusOK {
