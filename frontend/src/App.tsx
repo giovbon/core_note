@@ -1469,6 +1469,16 @@ export default function App(props: { onLogout?: () => void } = {}) {
                         input.value = "";
                       }}
                     />
+                    <Show when={saveState() === "conflict"} fallback={
+                      <>
+                        <button class="button button-ghost danger" type="button" title="Excluir permanentemente a nota" onClick={deleteCurrentNote}>
+                          <Icon name="trash" size={14} /><span>Excluir</span>
+                        </button>
+                      </>
+                    }>
+                      <button class="button button-ghost" type="button" onClick={useRemoteVersion}>Usar versão remota</button>
+                      <button class="button button-primary" type="button" onClick={keepLocalVersion}>Manter minha versão</button>
+                    </Show>
                     <button
                       class={inspectorOpen() ? "button button-ghost active" : "button button-ghost"}
                       type="button"
@@ -1478,19 +1488,6 @@ export default function App(props: { onLogout?: () => void } = {}) {
                     >
                       <Icon name="panel-right" size={14} /><span>Detalhes</span>
                     </button>
-                    <Show when={saveState() === "conflict"} fallback={
-                      <>
-                        <button class="button button-ghost danger" type="button" title="Excluir permanentemente a nota" onClick={deleteCurrentNote}>
-                          <Icon name="trash" size={14} /><span>Excluir</span>
-                        </button>
-                        <button class="button button-primary" type="button" disabled={saveState() === "saved" || saveState() === "saving"} onClick={saveNote}>
-                          Salvar agora
-                        </button>
-                      </>
-                    }>
-                      <button class="button button-ghost" type="button" onClick={useRemoteVersion}>Usar versão remota</button>
-                      <button class="button button-primary" type="button" onClick={keepLocalVersion}>Manter minha versão</button>
-                    </Show>
                   </div>
                 </div>
                 <article class={note()?.type === "drawing" ? `note-editor drawing-note${drawingExpanded() ? " drawing-expanded" : ""}` : note()?.type === "mindmap" ? `note-editor mindmap-note${drawingExpanded() ? " mindmap-expanded" : ""}` : note()?.type === "spreadsheet" ? "note-editor spreadsheet-note" : note()?.type === "code" ? "note-editor code-note" : "note-editor"}>

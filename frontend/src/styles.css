@@ -1298,7 +1298,7 @@ kbd {
 .settings-actions { display: flex; justify-content: flex-end; gap: 8px; padding: 12px 20px; border-top: 1px solid var(--border); }
 
 
-.frontmatter-panel{margin:18px 0 22px;border:1px solid var(--border);border-radius:9px;background:var(--panel);overflow:hidden}
+.frontmatter-panel{box-sizing:border-box;width:100%;margin:18px auto 22px;border:1px solid var(--border);border-radius:9px;background:var(--panel);overflow:hidden}
 .frontmatter-header{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:38px;padding:4px 10px;border-bottom:1px solid var(--border)}
 .frontmatter-collapse{display:flex;align-items:center;gap:8px;padding:4px 0;border:0;color:var(--text-soft);background:transparent;font:inherit;font-size:12px;cursor:pointer}
 .frontmatter-count{display:grid;min-width:18px;height:18px;place-items:center;border-radius:10px;color:var(--muted);background:var(--panel-3);font-size:10px}
