@@ -1045,20 +1045,51 @@ export default function App(props: { onLogout?: () => void } = {}) {
     event.preventDefault();
     const current = note();
     const name = attributeName().trim();
+    const rawValue = attributeValue().trim();
     if (!current || !name) return;
+
+    const isTagsAttribute = name.toLocaleLowerCase() === "tags";
+    const values = isTagsAttribute
+      ? [...new Map(rawValue.split(",").map((value) => value.trim()).filter(Boolean)
+          .map((value) => [value.toLocaleLowerCase(), value])).values()]
+      : [rawValue];
+
+    if (isTagsAttribute && values.length === 0) return;
+
     try {
-      const created = await api.createAttribute(current.id, {
-        name,
-        value: attributeValue().trim(),
-        isInheritable: attributeInheritable(),
-      });
-      setAttributes((items) => [...items, created]);
-      setAttributeName("");
-      setAttributeValue("");
-      setAttributeInheritable(false);
-      loadNoteRecommendations(current.id);
-      setMessage("Atributo adicionado");
+      const created: Attribute[] = [];
+      for (const value of values) {
+        const duplicate = isTagsAttribute && attributes().some((item) =>
+          item.name.trim().toLocaleLowerCase() === name.toLocaleLowerCase() &&
+          item.value.trim().toLocaleLowerCase() === value.toLocaleLowerCase(),
+        );
+        if (duplicate) continue;
+        created.push(await api.createAttribute(current.id, {
+          name,
+          value,
+          isInheritable: attributeInheritable(),
+        }));
+      }
+
+      if (selectedId() === current.id && created.length > 0) {
+        setAttributes((items) => [...items, ...created]);
+        loadNoteRecommendations(current.id);
+      }
+      if (created.length === 0 && isTagsAttribute) {
+        setMessage("Todas as tags informadas já existem");
+      } else {
+        setAttributeName("");
+        setAttributeValue("");
+        setAttributeInheritable(false);
+        setMessage(isTagsAttribute
+          ? `${created.length} tag(s) adicionada(s)`
+          : "Atributo adicionado");
+      }
     } catch (error) {
+      if (selectedId() === current.id) {
+        if (created.length > 0) setAttributes((items) => [...items, ...created]);
+        loadNoteRecommendations(current.id);
+      }
       setMessage(error instanceof Error ? error.message : "Não foi possível adicionar o atributo");
     }
   }
