@@ -156,6 +156,7 @@ func (s *Server) createNote(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "database_error", "Could not save note")
 		return
 	}
+	s.indexer.Wake()
 
 	note := Note{ID: id, Title: req.Title, Type: req.Type, MIME: defaultMIME(req.Type), Content: req.Content, Document: document, DocumentVersion: currentDocumentVersion, CreatedAt: now, UpdatedAt: now}
 	writeJSON(w, http.StatusCreated, note)
@@ -283,6 +284,7 @@ func (s *Server) updateNote(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "database_error", "Could not save note update")
 		return
 	}
+	s.indexer.Wake()
 	s.getNote(w, r)
 }
 

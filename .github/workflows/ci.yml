@@ -59,6 +59,19 @@ jobs:
         working-directory: frontend
         run: npm run build
 
+  embeddings:
+    name: Rust Model2Vec worker
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Check Rust formatting
+        run: cargo fmt --manifest-path embedding-worker/Cargo.toml -- --check
+      - name: Check worker
+        run: cargo check --manifest-path embedding-worker/Cargo.toml
+      - name: Test worker
+        run: cargo test --manifest-path embedding-worker/Cargo.toml
+
   scripts:
     name: Shell syntax
     runs-on: ubuntu-latest

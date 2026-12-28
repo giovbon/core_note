@@ -15,6 +15,24 @@ export interface NoteSuggestion {
   title: string;
   type: string;
 }
+export interface RelatedNote {
+  noteId: string;
+  title: string;
+  type: string;
+}
+
+export interface SuggestedTag {
+  name: string;
+  value: string;
+  noteCount: number;
+}
+
+export interface NoteRecommendations {
+  status: "ready" | "indexing" | "unavailable" | "error";
+  relatedNotes: RelatedNote[];
+  suggestedTags: SuggestedTag[];
+  indexedNotes: number;
+}
 
 export type NoteView = "list" | "grid";
 
@@ -337,6 +355,9 @@ export const api = {
   },
   attributes(noteId: string): Promise<Attribute[]> {
     return requestAll<Attribute>(`/api/notes/${encodeURIComponent(noteId)}/attributes`);
+  },
+  noteRecommendations(noteId: string): Promise<NoteRecommendations> {
+    return request<NoteRecommendations>(`/api/notes/${encodeURIComponent(noteId)}/recommendations`);
   },
   inheritedAttributes(noteId: string): Promise<InheritedAttribute[]> {
     return requestAll<InheritedAttribute>(`/api/notes/${encodeURIComponent(noteId)}/inherited-attributes`);

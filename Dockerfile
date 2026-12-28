@@ -20,12 +20,25 @@ RUN CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} \
     go build -trimpath -buildvcs=false -ldflags="-s -w" \
     -o /out/notes-core ./cmd/server
 
+FROM --platform=$TARGETPLATFORM rust:1.88-alpine AS embeddings-build
+RUN apk add --no-cache build-base ca-certificates
+WORKDIR /src/embedding-worker
+COPY embedding-worker/Cargo.toml ./
+COPY embedding-worker/src ./src
+RUN cargo build --release
+
 FROM alpine:3.22 AS runtime
-RUN addgroup -S -g 10001 notes \
+RUN apk add --no-cache ca-certificates \
+    && update-ca-certificates \
+    && addgroup -S -g 10001 notes \
     && adduser -S -D -H -u 10001 -G notes notes \
     && mkdir -p /data \
     && chown -R 10001:10001 /data
+
+ENV HOME=/data \
+    HF_HOME=/data/.cache/huggingface
 COPY --from=backend-build --chown=10001:10001 /out/notes-core /usr/local/bin/notes-core
+COPY --from=embeddings-build --chown=10001:10001 /src/embedding-worker/target/release/notes-embeddings /usr/local/bin/notes-embeddings
 
 USER 10001:10001
 EXPOSE 8080

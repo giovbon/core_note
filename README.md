@@ -10,12 +10,14 @@ Uma reconstrução independente, browser-only, inspirada no modelo funcional do 
 - **Banco:** SQLite via `modernc.org/sqlite` (sem CGO), WAL e FTS5.
 - **Frontend:** SolidJS 2 + TypeScript + Vite.
 - **Editores:** TipTap 3 para notas de texto e CodeMirror 6 para notas de código, ambos integrados diretamente ao SolidJS.
-- **Sem:** Electron, Capacitor, mobile, IA, serviços externos ou servidor de busca separado.
+- **Semântica local:** worker Rust com `model2vec-rs` e `blink-multilingual-64M-int8`; gera embeddings para notas relacionadas e sugestões de tags, armazenados no próprio SQLite.
+- **Sem:** Electron, Capacitor, mobile, IA generativa, APIs externas de IA ou servidor de busca separado.
 
 ## Requisitos
 
 - Go 1.23 ou superior.
 - Node.js 22.12 ou superior e npm.
+- Rust 1.88+ e Cargo são opcionais no desenvolvimento local; necessários para compilar o worker semântico. A imagem Docker já inclui o worker.
 
 ## Desenvolvimento no WSL Ubuntu
 
@@ -26,7 +28,7 @@ chmod +x run.sh   # somente na primeira execução, se necessário
 ./run.sh
 ```
 
-O script automatiza a preparação e a inicialização: verifica Go e Node.js, cria uma senha aleatória em `.run/auth.env` (permissão `600`, ignorado pelo Git), executa `go mod tidy`, instala as dependências npm quando necessário, compila o backend com autenticação, inicia o servidor Go e o Vite, aguarda os health checks e tenta abrir o navegador. A senha fica disponível em `.run/auth.env`; consulte com `cat .run/auth.env`. Pressione `Ctrl+C` para encerrar os dois processos.
+O script automatiza a preparação e a inicialização: verifica Go e Node.js, cria uma senha aleatória em `.run/auth.env` (permissão `600`, ignorado pelo Git), executa `go mod tidy`, instala as dependências npm quando necessário e compila o worker Rust quando Cargo 1.88+ está disponível. Depois compila o backend com autenticação, inicia o servidor Go e o Vite, aguarda os health checks e tenta abrir o navegador. Sem Rust/Cargo, o aplicativo inicia normalmente, mas as recomendações semânticas ficam desativadas. A senha fica disponível em `.run/auth.env`; consulte com `cat .run/auth.env`. Pressione `Ctrl+C` para encerrar os dois processos.
 
 Endereços padrão:
 
@@ -40,6 +42,7 @@ Variáveis opcionais:
 NO_BROWSER=1 ./run.sh                         # não abre o navegador
 NOTES_DB="$HOME/notes.db" ./run.sh           # define outro arquivo SQLite
 # No binário integrado, -blobs define o diretório dos anexos; por padrão fica ao lado do banco.
+NOTES_EMBEDDING_WORKER=off ./run.sh       # desativa explicitamente a indexação semântica
 ```
 
 Requisitos: Go 1.23+, Node.js 22.12+ e npm. No WSL, prefira manter o projeto no filesystem Linux (por exemplo, `~/projects/notes-core`) em vez de `/mnt/c/...`, pois operações de arquivos tendem a ser mais rápidas.
@@ -118,6 +121,7 @@ Defina a variável no ambiente do serviço (por exemplo, em um arquivo de ambien
 ## O que já funciona
 
 - Criar notas na raiz ou como filhas de outra nota.
+- Notas relacionadas e sugestões de tags por similaridade semântica local. Um vetor por nota é atualizado em segundo plano; o worker é executado em lotes e libera a RAM ao terminar. O modelo é baixado do Hugging Face no primeiro uso e seu cache fica em `~/.cache/huggingface` localmente ou em `/data/.cache/huggingface` no Docker.
 - Abrir e editar notas com autossalvamento após 800 ms sem digitação; o botão Salvar agora continua disponível para gravação imediata.
 - Controle otimista de versão: gravações baseadas em conteúdo desatualizado são rejeitadas e permitem escolher entre manter a versão local ou carregar a versão remota.
 - Árvore hierárquica virtualizada: filhos carregados ao expandir, páginas adicionais buscadas perto do fim da lista e somente as linhas visíveis (com pequena margem) renderizadas no DOM. A barra lateral pode ser recolhida pelo botão no topo, é redimensionável e tanto a largura quanto o estado recolhido ficam salvos no navegador.

@@ -310,6 +310,19 @@ else
   log "node_modules já está instalado; pulando npm install."
 fi
 
+if command -v cargo >/dev/null 2>&1 && command -v rustc >/dev/null 2>&1; then
+  RUST_VERSION="$(rustc --version | awk '{print $2}')"
+  if version_ge "$RUST_VERSION" "1.88.0"; then
+    log "Compilando o worker semântico Rust (Model2Vec)..."
+    cargo build --manifest-path "$ROOT/embedding-worker/Cargo.toml" --release
+    install -m 755 "$ROOT/embedding-worker/target/release/notes-embeddings" "$RUN_DIR/notes-embeddings"
+  else
+    warn "Rust 1.88+ é necessário para os recursos semânticos (encontrado: $RUST_VERSION). O restante do app continuará funcionando."
+  fi
+else
+  warn "Cargo/Rust não encontrado; recomendações semânticas ficarão desativadas neste ambiente. O restante do app continuará funcionando."
+fi
+
 log "Compilando o servidor Go..."
 (
   cd "$BACKEND_DIR"

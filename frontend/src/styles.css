@@ -1314,3 +1314,67 @@ kbd {
 .frontmatter-raw{display:block;min-height:130px;margin:12px;width:calc(100% - 24px);resize:vertical;font:12px/1.6 ui-monospace,SFMono-Regular,Menlo,monospace}
 .frontmatter-error{margin:0 12px 12px;color:var(--danger);font-size:11px}
 
+
+
+/* Lightweight semantic recommendations in the note inspector. */
+.semantic-section { padding-top: 18px; border-top: 1px solid var(--border); }
+.semantic-note-list { display: flex; flex-direction: column; gap: 3px; margin-top: 9px; }
+.semantic-note {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  padding: 7px 8px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  color: var(--text-soft);
+  background: transparent;
+  font: inherit;
+  font-size: 11.5px;
+  text-align: left;
+  cursor: pointer;
+}
+.semantic-note > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.semantic-note > svg { flex: 0 0 auto; color: var(--muted-2); }
+.semantic-note:hover { border-color: var(--border); color: var(--text); background: var(--bg-elevated); }
+.semantic-tags-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 16px;
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.semantic-tag-list { display: flex; flex-direction: column; gap: 4px; margin-top: 8px; }
+.semantic-tag {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  padding: 5px 6px 5px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--text-soft);
+  background: var(--bg-elevated);
+  font-size: 11px;
+}
+.semantic-tag-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.semantic-tag-count { color: var(--muted-2); font-size: 9px; }
+.semantic-tag-add {
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  color: var(--accent);
+  background: transparent;
+  cursor: pointer;
+}
+.semantic-tag-add:hover { background: var(--panel-3); }

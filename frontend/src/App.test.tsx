@@ -35,6 +35,7 @@ vi.mock("./api", async (importOriginal) => {
       deleteAttribute: vi.fn(),
       search: vi.fn(),
       suggestNotes: vi.fn(),
+      noteRecommendations: vi.fn(),
       uploadInlineImage: vi.fn(),
     },
   };
@@ -114,6 +115,7 @@ function setupDefaults() {
   vi.mocked(api.inheritedAttributes).mockResolvedValue([] as InheritedAttribute[]);
   vi.mocked(api.backlinks).mockResolvedValue([] as SearchResult[]);
   vi.mocked(api.links).mockResolvedValue([] as SearchResult[]);
+  vi.mocked(api.noteRecommendations).mockResolvedValue({ status: "unavailable", relatedNotes: [], suggestedTags: [], indexedNotes: 0 });
   vi.mocked(api.attachmentsAt).mockResolvedValue([] as Attachment[]);
 }
 

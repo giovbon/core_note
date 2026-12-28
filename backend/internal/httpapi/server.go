@@ -15,6 +15,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"example.com/notes-core/backend/internal/semantic"
 )
 
 const maxRequestBodyBytes = 8 << 20
@@ -26,6 +28,7 @@ type Server struct {
 	blobDir string
 	blobMu  sync.Mutex
 	auth    *authManager
+	indexer *semantic.Indexer
 }
 
 func New(db *sql.DB, static fs.FS) http.Handler {
@@ -35,7 +38,7 @@ func New(db *sql.DB, static fs.FS) http.Handler {
 // NewWithBlobDir configures the filesystem directory used for content-addressed
 // attachment data. Keep this directory together with the SQLite database in backups.
 func NewWithBlobDir(db *sql.DB, static fs.FS, blobDir string) http.Handler {
-	return newServerHandler(db, static, blobDir, nil)
+	return newServerHandler(db, static, blobDir, nil, "")
 }
 
 // NewWithBlobDirAndAuth enables single-password sessions when password is not
@@ -49,14 +52,26 @@ func NewWithBlobDirAndAuth(db *sql.DB, static fs.FS, blobDir, password string) (
 			return nil, err
 		}
 	}
-	return newServerHandler(db, static, blobDir, auth), nil
+	return newServerHandler(db, static, blobDir, auth, ""), nil
 }
 
-func newServerHandler(db *sql.DB, static fs.FS, blobDir string, auth *authManager) http.Handler {
+// NewWithBlobDirAndAuthAndEmbeddingWorker enables semantic recommendations when
+// workerPath points to the optional Rust Model2Vec executable.
+func NewWithBlobDirAndAuthAndEmbeddingWorker(db *sql.DB, static fs.FS, blobDir, password, workerPath string) (http.Handler, error) {
+	var auth *authManager
+	if password != "" {
+		var err error
+		auth, err = newAuthManager(password)
+		if err != nil { return nil, err }
+	}
+	return newServerHandler(db, static, blobDir, auth, workerPath), nil
+}
+
+func newServerHandler(db *sql.DB, static fs.FS, blobDir string, auth *authManager, workerPath string) http.Handler {
 	if strings.TrimSpace(blobDir) == "" {
 		blobDir = filepath.Join("data", "blobs")
 	}
-	s := &Server{db: db, static: static, mux: http.NewServeMux(), blobDir: blobDir, auth: auth}
+	s := &Server{db: db, static: static, mux: http.NewServeMux(), blobDir: blobDir, auth: auth, indexer: semantic.NewIndexer(db, workerPath)}
 	s.routes()
 	go s.runInlineImageCleanupLoop()
 	var handler http.Handler = s.mux
@@ -76,6 +91,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("PUT /api/settings", s.updateSettings)
 	s.mux.HandleFunc("GET /api/tree", s.tree)
 	s.mux.HandleFunc("GET /api/notes/{id}/path", s.notePath)
+	s.mux.HandleFunc("GET /api/notes/{id}/recommendations", s.noteRecommendations)
 	s.mux.HandleFunc("GET /api/notes/{id}", s.getNote)
 	s.mux.HandleFunc("GET /api/notes/{id}/view", s.getNoteView)
 	s.mux.HandleFunc("PUT /api/notes/{id}/view", s.setNoteView)

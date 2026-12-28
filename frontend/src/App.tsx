@@ -1682,6 +1682,60 @@ export default function App(props: { onLogout?: () => void } = {}) {
                   </form>
                 </section>
 
+                <section class="inspector-section semantic-section">
+                  <div class="attributes-heading">
+                    <span>Notas relacionadas</span>
+                    <span class="attribute-count">{noteRecommendations()?.relatedNotes.length ?? 0}</span>
+                  </div>
+                  <Show when={recommendationError()}>
+                    <p class="attributes-empty">{recommendationError()}</p>
+                  </Show>
+                  <Show when={noteRecommendations()?.status === "indexing"}>
+                    <p class="attributes-empty">Preparando relações entre notas…</p>
+                  </Show>
+                  <Show when={noteRecommendations()?.status === "unavailable"}>
+                    <p class="attributes-empty">Indexação semântica indisponível. Verifique se o worker está instalado.</p>
+                  </Show>
+                  <Show when={noteRecommendations()?.status === "error"}>
+                    <p class="attributes-empty">Não foi possível indexar as notas. Consulte o log do servidor.</p>
+                  </Show>
+                  <Show when={noteRecommendations()?.status === "ready"}>
+                    <Show when={(noteRecommendations()?.relatedNotes.length ?? 0) > 0} fallback={<p class="attributes-empty">Ainda não há notas semelhantes.</p>}>
+                      <div class="semantic-note-list">
+                        <For each={noteRecommendations()?.relatedNotes ?? []}>
+                          {(item) => (
+                            <button type="button" class="semantic-note" onClick={() => void openNote(item.noteId)}>
+                              <Icon name={item.type === "code" ? "code" : item.type === "drawing" ? "image" : item.type === "spreadsheet" ? "table" : "file-text"} size={13} />
+                              <span>{item.title}</span>
+                            </button>
+                          )}
+                        </For>
+                      </div>
+                    </Show>
+                  </Show>
+                  <div class="semantic-tags-heading">
+                    <span>Tags sugeridas</span>
+                    <span class="attribute-count">{noteRecommendations()?.suggestedTags.length ?? 0}</span>
+                  </div>
+                  <Show when={noteRecommendations()?.status === "ready" && (noteRecommendations()?.suggestedTags.length ?? 0) > 0}>
+                    <div class="semantic-tag-list">
+                      <For each={noteRecommendations()?.suggestedTags ?? []}>
+                        {(tag) => (
+                          <div class="semantic-tag">
+                            <span class="semantic-tag-name">{tag.name}{tag.value ? `: ${tag.value}` : ""}</span>
+                            <span class="semantic-tag-count" title={`Usada em ${tag.noteCount} notas semelhantes`}>{tag.noteCount}</span>
+                            <button type="button" class="semantic-tag-add" title="Adicionar esta tag" aria-label={`Adicionar tag ${tag.name}`} onClick={() => void addSuggestedTag(tag)}>
+                              <Icon name="plus" size={12} />
+                            </button>
+                          </div>
+                        )}
+                      </For>
+                    </div>
+                  </Show>
+                  <Show when={noteRecommendations()?.status === "ready" && (noteRecommendations()?.suggestedTags.length ?? 0) === 0}>
+                    <p class="attributes-empty">Nenhuma tag para sugerir.</p>
+                  </Show>
+                </section>
                 <section class="inspector-section">
                   <div class="attributes-heading">
                     <span>Herdados dos ancestrais</span>
