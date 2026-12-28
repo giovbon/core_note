@@ -1587,7 +1587,7 @@ export default function App(props: { onLogout?: () => void } = {}) {
                       <MindMapEditor value={content()} title={title()} onChange={(value) => { setContent(value); markDirty(); }} onError={setMessage} />
                     )}</Show>
                   </Show>
-                  <Show when={note()?.type !== "code" && note()?.type !== "drawing" && note()?.type !== "spreadsheet" && note()?.type !== "mindmap" && note()?.id ? `${note()!.id}:${childOrderRevision()}` : undefined} keyed>{(key) => <ChildNotes id={key.slice(0, key.lastIndexOf(":"))} titleOverrides={titleOverrides} onOpen={(child) => void openNote(child)} />}</Show>
+                  <Show when={note()?.id ? `${note()!.id}:${childOrderRevision()}` : undefined} keyed>{(key) => <ChildNotes id={key.slice(0, key.lastIndexOf(":"))} titleOverrides={titleOverrides} onOpen={(child) => void openNote(child)} />}</Show>
                 </article>
               </Show>
             }>
