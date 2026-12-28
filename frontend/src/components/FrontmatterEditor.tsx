@@ -6,18 +6,20 @@ const printable = (value: unknown) => value == null ? "" : typeof value === "str
 
 export default function FrontmatterEditor(props: Props) {
   const [collapsed, setCollapsed] = createSignal(true);
-  createEffect(() => {
-    props.noteId;
-    setCollapsed(true);
-    setRawMode(false);
-    setAdding(false);
-  });
-  function toggleCollapsed() { setCollapsed(!collapsed()); }
   const [rawMode, setRawMode] = createSignal(false);
   const [raw, setRaw] = createSignal("");
   const [error, setError] = createSignal("");
   const [newKey, setNewKey] = createSignal("");
   const [adding, setAdding] = createSignal(false);
+  createEffect(
+    () => props.noteId,
+    () => {
+      setCollapsed(true);
+      setRawMode(false);
+      setAdding(false);
+    },
+  );
+  function toggleCollapsed() { setCollapsed(!collapsed()); }
   const entries = createMemo(() => Object.entries(props.value));
   const update = (key: string, value: unknown) => props.onChange({ ...props.value, [key]: value });
   const remove = (key: string) => { const next = { ...props.value }; delete next[key]; props.onChange(next); };

@@ -3,6 +3,10 @@ import { render } from "@solidjs/web";
 import App from "./App";
 import { APIError, api, type Attachment, type Attribute, type InheritedAttribute, type Note, type SearchResult, type TreeItem } from "./api";
 
+// Excalidraw é pesado e importa módulos ESM sem extensão que o Node do Vitest
+// não resolve; nos testes de fluxo da nota o editor de desenho não é exercitado.
+vi.mock("./components/DrawingEditor", () => ({ default: () => null }));
+
 vi.mock("./api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./api")>();
   return {
