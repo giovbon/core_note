@@ -70,7 +70,7 @@ require_command wc
 
 GO_VERSION="$(go env GOVERSION | sed 's/^go//')"
 NODE_VERSION="$(node --version | sed 's/^v//')"
-version_ge "$GO_VERSION" "1.23.0" || fail "Go 1.23+ é necessário (encontrado: $GO_VERSION)."
+version_ge "$GO_VERSION" "1.26.0" || fail "Go 1.26+ é necessário (encontrado: $GO_VERSION)."
 version_ge "$NODE_VERSION" "22.22.2" || fail "Node.js 22.22.2+ é necessário (encontrado: $NODE_VERSION)."
 
 case "$ROOT" in
