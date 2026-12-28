@@ -44,8 +44,8 @@ func TestSemanticWorkerIdleSettingsDefaultsAndPersistence(t *testing.T) {
 	}
 
 	defaults := read()
-	if defaults.MaxAttachmentMiB != 16 || !defaults.UnloadSemanticWorkerWhenIdle {
-		t.Fatalf("default settings = %#v, want 16 MiB and idle unload enabled", defaults)
+	if defaults.MaxAttachmentMiB != 16 || defaults.MaxRelatedNotes != 6 || !defaults.UnloadSemanticWorkerWhenIdle {
+		t.Fatalf("default settings = %#v, want 16 MiB, 6 related notes and idle unload enabled", defaults)
 	}
 
 	// Older clients that only send maxAttachmentMiB must keep the default.
@@ -54,8 +54,21 @@ func TestSemanticWorkerIdleSettingsDefaultsAndPersistence(t *testing.T) {
 		t.Fatalf("save attachment limit: %d %s", recorder.Code, recorder.Body.String())
 	}
 	saved := read()
-	if saved.MaxAttachmentMiB != 8 || !saved.UnloadSemanticWorkerWhenIdle {
-		t.Fatalf("partial update changed idle unload default: %#v", saved)
+	if saved.MaxAttachmentMiB != 8 || saved.MaxRelatedNotes != 6 || !saved.UnloadSemanticWorkerWhenIdle {
+		t.Fatalf("partial update changed other defaults: %#v", saved)
+	}
+
+	recorder = call(http.MethodPut, `{"maxAttachmentMiB":8,"maxRelatedNotes":12}`)
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("save related notes limit: %d %s", recorder.Code, recorder.Body.String())
+	}
+	if got := read().MaxRelatedNotes; got != 12 {
+		t.Fatalf("related notes limit = %d, want 12", got)
+	}
+	for _, invalid := range []string{`{"maxAttachmentMiB":8,"maxRelatedNotes":2}`, `{"maxAttachmentMiB":8,"maxRelatedNotes":16}`} {
+		if recorder = call(http.MethodPut, invalid); recorder.Code != http.StatusBadRequest {
+			t.Fatalf("invalid related notes setting %s: %d", invalid, recorder.Code)
+		}
 	}
 
 	recorder = call(http.MethodPut, `{"maxAttachmentMiB":8,"unloadSemanticWorkerWhenIdle":false}`)
