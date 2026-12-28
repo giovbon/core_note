@@ -32,7 +32,7 @@ COPY embedding-worker/src ./src
 # Touch the sources so Cargo replaces the stub binary instead of reusing it.
 RUN find src -type f -exec touch {} + && cargo build --locked --release
 
-FROM alpine:3.22 AS runtime
+FROM alpine:3.24 AS runtime
 RUN apk add --no-cache ca-certificates \
     && update-ca-certificates \
     && addgroup -S -g 10001 notes \
