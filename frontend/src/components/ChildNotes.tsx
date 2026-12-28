@@ -66,29 +66,35 @@ export default function ChildNotes(props: { id: string; titleOverrides?: () => R
     }
   }
 
-  return <section class="child-notes" aria-label="Notas filhas">
-    <div class="child-notes-header">
-      <span>Notas filhas <small>({total()})</small></span>
-    </div>
-    <Show when={error()}><p role="alert">{error()} <button type="button" class="link-button" onClick={() => void load()}>Tentar novamente</button></p></Show>
-    <Show when={ready()}>
-      <div class="child-notes-items child-view-list">
-        <For each={items()}>{item =>
-          <button type="button" class="child-note" onClick={() => props.onOpen(item.noteId)}>
-            <span class="child-note-icon"><Icon name={noteIcon(item.type)} size={16} /></span>
-            <strong class="child-note-title">{(props.titleOverrides?.()[item.noteId] ?? item.title) || "Sem título"}</strong>
-          </button>
-        }</For>
-        <For each={attachments()}>{file =>
-          <a class="child-note" href={api.attachmentDownloadUrl(file.id)} download={file.fileName}>
-            <span class="child-note-icon"><Icon name="paperclip" size={16} /></span>
-            <strong class="child-note-title">{file.fileName}</strong>
-            <small class="child-note-meta">Anexo · {Math.ceil(file.size / 1024)} KB</small>
-          </a>
-        }</For>
-      </div>
-      <Show when={items().length < total()}><button type="button" class="button button-ghost" disabled={loading()} onClick={() => void more()}>{loading() ? "Carregando…" : "Carregar mais"}</button></Show>
+  return <>
+    <Show when={error() && !ready()}>
+      <p class="attributes-empty" role="alert">{error()} <button type="button" class="link-button" onClick={() => void load()}>Tentar novamente</button></p>
     </Show>
-    <Show when={loading() && !ready()}><p class="child-note-meta">Carregando notas…</p></Show>
-  </section>;
+    <Show when={ready() && (items().length > 0 || attachments().length > 0)}>
+      <section class="child-notes" aria-label="Notas filhas">
+        <Show when={total() > 0}>
+          <div class="child-notes-header">
+            <span>Notas filhas <small>({total()})</small></span>
+          </div>
+        </Show>
+        <Show when={error()}><p role="alert">{error()} <button type="button" class="link-button" onClick={() => void load()}>Tentar novamente</button></p></Show>
+        <div class="child-notes-items child-view-list">
+          <For each={items()}>{item =>
+            <button type="button" class="child-note" onClick={() => props.onOpen(item.noteId)}>
+              <span class="child-note-icon"><Icon name={noteIcon(item.type)} size={16} /></span>
+              <strong class="child-note-title">{(props.titleOverrides?.()[item.noteId] ?? item.title) || "Sem título"}</strong>
+            </button>
+          }</For>
+          <For each={attachments()}>{file =>
+            <a class="child-note" href={api.attachmentDownloadUrl(file.id)} download={file.fileName}>
+              <span class="child-note-icon"><Icon name="paperclip" size={16} /></span>
+              <strong class="child-note-title">{file.fileName}</strong>
+              <small class="child-note-meta">Anexo · {Math.ceil(file.size / 1024)} KB</small>
+            </a>
+          }</For>
+        </div>
+        <Show when={items().length < total()}><button type="button" class="button button-ghost" disabled={loading()} onClick={() => void more()}>{loading() ? "Carregando…" : "Carregar mais"}</button></Show>
+      </section>
+    </Show>
+  </>;
 }
