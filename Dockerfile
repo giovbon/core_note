@@ -25,7 +25,7 @@ RUN apk add --no-cache build-base ca-certificates
 WORKDIR /src/embedding-worker
 COPY embedding-worker/Cargo.toml embedding-worker/Cargo.lock ./
 # Compile dependencies in a separate cached layer. Source edits then rebuild only the worker crate.
-RUN mkdir src && printf 'fn main() {}\\n' > src/main.rs && cargo build --release
+RUN mkdir src && printf '%s\n' 'fn main() {}' > src/main.rs && cargo build --release
 RUN rm -rf src
 COPY embedding-worker/src ./src
 RUN cargo build --release
