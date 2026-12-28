@@ -58,6 +58,49 @@ O benchmark concorrente é somente de leitura. Ele ajuda a avaliar contenção d
 A árvore já carrega filhos sob demanda e a API tem paginação. O benchmark mede o custo no banco, não o tempo de renderização do DOM; a decisão sobre virtualização da interface deve ser feita separadamente com uma biblioteca grande e medição no navegador.
 
 
+## Worker de embeddings (Rust)
+
+O backend mantém um processo `notes-embeddings --serve` vivo e troca uma requisição JSON por linha com ele. O modelo `blink-multilingual-64M-int8` é carregado uma única vez; lotes seguintes só tokenizam e agregam os vetores. O modo antigo de uma execução por lote continua disponível sem `--serve` e é usado pelos testes unitários Rust.
+
+Antes, cada lote de 12 notas iniciava um novo processo, lia e decodificava ~64 MB de pesos (cerca de 200 MB de RSS) e recarregava o tokenizador. Em um lote típico isso custava quase 1 s mesmo para notas pequenas; uma edição de nota disparava o mesmo custo. Agora o primeiro lote paga a carga do modelo e os seguintes custam apenas a codificação e o IPC.
+
+O backend reinicia o worker automaticamente se o processo morrer entre lotes, encerra e recria o processo em caso de timeout e limita o stderr capturado. `NOTES_EMBEDDING_WORKER=off` desativa a indexação semântica. A decisão troca memória residente estável (~130 MB, com pico de ~200 MB na carga do modelo) por uma grande redução na latência de indexação.
+
+Por padrão, o worker é encerrado após 5 minutos sem uso, devolvendo os ~130 MB ao sistema; a primeira edição depois disso paga novamente a carga do modelo (~0,8 s). O usuário pode desativar esse comportamento em **Configurações → Semântica** (chave `unload_semantic_worker_when_idle` em `app_settings`), mantendo o modelo sempre em memória.
+
+### Executar o benchmark
+
+O benchmark usa o binário real e o cache local do modelo; ele é ignorado automaticamente se o binário ou o modelo não estiverem presentes, e nunca baixa o modelo. Ele também cria apenas um SQLite temporário em `testing.B.TempDir()`.
+
+~~~bash
+make bench-embeddings
+~~~
+
+Ou diretamente:
+
+~~~bash
+cd backend
+go test -run '^$' -bench '^BenchmarkEmbeddingPipeline$' -benchmem -benchtime=3x ./internal/semantic
+~~~
+
+O benchmark compara:
+
+- **OneShotProcess:** inicia um processo novo por lote de 12 notas (~2,5 KB por nota).
+- **PersistentWorker:** reutiliza o worker já carregado para o mesmo lote.
+- **ProcessBatchWithSQLite:** fluxo completo do indexador, incluindo JSON, validação dos vetores e upsert transacional no SQLite.
+
+Em uma execução local com Intel Core i3-5005U (2 núcleos/4 threads), em 28/12/2026, `-benchtime=3x` apresentou aproximadamente:
+
+| Cenário | Tempo por lote de 12 notas |
+|---|---:|
+| Processo novo por lote | 820 ms |
+| Worker persistente | 0,84 ms |
+| Indexador completo com SQLite | 4,69 ms |
+
+A primeira requisição ao worker persistente ainda leva cerca de 0,8 s para carregar o modelo. Os valores variam com CPU, cache de disco e versão do modelo; use-os para comparar mudanças no mesmo equipamento, não como meta fixa.
+
+Os testes Go usam um worker falso para verificar reutilização do processo, recuperação após queda, timeout e repasse de erro do stderr. Os testes Rust cobrem validação do protocolo e leitura de linhas delimitadas.
+
 ## Árvore virtualizada no frontend
 
 A árvore usa uma lista plana dos ramos atualmente expandidos, mas mantém carregamento hierárquico sob demanda. Cada endpoint de filhos retorna uma página de até 200 itens; a interface busca a próxima página quando o último item carregado daquele conjunto se aproxima da região visível. O DOM contém somente a janela de linhas na posição de rolagem atual, mais dez linhas de margem em cada direção. A altura de linha é fixa em 32 px para que a posição virtual seja calculada sem medir cada elemento.

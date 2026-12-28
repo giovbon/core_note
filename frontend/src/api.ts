@@ -130,6 +130,7 @@ export interface Attribute {
 
 export interface AppSettings {
   maxAttachmentMiB: number;
+  unloadSemanticWorkerWhenIdle: boolean;
 }
 
 export interface AuthStatus {

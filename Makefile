@@ -1,7 +1,7 @@
 APP=notes-core
 DB?=./data/notes.db
 
-.PHONY: dev build test test-backend test-frontend test-e2e bench tidy
+.PHONY: dev build test test-backend test-frontend test-rust test-e2e bench bench-embeddings tidy
 
 dev:
 	./run.sh
@@ -21,10 +21,17 @@ test-backend:
 test-frontend:
 	cd frontend && npm test
 
-test: test-backend test-frontend
+test-rust:
+	cargo test --manifest-path embedding-worker/Cargo.toml
+
+test: test-backend test-frontend test-rust
 
 test-e2e:
 	cd frontend && npm run test:e2e
 
 bench:
 	cd backend && go test -run '^$$' -bench '^BenchmarkSQLiteReadPaths$$' -benchmem -benchtime=2s ./internal/database
+
+bench-embeddings:
+	cd embedding-worker && cargo build --release
+	cd backend && go test -run '^$$' -bench '^BenchmarkEmbeddingPipeline$$' -benchmem -benchtime=1s ./internal/semantic

@@ -1,0 +1,90 @@
+package httpapi
+
+import (
+	"bytes"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"testing"
+
+	"example.com/notes-core/backend/internal/database"
+	"example.com/notes-core/backend/internal/semantic"
+)
+
+func TestSemanticWorkerIdleSettingsDefaultsAndPersistence(t *testing.T) {
+	db, err := database.Open(filepath.Join(t.TempDir(), "settings.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	handler := NewWithBlobDir(db, nil, filepath.Join(t.TempDir(), "blobs"))
+
+	call := func(method, body string) *httptest.ResponseRecorder {
+		t.Helper()
+		request := httptest.NewRequest(method, "/api/settings", bytes.NewBufferString(body))
+		if body != "" {
+			request.Header.Set("Content-Type", "application/json")
+		}
+		recorder := httptest.NewRecorder()
+		handler.ServeHTTP(recorder, request)
+		return recorder
+	}
+	read := func() appSettings {
+		t.Helper()
+		recorder := call(http.MethodGet, "")
+		if recorder.Code != http.StatusOK {
+			t.Fatalf("GET settings: %d %s", recorder.Code, recorder.Body.String())
+		}
+		var settings appSettings
+		if err := json.Unmarshal(recorder.Body.Bytes(), &settings); err != nil {
+			t.Fatal(err)
+		}
+		return settings
+	}
+
+	defaults := read()
+	if defaults.MaxAttachmentMiB != 16 || !defaults.UnloadSemanticWorkerWhenIdle {
+		t.Fatalf("default settings = %#v, want 16 MiB and idle unload enabled", defaults)
+	}
+
+	// Older clients that only send maxAttachmentMiB must keep the default.
+	recorder := call(http.MethodPut, `{"maxAttachmentMiB":8}`)
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("save attachment limit: %d %s", recorder.Code, recorder.Body.String())
+	}
+	saved := read()
+	if saved.MaxAttachmentMiB != 8 || !saved.UnloadSemanticWorkerWhenIdle {
+		t.Fatalf("partial update changed idle unload default: %#v", saved)
+	}
+
+	recorder = call(http.MethodPut, `{"maxAttachmentMiB":8,"unloadSemanticWorkerWhenIdle":false}`)
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("disable idle unload: %d %s", recorder.Code, recorder.Body.String())
+	}
+	disabled := read()
+	if disabled.MaxAttachmentMiB != 8 || disabled.UnloadSemanticWorkerWhenIdle {
+		t.Fatalf("disabled settings = %#v", disabled)
+	}
+
+	// A later partial update must preserve the explicit false value.
+	recorder = call(http.MethodPut, `{"maxAttachmentMiB":9}`)
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("save after disabling idle unload: %d %s", recorder.Code, recorder.Body.String())
+	}
+	after := read()
+	if after.MaxAttachmentMiB != 9 || after.UnloadSemanticWorkerWhenIdle {
+		t.Fatalf("settings lost false value after partial update: %#v", after)
+	}
+	var stored int
+	if err := db.QueryRow(`SELECT value FROM app_settings WHERE key = ?`, semantic.SettingUnloadWorkerWhenIdle).Scan(&stored); err != nil {
+		t.Fatal(err)
+	}
+	if stored != 0 {
+		t.Fatalf("stored idle unload flag = %d, want 0", stored)
+	}
+
+	if recorder = call(http.MethodPut, `{}`); recorder.Code != http.StatusBadRequest {
+		t.Fatalf("missing attachment limit status = %d, want 400", recorder.Code)
+	}
+}

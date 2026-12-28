@@ -1,17 +1,24 @@
 import { createSignal, onSettled } from "solid-js";
-import { api } from "../api";
+import { api, type AppSettings } from "../api";
 
 export default function SettingsDialog(props: { onClose: () => void }) {
   let dialog!: HTMLDialogElement;
-  const [section, setSection] = createSignal<"attachments" | "export">("attachments");
+  const [section, setSection] = createSignal<"attachments" | "semantics" | "export">("attachments");
   const [value, setValue] = createSignal("");
+  const [settings, setSettings] = createSignal<AppSettings>({
+    maxAttachmentMiB: 16,
+    unloadSemanticWorkerWhenIdle: true,
+  });
   const [loading, setLoading] = createSignal(true);
   const [saving, setSaving] = createSignal(false);
   const [error, setError] = createSignal("");
 
   onSettled(() => {
     dialog.showModal();
-    void api.settings().then(settings => setValue(String(settings.maxAttachmentMiB)))
+    void api.settings().then(loaded => {
+      setSettings(loaded);
+      setValue(String(loaded.maxAttachmentMiB));
+    })
       .catch(() => setError("Não foi possível carregar as configurações."))
       .finally(() => setLoading(false));
   });
@@ -19,26 +26,47 @@ export default function SettingsDialog(props: { onClose: () => void }) {
   let pending: Promise<void> = Promise.resolve();
   let revision = 0;
 
-  function save() {
-    const limit = Number(value());
-    if (!Number.isInteger(limit) || limit < 1 || limit > 1024) {
-      setError("Informe um número inteiro entre 1 e 1024 MiB.");
-      return;
-    }
+  function persist(next: AppSettings) {
     const current = ++revision;
     setSaving(true);
     setError("");
     pending = pending.then(async () => {
       if (current !== revision) return;
       try {
-        await api.updateSettings({ maxAttachmentMiB: limit });
+        const saved = await api.updateSettings(next);
+        if (current === revision) setSettings(saved);
       } catch {
-        setError("Não foi possível salvar as configurações.");
+        if (current === revision) setError("Não foi possível salvar as configurações.");
       } finally {
         if (current === revision) setSaving(false);
       }
     });
   }
+
+  function saveLimit(raw: string) {
+    const limit = Number(raw);
+    if (!Number.isInteger(limit) || limit < 1 || limit > 1024) {
+      setError("Informe um número inteiro entre 1 e 1024 MiB.");
+      return;
+    }
+    const next = { ...settings(), maxAttachmentMiB: limit };
+    setSettings(next);
+    persist(next);
+  }
+
+  function setUnloadWhenIdle(enabled: boolean) {
+    const next = { ...settings(), unloadSemanticWorkerWhenIdle: enabled };
+    setSettings(next);
+    persist(next);
+  }
+
+  const sectionTitle = () => {
+    switch (section()) {
+      case "attachments": return "Anexos";
+      case "semantics": return "Semântica";
+      case "export": return "Exportação";
+    }
+  };
 
   return (
     <dialog ref={dialog} class="settings-dialog" aria-labelledby="settings-title"
@@ -53,16 +81,29 @@ export default function SettingsDialog(props: { onClose: () => void }) {
           <nav class="settings-sidebar" aria-label="Categorias de configurações">
             <button type="button" class="settings-tab" aria-current={section() === "attachments" ? "page" : undefined}
               onClick={() => setSection("attachments")}>Anexos</button>
+            <button type="button" class="settings-tab" aria-current={section() === "semantics" ? "page" : undefined}
+              onClick={() => setSection("semantics")}>Semântica</button>
             <button type="button" class="settings-tab" aria-current={section() === "export" ? "page" : undefined} onClick={() => setSection("export")}>Exportação</button>
           </nav>
           <section class="settings-content" aria-labelledby="settings-section-title">
-            <h3 id="settings-section-title">{section() === "attachments" ? "Anexos" : "Exportação"}</h3>
+            <h3 id="settings-section-title">{sectionTitle()}</h3>
             {section() === "attachments" && <>
             <label for="attachment-limit">Tamanho máximo por anexo (MiB)</label>
             <input id="attachment-limit" type="number" min="1" max="1024" step="1" required
               value={value()} disabled={loading()}
-              onInput={event => { setValue(event.currentTarget.value); save(); }} />
+              onInput={event => { setValue(event.currentTarget.value); saveLimit(event.currentTarget.value); }} />
             <p>Aplica-se a novos uploads, inclusive imagens inseridas nas notas. Anexos existentes não são afetados.</p>
+            </>}
+            {section() === "semantics" && <>
+              <label class="settings-toggle" for="unload-semantic-worker">
+                <input id="unload-semantic-worker" type="checkbox"
+                  checked={settings().unloadSemanticWorkerWhenIdle} disabled={loading()}
+                  onChange={event => setUnloadWhenIdle(event.currentTarget.checked)} />
+                <div>
+                  <strong>Descarregar o worker após ociosidade</strong>
+                  <p>Ativo por padrão. Depois de 5 minutos sem indexação, o processo Rust é encerrado e libera cerca de 130 MB de RAM. A próxima edição recarrega o modelo, levando cerca de 1 segundo. Desative para manter o modelo sempre em memória.</p>
+                </div>
+              </label>
             </>}
             {section() === "export" && <>
               <p>Exporte as notas em Markdown e os anexos em um arquivo ZIP.</p>
@@ -72,7 +113,6 @@ export default function SettingsDialog(props: { onClose: () => void }) {
           </section>
         </div>
         <footer class="settings-actions">
-          <span role="status">{saving() ? "Salvando…" : "Salvamento automático"}</span>
           <button type="button" class="button button-ghost" disabled={saving()} onClick={props.onClose}>Fechar</button>
         </footer>
       </div>

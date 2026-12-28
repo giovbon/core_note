@@ -1,13 +1,14 @@
 package semantic
 
 import (
+	"bufio"
 	"bytes"
-	"context"
 	"database/sql"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"math"
 	"os"
@@ -20,21 +21,73 @@ import (
 )
 
 const (
-	ModelID          = "minishlab/blink-multilingual-64M-int8"
-	Dimensions       = 256
-	batchSize        = 12
-	maxInputBytes    = 16 * 1024
-	workerTimeout    = 10 * time.Minute
-	retryDelay       = 20 * time.Second
-	idlePollInterval = 30 * time.Second
+	ModelID           = "minishlab/blink-multilingual-64M-int8"
+	Dimensions        = 256
+	batchSize         = 12
+	maxInputBytes     = 16 * 1024
+	workerTimeout     = 10 * time.Minute
+	retryDelay        = 20 * time.Second
+	idlePollInterval  = 30 * time.Second
+	workerIdleTimeout = 5 * time.Minute
+
+	maxWorkerResponseBytes = 4 * 1024 * 1024
+	maxWorkerStderrBytes   = 64 * 1024
 )
 
 type Indexer struct {
-	db         *sql.DB
-	workerPath string
-	wake       chan struct{}
-	errorMu    sync.RWMutex
-	lastError  string
+	db             *sql.DB
+	workerPath     string
+	wake           chan struct{}
+	errorMu        sync.RWMutex
+	lastError      string
+	worker         *workerSession
+	lastWorkerUse  time.Time
+	requestTimeout time.Duration
+	idleTimeout    time.Duration
+}
+
+// workerSession is a long-lived embedding worker process. Keeping it alive lets
+// the Rust model load once instead of paying that cost for every note batch.
+type workerSession struct {
+	cmd       *exec.Cmd
+	stdin     *os.File
+	stdout    *os.File
+	reader    *bufio.Reader
+	stderr    *limitedBuffer
+	closeOnce sync.Once
+}
+
+type limitedBuffer struct {
+	mu    sync.Mutex
+	buf   bytes.Buffer
+	limit int
+}
+
+func (b *limitedBuffer) Write(p []byte) (int, error) {
+	written := len(p)
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if remaining := b.limit - b.buf.Len(); remaining > 0 {
+		if len(p) > remaining {
+			p = p[:remaining]
+		}
+		_, _ = b.buf.Write(p)
+	}
+	return written, nil
+}
+
+func (b *limitedBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
+}
+
+type workerTimeoutError struct {
+	timeout time.Duration
+}
+
+func (e *workerTimeoutError) Error() string {
+	return fmt.Sprintf("embedding worker timed out after %s", e.timeout)
 }
 
 type noteSnapshot struct {
@@ -114,9 +167,10 @@ func (i *Indexer) run() {
 			continue
 		}
 		if len(notes) == 0 {
+			wait := i.nextIdleWait(time.Now())
 			select {
 			case <-i.wake:
-			case <-time.After(idlePollInterval):
+			case <-time.After(wait):
 			}
 			continue
 		}
@@ -128,6 +182,33 @@ func (i *Indexer) run() {
 		}
 		i.setError(nil)
 	}
+}
+
+// nextIdleWait returns how long the loop may sleep before checking whether the
+// idle worker should be stopped. Unloading is enabled by default; disabling it
+// in settings keeps the model resident for instant incremental indexing.
+func (i *Indexer) nextIdleWait(now time.Time) time.Duration {
+	if i.worker == nil || !i.unloadWorkerWhenIdle() {
+		return idlePollInterval
+	}
+	timeout := i.idleTimeout
+	if timeout <= 0 {
+		timeout = workerIdleTimeout
+	}
+	if i.lastWorkerUse.IsZero() {
+		return idlePollInterval
+	}
+	remaining := timeout - now.Sub(i.lastWorkerUse)
+	if remaining <= 0 {
+		slog.Info("semantic index: unloading idle embedding worker", "idle_timeout", timeout)
+		i.disposeWorker()
+		i.lastWorkerUse = time.Time{}
+		return idlePollInterval
+	}
+	if remaining < idlePollInterval {
+		return remaining
+	}
+	return idlePollInterval
 }
 
 func (i *Indexer) pendingBatch() ([]noteSnapshot, error) {
@@ -157,6 +238,171 @@ func (i *Indexer) pendingBatch() ([]noteSnapshot, error) {
 	return notes, rows.Err()
 }
 
+func startWorkerSession(path string) (*workerSession, error) {
+	stdinRead, stdinWrite, err := os.Pipe()
+	if err != nil {
+		return nil, err
+	}
+	stdoutRead, stdoutWrite, err := os.Pipe()
+	if err != nil {
+		_ = stdinRead.Close()
+		_ = stdinWrite.Close()
+		return nil, err
+	}
+
+	stderr := &limitedBuffer{limit: maxWorkerStderrBytes}
+	command := exec.Command(path, "--serve")
+	// Keep semantic indexing from monopolizing small home-server CPUs.
+	command.Env = append(os.Environ(), "RAYON_NUM_THREADS=2")
+	command.Stdin = stdinRead
+	command.Stdout = stdoutWrite
+	command.Stderr = stderr
+	if err := command.Start(); err != nil {
+		_ = stdinRead.Close()
+		_ = stdinWrite.Close()
+		_ = stdoutRead.Close()
+		_ = stdoutWrite.Close()
+		return nil, err
+	}
+	// The child owns its ends now; keep only the parent's pipe ends open.
+	_ = stdinRead.Close()
+	_ = stdoutWrite.Close()
+
+	return &workerSession{
+		cmd:    command,
+		stdin:  stdinWrite,
+		stdout: stdoutRead,
+		reader: bufio.NewReaderSize(stdoutRead, 64*1024),
+		stderr: stderr,
+	}, nil
+}
+
+func (w *workerSession) close() {
+	if w == nil {
+		return
+	}
+	w.closeOnce.Do(func() {
+		_ = w.stdin.Close()
+		if w.cmd.Process != nil {
+			_ = w.cmd.Process.Kill()
+		}
+		_ = w.cmd.Wait()
+		_ = w.stdout.Close()
+	})
+}
+
+func (i *Indexer) disposeWorker() {
+	if i.worker != nil {
+		i.worker.close()
+		i.worker = nil
+	}
+}
+
+func (i *Indexer) workerRequest(payload []byte) ([]byte, error) {
+	timeout := i.requestTimeout
+	if timeout <= 0 {
+		timeout = workerTimeout
+	}
+	for attempt := 0; ; attempt++ {
+		reused := i.worker != nil
+		if i.worker == nil {
+			session, err := startWorkerSession(i.workerPath)
+			if err != nil {
+				return nil, fmt.Errorf("embedding worker failed: %s", err)
+			}
+			i.worker = session
+		}
+
+		line, err := i.worker.exchange(payload, timeout)
+		if err == nil {
+			i.lastWorkerUse = time.Now()
+			return line, nil
+		}
+		i.disposeWorker()
+
+		var timeoutErr *workerTimeoutError
+		if errors.As(err, &timeoutErr) || !reused || attempt > 0 {
+			return nil, err
+		}
+		// An already running worker can disappear between batches (for
+		// example, if it was killed externally). Retry once with a fresh one.
+	}
+}
+
+func (w *workerSession) exchange(payload []byte, timeout time.Duration) ([]byte, error) {
+	type result struct {
+		line []byte
+		err  error
+	}
+	done := make(chan result, 1)
+	go func() {
+		line, err := w.roundTrip(payload)
+		done <- result{line: line, err: err}
+	}()
+
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
+	select {
+	case outcome := <-done:
+		if outcome.err != nil {
+			detail := strings.TrimSpace(w.stderr.String())
+			if detail == "" {
+				detail = outcome.err.Error()
+			}
+			return nil, fmt.Errorf("embedding worker failed: %s", detail)
+		}
+		return outcome.line, nil
+	case <-timer.C:
+		return nil, &workerTimeoutError{timeout: timeout}
+	}
+}
+
+func (w *workerSession) roundTrip(payload []byte) ([]byte, error) {
+	if err := writeAll(w.stdin, payload); err != nil {
+		return nil, err
+	}
+	if err := writeAll(w.stdin, []byte{'\n'}); err != nil {
+		return nil, err
+	}
+	return readLineLimited(w.reader, maxWorkerResponseBytes)
+}
+
+func writeAll(writer io.Writer, data []byte) error {
+	for len(data) > 0 {
+		written, err := writer.Write(data)
+		if written > 0 {
+			data = data[written:]
+		}
+		if err != nil {
+			return err
+		}
+		if written == 0 {
+			return io.ErrShortWrite
+		}
+	}
+	return nil
+}
+
+func readLineLimited(reader *bufio.Reader, limit int) ([]byte, error) {
+	line := make([]byte, 0, 64*1024)
+	for {
+		fragment, err := reader.ReadSlice('\n')
+		if len(line)+len(fragment) > limit {
+			return nil, fmt.Errorf("worker response exceeds %d bytes", limit)
+		}
+		line = append(line, fragment...)
+		if errors.Is(err, bufio.ErrBufferFull) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		if len(line) > 0 && line[len(line)-1] == '\n' {
+			return line[:len(line)-1], nil
+		}
+	}
+}
+
 func (i *Indexer) processBatch(notes []noteSnapshot) error {
 	indexable := make([]noteSnapshot, 0, len(notes))
 	for _, note := range notes {
@@ -176,44 +422,33 @@ func (i *Indexer) processBatch(notes []noteSnapshot) error {
 			return fmt.Errorf("encode worker request: %w", err)
 		}
 
-		ctx, cancel := context.WithTimeout(context.Background(), workerTimeout)
-		defer cancel()
-		command := exec.CommandContext(ctx, i.workerPath)
-		// Keep semantic indexing from monopolizing small home-server CPUs.
-		command.Env = append(os.Environ(), "RAYON_NUM_THREADS=2")
-		command.Stdin = bytes.NewReader(payload)
-		var stdout bytes.Buffer
-		var stderr bytes.Buffer
-		command.Stdout = &stdout
-		command.Stderr = &stderr
-		if err := command.Run(); err != nil {
-			detail := strings.TrimSpace(stderr.String())
-			if detail == "" {
-				detail = err.Error()
-			}
-			if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-				return fmt.Errorf("embedding worker timed out after %s", workerTimeout)
-			}
-			return fmt.Errorf("embedding worker failed: %s", detail)
+		responseBytes, err := i.workerRequest(payload)
+		if err != nil {
+			return err
 		}
 
 		var response workerResponse
-		if err := json.Unmarshal(stdout.Bytes(), &response); err != nil {
+		if err := json.Unmarshal(responseBytes, &response); err != nil {
+			i.disposeWorker()
 			return fmt.Errorf("decode embedding worker response: %w", err)
 		}
 		if response.ModelID != ModelID || response.Dimensions != Dimensions {
+			i.disposeWorker()
 			return fmt.Errorf("embedding worker returned incompatible model %q with %d dimensions", response.ModelID, response.Dimensions)
 		}
 		if len(response.Items) != len(indexable) {
+			i.disposeWorker()
 			return fmt.Errorf("embedding worker returned %d vectors for %d notes", len(response.Items), len(indexable))
 		}
 
 		for _, item := range response.Items {
 			if len(item.Embedding) != Dimensions {
+				i.disposeWorker()
 				return fmt.Errorf("embedding for note %s has %d dimensions", item.ID, len(item.Embedding))
 			}
 			for _, value := range item.Embedding {
 				if math.IsNaN(float64(value)) || math.IsInf(float64(value), 0) {
+					i.disposeWorker()
 					return fmt.Errorf("embedding for note %s contains a non-finite value", item.ID)
 				}
 			}
@@ -255,6 +490,7 @@ func (i *Indexer) processBatch(notes []noteSnapshot) error {
 		}
 		vector, ok := byID[note.ID]
 		if !ok {
+			i.disposeWorker()
 			return fmt.Errorf("embedding worker omitted note %s", note.ID)
 		}
 		_, err = tx.Exec(`

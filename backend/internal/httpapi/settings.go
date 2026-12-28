@@ -1,50 +1,110 @@
 package httpapi
 
 import (
-    "database/sql"
-    "errors"
-    "net/http"
+	"database/sql"
+	"errors"
+	"net/http"
+
+	"example.com/notes-core/backend/internal/semantic"
 )
 
 const defaultAttachmentMiB int64 = 16
 const maxAttachmentSettingMiB int64 = 1024
+const settingMaxAttachmentMiB = "max_attachment_mib"
 
 type appSettings struct {
-    MaxAttachmentMiB int64 `json:"maxAttachmentMiB"`
+	MaxAttachmentMiB             int64 `json:"maxAttachmentMiB"`
+	UnloadSemanticWorkerWhenIdle bool  `json:"unloadSemanticWorkerWhenIdle"`
+}
+
+type settingsUpdate struct {
+	MaxAttachmentMiB             *int64 `json:"maxAttachmentMiB"`
+	UnloadSemanticWorkerWhenIdle *bool  `json:"unloadSemanticWorkerWhenIdle"`
 }
 
 func (s *Server) attachmentLimitMiB(r *http.Request) (int64, error) {
-    var value int64
-    err := s.db.QueryRowContext(r.Context(), "SELECT value FROM app_settings WHERE key = ?", "max_attachment_mib").Scan(&value)
-    if errors.Is(err, sql.ErrNoRows) {
-        return defaultAttachmentMiB, nil
-    }
-    if err != nil { return 0, err }
-    if value < 1 || value > maxAttachmentSettingMiB { return 0, errors.New("invalid stored attachment limit") }
-    return value, nil
+	var value int64
+	err := s.db.QueryRowContext(r.Context(), "SELECT value FROM app_settings WHERE key = ?", settingMaxAttachmentMiB).Scan(&value)
+	if errors.Is(err, sql.ErrNoRows) {
+		return defaultAttachmentMiB, nil
+	}
+	if err != nil {
+		return 0, err
+	}
+	if value < 1 || value > maxAttachmentSettingMiB {
+		return 0, errors.New("invalid stored attachment limit")
+	}
+	return value, nil
+}
+
+func (s *Server) loadSettings(r *http.Request) (appSettings, error) {
+	limit, err := s.attachmentLimitMiB(r)
+	if err != nil {
+		return appSettings{}, err
+	}
+	return appSettings{
+		MaxAttachmentMiB:             limit,
+		UnloadSemanticWorkerWhenIdle: semantic.BoolSetting(s.db, semantic.SettingUnloadWorkerWhenIdle, true),
+	}, nil
 }
 
 func (s *Server) getSettings(w http.ResponseWriter, r *http.Request) {
-    value, err := s.attachmentLimitMiB(r)
-    if err != nil {
-        writeError(w, http.StatusInternalServerError, "database_error", "Could not load settings")
-        return
-    }
-    writeJSON(w, http.StatusOK, appSettings{MaxAttachmentMiB: value})
+	settings, err := s.loadSettings(r)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "database_error", "Could not load settings")
+		return
+	}
+	writeJSON(w, http.StatusOK, settings)
 }
 
 func (s *Server) updateSettings(w http.ResponseWriter, r *http.Request) {
-    var settings appSettings
-    if !decodeJSON(w, r, &settings) { return }
-    if settings.MaxAttachmentMiB < 1 || settings.MaxAttachmentMiB > maxAttachmentSettingMiB {
-        writeError(w, http.StatusBadRequest, "invalid_settings", "Attachment limit must be between 1 and 1024 MiB")
-        return
-    }
-    _, err := s.db.ExecContext(r.Context(), `INSERT INTO app_settings(key, value) VALUES(?, ?)
-        ON CONFLICT(key) DO UPDATE SET value = excluded.value`, "max_attachment_mib", settings.MaxAttachmentMiB)
-    if err != nil {
-        writeError(w, http.StatusInternalServerError, "database_error", "Could not save settings")
-        return
-    }
-    writeJSON(w, http.StatusOK, settings)
+	var update settingsUpdate
+	if !decodeJSON(w, r, &update) {
+		return
+	}
+	if update.MaxAttachmentMiB == nil || *update.MaxAttachmentMiB < 1 || *update.MaxAttachmentMiB > maxAttachmentSettingMiB {
+		writeError(w, http.StatusBadRequest, "invalid_settings", "Attachment limit must be between 1 and 1024 MiB")
+		return
+	}
+	current, err := s.loadSettings(r)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "database_error", "Could not load settings")
+		return
+	}
+	current.MaxAttachmentMiB = *update.MaxAttachmentMiB
+	if update.UnloadSemanticWorkerWhenIdle != nil {
+		current.UnloadSemanticWorkerWhenIdle = *update.UnloadSemanticWorkerWhenIdle
+	}
+
+	tx, err := s.db.BeginTx(r.Context(), nil)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "database_error", "Could not save settings")
+		return
+	}
+	defer tx.Rollback()
+	for key, value := range map[string]int64{
+		settingMaxAttachmentMiB:              current.MaxAttachmentMiB,
+		semantic.SettingUnloadWorkerWhenIdle: boolToInt(current.UnloadSemanticWorkerWhenIdle),
+	} {
+		if _, err := tx.ExecContext(r.Context(), `INSERT INTO app_settings(key, value) VALUES(?, ?)
+			ON CONFLICT(key) DO UPDATE SET value = excluded.value`, key, value); err != nil {
+			writeError(w, http.StatusInternalServerError, "database_error", "Could not save settings")
+			return
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		writeError(w, http.StatusInternalServerError, "database_error", "Could not save settings")
+		return
+	}
+	if s.indexer != nil {
+		s.indexer.Wake()
+	}
+	writeJSON(w, http.StatusOK, current)
+}
+
+func boolToInt(value bool) int64 {
+	if value {
+		return 1
+	}
+	return 0
 }
