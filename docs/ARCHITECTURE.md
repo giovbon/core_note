@@ -34,6 +34,8 @@ A versão 1 é um subconjunto de nós e marcas compatível com o StarterKit do T
 
 O worker Rust de embeddings é mantido como processo persistente pelo backend, com protocolo JSON delimitado por linhas em stdin/stdout. O modelo é carregado uma vez e os lotes reutilizam o processo; falhas, quedas entre lotes e timeouts são tratados pelo Go, que descarta e recria o worker quando necessário. O consumo residente do worker fica em torno de 130 MB, com pico de aproximadamente 200 MB durante a carga do modelo. Por padrão ele é encerrado após 5 minutos sem indexação; a preferência `unload_semantic_worker_when_idle` em `app_settings`, editável em Configurações → Semântica, pode desativar esse descarregamento para manter o modelo residente.
 
+A entrada de cada embedding combina título, tipo, texto extraído de acordo com o tipo da nota e labels locais (nome e valor). Labels herdados não são incluídos: representam contexto da hierarquia e não alteram o significado próprio da nota. Anexos, dados binários e propriedades de apresentação não são processados. Alterações nos labels locais atualizam a versão semântica da nota e disparam nova indexação.
+
 ## Processo de desenvolvimento
 
 No WSL, Vite funciona como servidor de desenvolvimento e encaminha `/api` ao Go. Na build, Vite escreve diretamente em `backend/internal/web/dist`; `go:embed` inclui esses assets no executável.
