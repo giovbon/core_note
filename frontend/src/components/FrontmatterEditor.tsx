@@ -2,7 +2,7 @@ import { For, Show, createMemo, createSignal, createEffect } from "solid-js";
 import { parse, stringify } from "yaml";
 
 type Props = { noteId: string; value: Record<string, unknown>; onChange: (value: Record<string, unknown>) => void };
-const printable = (value: unknown) => value == null ? "" : typeof value === "string" ? value : typeof value === "object" ? Array.isArray(value()) ? value.join(", ") : stringify(value()).trim() : String(value);
+const printable = (value: unknown) => value == null ? "" : typeof value === "string" ? value : typeof value === "object" ? Array.isArray(value) ? value.join(", ") : stringify(value()).trim() : String(value);
 
 export default function FrontmatterEditor(props: Props) {
   const [collapsed, setCollapsed] = createSignal(true);
@@ -60,7 +60,7 @@ export default function FrontmatterEditor(props: Props) {
             return <div class="frontmatter-field"><label>{key}</label><div class="frontmatter-value">
               <Show when={typeof value() === "boolean"} fallback={
                 <Show when={typeof value() === "number"} fallback={
-                  <Show when={Array.isArray(value)} fallback={
+                  <Show when={Array.isArray(value())} fallback={
                     <Show when={value() !== null && typeof value() === "object"} fallback={<input aria-label={key} value={printable(value())} onInput={e => update(key, e.currentTarget.value)} />}>
                       <textarea aria-label={key} rows={2} value={stringify(value).trim()} onInput={e => { try { update(key, parse(e.currentTarget.value)); } catch {} }} />
                     </Show>
@@ -71,7 +71,7 @@ export default function FrontmatterEditor(props: Props) {
                   <input aria-label={key} type="number" value={String(value())} onInput={e => update(key, e.currentTarget.value === "" ? null : Number(e.currentTarget.value))} />
                 </Show>
               }>
-                <select aria-label={key} value={String(value)} onChange={e => update(key, e.currentTarget.value === "true")}><option value="true">Sim</option><option value="false">Não</option></select>
+                <select aria-label={key} value={String(value())} onChange={e => update(key, e.currentTarget.value === "true")}><option value="true">Sim</option><option value="false">Não</option></select>
               </Show>
               <button class="frontmatter-remove" type="button" title={"Remover " + key} aria-label={"Remover " + key} onClick={() => remove(key)}>×</button>
             </div></div>;
