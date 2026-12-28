@@ -394,6 +394,7 @@ describe("App", () => {
 
     const input = root.querySelector<HTMLInputElement>('input[aria-label="Pesquisar notas"]')!;
     changeInput(input, "Beta");
+    await vi.waitFor(() => expect(root.querySelector(".search-clear")).not.toBeNull());
     root.querySelector<HTMLFormElement>(".search-form")!.requestSubmit();
 
     await vi.waitFor(() => expect(api.hybridSearch).toHaveBeenCalledWith("Beta"));

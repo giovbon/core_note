@@ -208,4 +208,48 @@ describe("RichTextEditor internal links", () => {
     }, { timeout: 2000 });
     expect(container.querySelector(".suggestion-popup")?.textContent).not.toContain("Criar nota");
   });
+
+  it("persiste listas ordenadas sem atributos de apresentação do editor", async () => {
+    const onChange = vi.fn();
+    const documentWithList: ProseMirrorDocument = {
+      type: "doc",
+      content: [{
+        type: "orderedList",
+        attrs: { start: 1 },
+        content: [{
+          type: "listItem",
+          content: [{ type: "paragraph", content: [{ type: "text", text: "Item" }] }],
+        }],
+      }],
+    };
+    container = document.createElement("div");
+    document.body.appendChild(container);
+    dispose = render(
+      () => (
+        <RichTextEditor
+          noteId="source-note"
+          document={documentWithList}
+          text="Item"
+          onChange={onChange}
+          onOpenNote={() => {}}
+        />
+      ),
+      container,
+    );
+
+    await vi.waitFor(() => {
+      expect(container!.querySelector(".tiptap-content")).not.toBeNull();
+    });
+    const editorDom = container.querySelector(".tiptap-content") as HTMLElement & {
+      editor: { commands: { focus: () => void; insertContent: (content: string) => void } };
+    };
+    editorDom.editor.commands.focus();
+    editorDom.editor.commands.insertContent("x");
+
+    await vi.waitFor(() => expect(onChange).toHaveBeenCalled());
+    const saved = onChange.mock.calls.at(-1)![0] as ProseMirrorDocument;
+    const list = saved.content.find((node) => node.type === "orderedList");
+    expect(list).toBeTruthy();
+    expect(list!.attrs).toEqual({ start: 1 });
+  });
 });

@@ -60,16 +60,43 @@ function toDocument(document: ProseMirrorDocument | null | undefined, text: stri
   };
 }
 
-// Tiptap adds default presentation attributes (notably link.class) to JSON.
-// Persist only attributes supported by the note document schema.
+// Tiptap adds default presentation attributes (notably link.class and
+// orderedList.type) to JSON. Persist only attributes supported by the note
+// document schema.
+const persistedNodeAttrs: Record<string, readonly string[]> = {
+  heading: ["level"],
+  orderedList: ["start"],
+  codeBlock: ["language"],
+  image: ["attachmentId", "alt", "title"],
+};
+
 function toPersistedDocument(document: ProseMirrorDocument): ProseMirrorDocument {
+  function cleanAttrs(attrs: Record<string, unknown> | undefined, allowed: readonly string[]): Record<string, unknown> | undefined {
+    if (!attrs) return undefined;
+    const cleaned: Record<string, unknown> = {};
+    for (const key of allowed) {
+      const value = attrs[key];
+      if (value !== undefined && value !== null) cleaned[key] = value;
+    }
+    return Object.keys(cleaned).length > 0 ? cleaned : undefined;
+  }
+
   function clean(node: any): any {
     const result = { ...node };
+    const allowed = persistedNodeAttrs[node.type];
+    const attrs = allowed ? cleanAttrs(node.attrs, allowed) : undefined;
+    if (attrs) result.attrs = attrs;
+    else delete result.attrs;
     if (node.content) result.content = node.content.map(clean);
     if (node.marks) result.marks = node.marks.map((mark: any) => {
-      if (mark.type !== "link") return mark;
-      const { href, target, rel } = mark.attrs ?? {};
-      return { type: "link", attrs: { href, ...(target != null ? { target } : {}), ...(rel != null ? { rel } : {}) } };
+      if (mark.type === "link") {
+        const { href, target, rel } = mark.attrs ?? {};
+        return { type: "link", attrs: { href, ...(target != null ? { target } : {}), ...(rel != null ? { rel } : {}) } };
+      }
+      if (mark.type === "internalLink") {
+        return { type: "internalLink", attrs: { noteId: mark.attrs?.noteId } };
+      }
+      return { type: mark.type };
     });
     return result;
   }
