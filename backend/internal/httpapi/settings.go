@@ -11,14 +11,18 @@ import (
 const defaultAttachmentMiB int64 = 16
 const maxAttachmentSettingMiB int64 = 1024
 const settingMaxAttachmentMiB = "max_attachment_mib"
+const defaultRelatedNotesLimit int64 = 6
+const settingRelatedNotesLimit = "related_notes_limit"
 
 type appSettings struct {
 	MaxAttachmentMiB             int64 `json:"maxAttachmentMiB"`
+	MaxRelatedNotes               int64 `json:"maxRelatedNotes"`
 	UnloadSemanticWorkerWhenIdle bool  `json:"unloadSemanticWorkerWhenIdle"`
 }
 
 type settingsUpdate struct {
 	MaxAttachmentMiB             *int64 `json:"maxAttachmentMiB"`
+	MaxRelatedNotes               *int64 `json:"maxRelatedNotes"`
 	UnloadSemanticWorkerWhenIdle *bool  `json:"unloadSemanticWorkerWhenIdle"`
 }
 
@@ -37,13 +41,33 @@ func (s *Server) attachmentLimitMiB(r *http.Request) (int64, error) {
 	return value, nil
 }
 
+func (s *Server) relatedNotesLimit(r *http.Request) (int64, error) {
+	var value int64
+	err := s.db.QueryRowContext(r.Context(), "SELECT value FROM app_settings WHERE key = ?", settingRelatedNotesLimit).Scan(&value)
+	if errors.Is(err, sql.ErrNoRows) {
+		return defaultRelatedNotesLimit, nil
+	}
+	if err != nil {
+		return 0, err
+	}
+	if value != 3 && value != 6 && value != 9 && value != 12 && value != 15 {
+		return 0, errors.New("invalid stored related notes limit")
+	}
+	return value, nil
+}
+
 func (s *Server) loadSettings(r *http.Request) (appSettings, error) {
 	limit, err := s.attachmentLimitMiB(r)
 	if err != nil {
 		return appSettings{}, err
 	}
+	relatedLimit, err := s.relatedNotesLimit(r)
+	if err != nil {
+		return appSettings{}, err
+	}
 	return appSettings{
 		MaxAttachmentMiB:             limit,
+		MaxRelatedNotes:               relatedLimit,
 		UnloadSemanticWorkerWhenIdle: semantic.BoolSetting(s.db, semantic.SettingUnloadWorkerWhenIdle, true),
 	}, nil
 }
@@ -66,12 +90,19 @@ func (s *Server) updateSettings(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid_settings", "Attachment limit must be between 1 and 1024 MiB")
 		return
 	}
+	if update.MaxRelatedNotes != nil && *update.MaxRelatedNotes != 3 && *update.MaxRelatedNotes != 6 && *update.MaxRelatedNotes != 9 && *update.MaxRelatedNotes != 12 && *update.MaxRelatedNotes != 15 {
+		writeError(w, http.StatusBadRequest, "invalid_settings", "Related notes limit must be 3, 6, 9, 12 or 15")
+		return
+	}
 	current, err := s.loadSettings(r)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "database_error", "Could not load settings")
 		return
 	}
 	current.MaxAttachmentMiB = *update.MaxAttachmentMiB
+	if update.MaxRelatedNotes != nil {
+		current.MaxRelatedNotes = *update.MaxRelatedNotes
+	}
 	if update.UnloadSemanticWorkerWhenIdle != nil {
 		current.UnloadSemanticWorkerWhenIdle = *update.UnloadSemanticWorkerWhenIdle
 	}
@@ -84,6 +115,7 @@ func (s *Server) updateSettings(w http.ResponseWriter, r *http.Request) {
 	defer tx.Rollback()
 	for key, value := range map[string]int64{
 		settingMaxAttachmentMiB:              current.MaxAttachmentMiB,
+		settingRelatedNotesLimit:             current.MaxRelatedNotes,
 		semantic.SettingUnloadWorkerWhenIdle: boolToInt(current.UnloadSemanticWorkerWhenIdle),
 	} {
 		if _, err := tx.ExecContext(r.Context(), `INSERT INTO app_settings(key, value) VALUES(?, ?)
