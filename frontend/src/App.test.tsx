@@ -16,8 +16,6 @@ vi.mock("./api", async (importOriginal) => {
       treePage: vi.fn(),
       note: vi.fn(),
       updateNote: vi.fn(),
-      noteView: vi.fn(),
-      setNoteView: vi.fn(),
       attributes: vi.fn(),
       inheritedAttributes: vi.fn(),
       backlinks: vi.fn(),
@@ -109,8 +107,6 @@ function setupDefaults() {
     serverNotes[id] = saved;
     return saved;
   });
-  vi.mocked(api.noteView).mockResolvedValue({ view: "grid" });
-  vi.mocked(api.setNoteView).mockImplementation(async (_id, view) => ({ view }));
   vi.mocked(api.attributes).mockResolvedValue([] as Attribute[]);
   vi.mocked(api.inheritedAttributes).mockResolvedValue([] as InheritedAttribute[]);
   vi.mocked(api.backlinks).mockResolvedValue([] as SearchResult[]);
@@ -176,7 +172,8 @@ describe("App", () => {
       expect(root.querySelector(".child-notes .child-note-title")?.textContent).toBe("Filha");
     });
     expect(root.querySelector(".child-notes")?.textContent).toContain("Notas filhas");
-    expect(root.querySelector(".child-note-preview")?.textContent).toBe("prévia da filha");
+    expect(root.querySelector(".child-notes .child-notes-items")?.classList.contains("child-view-list")).toBe(true);
+    expect(root.querySelector(".child-notes .child-note-icon")).not.toBeNull();
   });
 
   it("salvar o conteúdo não recarrega o painel de notas filhas", async () => {
@@ -187,10 +184,8 @@ describe("App", () => {
     });
 
     const childPreviewCalls = vi.mocked(api.treePage).mock.calls.filter(([parentId, , , preview]) => parentId === "note-a" && preview === true).length;
-    const childViewCalls = vi.mocked(api.noteView).mock.calls.filter(([id]) => id === "note-a").length;
     const attachmentCalls = vi.mocked(api.attachmentsAt).mock.calls.filter(([id]) => id === "note-a").length;
     expect(childPreviewCalls).toBe(1);
-    expect(childViewCalls).toBe(1);
     expect(attachmentCalls).toBeGreaterThan(0);
 
     const titleInput = root.querySelector<HTMLInputElement>(".title-input")!;
@@ -206,7 +201,6 @@ describe("App", () => {
     expect(payload).toMatchObject({ title: "Alpha editada", expectedUpdatedAt: UPDATED_AT });
 
     expect(vi.mocked(api.treePage).mock.calls.filter(([parentId, , , preview]) => parentId === "note-a" && preview === true)).toHaveLength(childPreviewCalls);
-    expect(vi.mocked(api.noteView).mock.calls.filter(([id]) => id === "note-a")).toHaveLength(childViewCalls);
     expect(vi.mocked(api.attachmentsAt).mock.calls.filter(([id]) => id === "note-a")).toHaveLength(attachmentCalls);
     expect(root.querySelector(".child-notes .child-note-title")?.textContent).toBe("Filha");
   });

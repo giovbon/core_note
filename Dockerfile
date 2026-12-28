@@ -20,7 +20,7 @@ RUN CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} \
     go build -trimpath -buildvcs=false -ldflags="-s -w" \
     -o /out/notes-core ./cmd/server
 
-FROM --platform=$TARGETPLATFORM rust:1.88-alpine AS embeddings-build
+FROM rust:1.88-alpine AS embeddings-build
 RUN apk add --no-cache build-base ca-certificates
 WORKDIR /src/embedding-worker
 COPY embedding-worker/Cargo.toml embedding-worker/Cargo.lock ./

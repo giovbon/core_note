@@ -17,7 +17,7 @@ export default function SettingsDialog(props: { onClose: () => void; onRelatedNo
   onSettled(() => {
     dialog.showModal();
     void api.settings().then(loaded => {
-      setSettings({ maxRelatedNotes: 6, ...loaded });
+      setSettings({ ...loaded, maxRelatedNotes: loaded.maxRelatedNotes ?? 6 });
       setValue(String(loaded.maxAttachmentMiB));
     })
       .catch(() => setError("Não foi possível carregar as configurações."))

@@ -10,8 +10,6 @@ vi.mock("../api", async (importOriginal) => {
     ...actual,
     api: {
       ...actual.api,
-      noteView: vi.fn(),
-      setNoteView: vi.fn(),
       treePage: vi.fn(),
       attachmentsAt: vi.fn(),
     },
@@ -61,8 +59,6 @@ describe("ChildNotes", () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
-    vi.mocked(api.noteView).mockResolvedValue({ view: "grid" });
-    vi.mocked(api.setNoteView).mockImplementation(async (_id, view) => ({ view }));
     vi.mocked(api.treePage).mockResolvedValue({ items: [firstChild, secondChild], total: 2, hasMore: false });
     vi.mocked(api.attachmentsAt).mockResolvedValue([attachment]);
   });
@@ -84,29 +80,22 @@ describe("ChildNotes", () => {
     return container;
   }
 
-  it("carrega visualização, notas, prévias e anexos e alterna para lista", async () => {
+  it("carrega notas em lista com ícones e anexos", async () => {
     const onOpen = vi.fn();
     const root = await renderChildNotes(onOpen);
 
-    expect(root.querySelector(".child-notes-items")?.classList.contains("child-view-grid")).toBe(true);
+    expect(root.querySelector(".child-notes-items")?.classList.contains("child-view-list")).toBe(true);
     expect(root.querySelector(".child-notes")?.textContent).toContain("(2)");
-    expect(root.querySelectorAll(".child-note-preview")).toHaveLength(2);
+    expect(root.querySelectorAll(".child-note-preview")).toHaveLength(0);
+    expect(root.querySelectorAll(".child-note-icon")).toHaveLength(3);
     expect(root.querySelectorAll(".child-note-title")[0]?.textContent).toBe("Primeira filha");
     expect(root.querySelector(".child-note-meta")?.textContent).toContain("Anexo");
     expect(api.treePage).toHaveBeenCalledWith("parent", 50, 0, true);
     expect(api.attachmentsAt).toHaveBeenCalledWith("parent");
-    expect(api.noteView).toHaveBeenCalledWith("parent");
+    expect(root.querySelector(".child-view-switch")).toBeNull();
 
     root.querySelector<HTMLButtonElement>(".child-note")!.click();
     expect(onOpen).toHaveBeenCalledWith("child-1");
-
-    const listButton = Array.from(root.querySelectorAll<HTMLButtonElement>(".child-view-switch button")).find((button) => button.textContent === "Lista")!;
-    listButton.click();
-    await vi.waitFor(() => {
-      expect(root.querySelector(".child-notes-items")?.classList.contains("child-view-list")).toBe(true);
-    });
-    expect(api.setNoteView).toHaveBeenCalledWith("parent", "list");
-    expect(root.querySelectorAll(".child-note-preview")).toHaveLength(0);
   });
 
   it("atualiza título via override sem recarregar notas filhas", async () => {
@@ -119,7 +108,6 @@ describe("ChildNotes", () => {
     });
 
     const treeCalls = vi.mocked(api.treePage).mock.calls.length;
-    const viewCalls = vi.mocked(api.noteView).mock.calls.length;
     const attachmentCalls = vi.mocked(api.attachmentsAt).mock.calls.length;
 
     setOverrides({ "child-1": "Primeira renomeada" });
@@ -128,7 +116,6 @@ describe("ChildNotes", () => {
     });
 
     expect(vi.mocked(api.treePage).mock.calls.length).toBe(treeCalls);
-    expect(vi.mocked(api.noteView).mock.calls.length).toBe(viewCalls);
     expect(vi.mocked(api.attachmentsAt).mock.calls.length).toBe(attachmentCalls);
   });
 
