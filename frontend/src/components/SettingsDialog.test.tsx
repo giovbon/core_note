@@ -17,6 +17,7 @@ vi.mock("../api", async (importOriginal) => {
 
 const defaults: AppSettings = {
   maxAttachmentMiB: 16,
+  maxRelatedNotes: 6,
   unloadSemanticWorkerWhenIdle: true,
 };
 
@@ -38,10 +39,10 @@ describe("SettingsDialog", () => {
     container = undefined;
   });
 
-  async function renderDialog(onClose = vi.fn()) {
+  async function renderDialog(onClose = vi.fn(), onRelatedNotesLimitChange?: () => void) {
     container = document.createElement("div");
     document.body.appendChild(container);
-    dispose = render(() => <SettingsDialog onClose={onClose} />, container);
+    dispose = render(() => <SettingsDialog onClose={onClose} onRelatedNotesLimitChange={onRelatedNotesLimitChange} />, container);
     await vi.waitFor(() => {
       expect(vi.mocked(api.settings)).toHaveBeenCalled();
     });
@@ -74,6 +75,7 @@ describe("SettingsDialog", () => {
     await vi.waitFor(() => {
       expect(api.updateSettings).toHaveBeenCalledWith({
         maxAttachmentMiB: 16,
+        maxRelatedNotes: 6,
         unloadSemanticWorkerWhenIdle: false,
       });
     });
@@ -82,6 +84,7 @@ describe("SettingsDialog", () => {
   it("preserva a preferência ao alterar o limite de anexos", async () => {
     vi.mocked(api.settings).mockResolvedValue({
       maxAttachmentMiB: 16,
+      maxRelatedNotes: 6,
       unloadSemanticWorkerWhenIdle: false,
     });
     const root = await renderDialog();
@@ -93,8 +96,26 @@ describe("SettingsDialog", () => {
     await vi.waitFor(() => {
       expect(api.updateSettings).toHaveBeenCalledWith({
         maxAttachmentMiB: 8,
+        maxRelatedNotes: 6,
         unloadSemanticWorkerWhenIdle: false,
       });
+    });
+  });
+
+  it("salva o limite de notas relacionadas e atualiza a recomendação aberta", async () => {
+    const changed = vi.fn();
+    const root = await renderDialog(vi.fn(), changed);
+    await openSemanticsTab(root);
+    const select = root.querySelector<HTMLSelectElement>("#related-notes-limit")!;
+    select.value = "12";
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+    await vi.waitFor(() => {
+      expect(api.updateSettings).toHaveBeenCalledWith({
+        maxAttachmentMiB: 16,
+        maxRelatedNotes: 12,
+        unloadSemanticWorkerWhenIdle: true,
+      });
+      expect(changed).toHaveBeenCalled();
     });
   });
 
