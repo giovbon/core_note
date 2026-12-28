@@ -6,11 +6,13 @@ const printable = (value: unknown) => value == null ? "" : typeof value === "str
 
 export default function FrontmatterEditor(props: Props) {
   const [collapsed, setCollapsed] = createSignal(false);
-  createEffect(() => {
-    const id = props.noteId;
-    try { setCollapsed(localStorage.getItem("notes-core.frontmatter-collapsed." + id) === "1"); }
-    catch { setCollapsed(false); }
-  });
+  createEffect(
+    () => props.noteId,
+    (id) => {
+      try { setCollapsed(localStorage.getItem("notes-core.frontmatter-collapsed." + id) === "1"); }
+      catch { setCollapsed(false); }
+    },
+  );
   function toggleCollapsed() {
     const next = !collapsed();
     setCollapsed(next);
@@ -40,7 +42,7 @@ export default function FrontmatterEditor(props: Props) {
   }
   return <section class="frontmatter-panel" aria-label="Propriedades da nota">
     <header class="frontmatter-header">
-      <button class="frontmatter-collapse" type="button" onClick={toggleCollapsed} aria-expanded={!collapsed()}>
+      <button class="frontmatter-collapse" type="button" onClick={toggleCollapsed} aria-expanded={collapsed() ? "false" : "true"}>
         <span>{collapsed() ? "▸" : "▾"}</span><span>Propriedades</span><span class="frontmatter-count">{entries().length}</span>
       </button>
       <div class="frontmatter-actions">
