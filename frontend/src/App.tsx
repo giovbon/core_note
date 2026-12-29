@@ -1939,6 +1939,7 @@ export default function App(props: { onLogout?: () => void } = {}) {
             </>
           }>
             <TaskPanel tasks={tasks} loading={tasksLoading} error={tasksError} getExcerptParts={taskExcerptParts} onOpenTask={(task) => void openTask(task)} />
+          </Show>
           </>
           }>
             <div class="search-session-list">
