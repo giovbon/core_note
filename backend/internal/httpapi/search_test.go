@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/url"
@@ -185,5 +186,29 @@ func TestSearchOperatorsFilterByTitleLabelParentAndSubtree(t *testing.T) {
 		if errorBody["code"] != "invalid_search" {
 			t.Fatalf("search %q error code = %v, want invalid_search", query, errorBody["code"])
 		}
+	}
+}
+
+func TestSearchDatabaseFailureReturnsServerError(t *testing.T) {
+	db, err := database.Open(filepath.Join(t.TempDir(), "search-db-error.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	handler := NewWithBlobDir(db, fstest.MapFS{}, filepath.Join(t.TempDir(), "blobs"))
+	if err := handler.Close(context.Background()); err != nil {
+		t.Fatalf("close handler: %v", err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatalf("close database: %v", err)
+	}
+
+	response := doJSONRequest(t, handler, http.MethodGet, "/api/search?q=needle", nil)
+	if response.Code != http.StatusInternalServerError {
+		t.Fatalf("search with closed database status = %d, want 500; body = %s", response.Code, response.Body.String())
+	}
+	payload := decodeJSONObject(t, response)
+	errorBody := payload["error"].(map[string]any)
+	if errorBody["code"] != "database_error" {
+		t.Fatalf("search database error code = %v, want database_error", errorBody["code"])
 	}
 }

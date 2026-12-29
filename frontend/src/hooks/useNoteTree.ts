@@ -59,7 +59,9 @@ export function createNoteTree(deps: {
   const [viewportHeight, setViewportHeight] = createSignal(600);
   let treeViewport: HTMLDivElement | undefined;
   const treeReloadPending = new Set<string>();
+  const treeReloadWaiters = new Map<string, Array<() => void>>();
   const pendingExpandedAttachments = new Set<string>();
+  const attachmentRequestVersions = new Map<string, number>();
   const [expandedBranches, setExpandedBranches] = createSignal<Set<string>>(initialExpandedBranches());
   const [attachmentsByParent, setAttachmentsByParent] = createSignal<Record<string, Attachment[]>>({});
 
@@ -82,7 +84,14 @@ export function createNoteTree(deps: {
     const current = treeCollections()[key] ?? emptyTreeCollection();
 
     if (current.loading) {
-      if (reset) treeReloadPending.add(key);
+      if (reset) {
+        treeReloadPending.add(key);
+        return new Promise<void>((resolve) => {
+          const waiters = treeReloadWaiters.get(key) ?? [];
+          waiters.push(resolve);
+          treeReloadWaiters.set(key, waiters);
+        });
+      }
       return;
     }
     if (!reset && current.loaded && current.items.length >= current.total) return;
@@ -126,10 +135,21 @@ export function createNoteTree(deps: {
       setMessage(error instanceof Error ? error.message : "Não foi possível carregar a árvore");
     }
 
+    let pendingReload: Promise<void> | undefined;
     if (treeReloadPending.delete(key)) {
-      void loadTreePage(parentId, true);
+      pendingReload = loadTreePage(parentId, true);
     } else {
       window.requestAnimationFrame(() => maybeLoadTreePages());
+    }
+    const waiters = treeReloadWaiters.get(key);
+    if (waiters) {
+      treeReloadWaiters.delete(key);
+      if (pendingReload) {
+        await pendingReload;
+      }
+      for (const resolve of waiters) resolve();
+    } else if (pendingReload) {
+      void pendingReload;
     }
   }
 
@@ -162,10 +182,15 @@ export function createNoteTree(deps: {
   }
 
   async function loadTreeAttachments(parentId: string | null) {
+    const key = treeKey(parentId);
+    const version = (attachmentRequestVersions.get(key) ?? 0) + 1;
+    attachmentRequestVersions.set(key, version);
     try {
       const items = await api.attachmentsAt(parentId);
-      setAttachmentsByParent((current) => ({ ...current, [treeKey(parentId)]: items }));
+      if (attachmentRequestVersions.get(key) !== version) return;
+      setAttachmentsByParent((current) => ({ ...current, [key]: items }));
     } catch (error) {
+      if (attachmentRequestVersions.get(key) !== version) return;
       setMessage(error instanceof Error ? error.message : "Não foi possível carregar os anexos");
     }
   }

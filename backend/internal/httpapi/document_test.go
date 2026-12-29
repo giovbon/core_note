@@ -180,18 +180,25 @@ func quoteJSON(value string) string {
 	return string(encoded)
 }
 
-
 func TestValidateAndProjectDocumentWithInlineImage(t *testing.T) {
 	input := []byte(`{"type":"doc","content":[{"type":"paragraph","content":[{"type":"text","text":"Before "},{"type":"image","attrs":{"attachmentId":"attachment-123","alt":"diagram.png"}},{"type":"text","text":" after"}]}]}`)
 	_, projection, err := validateAndProjectDocument(input)
-	if err != nil { t.Fatalf("validate inline image document: %v", err) }
-	if projection != "Before diagram.png after" { t.Fatalf("projection = %q", projection) }
+	if err != nil {
+		t.Fatalf("validate inline image document: %v", err)
+	}
+	if projection != "Before diagram.png after" {
+		t.Fatalf("projection = %q", projection)
+	}
 }
 
 func TestCapturedExternalLinkDocument(t *testing.T) {
- raw := json.RawMessage(`{"type":"doc","content":[{"type":"paragraph","content":[{"type":"text","text":"Oasis","marks":[{"type":"bold"},{"type":"link","attrs":{"href":"https://pt.wikipedia.org/wiki/Oasis","target":"_blank","rel":"noopener noreferrer"}}]}]}]}`)
- _, text, err := validateAndProjectDocument(raw)
- if err != nil || text != "Oasis" { t.Fatalf("external link rejected: %v, text=%q", err, text) }
- bad := json.RawMessage(`{"type":"doc","content":[{"type":"paragraph","content":[{"type":"text","text":"bad","marks":[{"type":"link","attrs":{"href":"javascript:alert(1)"}}]}]}]}`)
- if _, _, err := validateAndProjectDocument(bad); err == nil { t.Fatal("unsafe link accepted") }
+	raw := json.RawMessage(`{"type":"doc","content":[{"type":"paragraph","content":[{"type":"text","text":"Oasis","marks":[{"type":"bold"},{"type":"link","attrs":{"href":"https://pt.wikipedia.org/wiki/Oasis","target":"_blank","rel":"noopener noreferrer"}}]}]}]}`)
+	_, text, err := validateAndProjectDocument(raw)
+	if err != nil || text != "Oasis" {
+		t.Fatalf("external link rejected: %v, text=%q", err, text)
+	}
+	bad := json.RawMessage(`{"type":"doc","content":[{"type":"paragraph","content":[{"type":"text","text":"bad","marks":[{"type":"link","attrs":{"href":"javascript:alert(1)"}}]}]}]}`)
+	if _, _, err := validateAndProjectDocument(bad); err == nil {
+		t.Fatal("unsafe link accepted")
+	}
 }

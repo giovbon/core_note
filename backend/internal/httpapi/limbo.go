@@ -158,10 +158,15 @@ func (s *Server) restoreNote(w http.ResponseWriter, r *http.Request) {
 	}
 
 	restored := 0
-	for _, restoreID := range ids {
+	for _, batch := range stringBatches(ids) {
+		placeholders := notesPlaceholders(len(batch))
+		batchArgs := make([]any, 0, len(batch))
+		for _, restoreID := range batch {
+			batchArgs = append(batchArgs, restoreID)
+		}
 		result, err := tx.ExecContext(r.Context(), `
-			UPDATE notes SET is_deleted = 0, deleted_at = NULL WHERE id = ? AND is_deleted = 1
-		`, restoreID)
+			UPDATE notes SET is_deleted = 0, deleted_at = NULL WHERE id IN (`+placeholders+`) AND is_deleted = 1
+		`, batchArgs...)
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, "database_error", "Could not restore note")
 			return
@@ -281,11 +286,7 @@ func (s *Server) purgeExpiredLimbo(ctx context.Context) (int, error) {
 	for _, id := range expired {
 		expiredSet[id] = struct{}{}
 	}
-	placeholders := notesPlaceholders(len(expired))
-	args := make([]any, 0, len(expired))
-	for _, id := range expired {
-		args = append(args, id)
-	}
+	batches := stringBatches(expired)
 
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -293,53 +294,87 @@ func (s *Server) purgeExpiredLimbo(ctx context.Context) (int, error) {
 	}
 	defer tx.Rollback()
 
-	blobRows, err := tx.QueryContext(ctx, `
-		SELECT DISTINCT blob_sha256 FROM note_attachments
-		WHERE note_id IN (`+placeholders+`) OR parent_id IN (`+placeholders+`)
-	`, append(append([]any{}, args...), args...)...)
-	if err != nil {
-		return 0, err
-	}
-	blobHashes := make([]string, 0)
-	for blobRows.Next() {
-		var hash string
-		if err := blobRows.Scan(&hash); err != nil {
+	blobHashSet := make(map[string]struct{})
+	for _, batch := range batches {
+		placeholders := notesPlaceholders(len(batch))
+		batchArgs := make([]any, 0, len(batch)*2)
+		for _, id := range batch {
+			batchArgs = append(batchArgs, id)
+		}
+		for _, id := range batch {
+			batchArgs = append(batchArgs, id)
+		}
+		blobRows, err := tx.QueryContext(ctx, `
+			SELECT DISTINCT blob_sha256 FROM note_attachments
+			WHERE note_id IN (`+placeholders+`) OR parent_id IN (`+placeholders+`)
+		`, batchArgs...)
+		if err != nil {
+			return 0, err
+		}
+		for blobRows.Next() {
+			var hash string
+			if err := blobRows.Scan(&hash); err != nil {
+				blobRows.Close()
+				return 0, err
+			}
+			blobHashSet[hash] = struct{}{}
+		}
+		if err := blobRows.Err(); err != nil {
 			blobRows.Close()
 			return 0, err
 		}
+		blobRows.Close()
+	}
+	blobHashes := make([]string, 0, len(blobHashSet))
+	for hash := range blobHashSet {
 		blobHashes = append(blobHashes, hash)
 	}
-	if err := blobRows.Err(); err != nil {
-		blobRows.Close()
-		return 0, err
-	}
-	blobRows.Close()
 
-	childRows, err := tx.QueryContext(ctx, `
-		SELECT DISTINCT child_id FROM branches WHERE parent_id IN (`+placeholders+`)
-	`, args...)
-	if err != nil {
-		return 0, err
-	}
+	childSeen := make(map[string]struct{})
 	children := make([]string, 0)
-	for childRows.Next() {
-		var childID string
-		if err := childRows.Scan(&childID); err != nil {
+	for _, batch := range batches {
+		placeholders := notesPlaceholders(len(batch))
+		batchArgs := make([]any, 0, len(batch))
+		for _, id := range batch {
+			batchArgs = append(batchArgs, id)
+		}
+		childRows, err := tx.QueryContext(ctx, `
+			SELECT DISTINCT child_id FROM branches WHERE parent_id IN (`+placeholders+`)
+		`, batchArgs...)
+		if err != nil {
+			return 0, err
+		}
+		for childRows.Next() {
+			var childID string
+			if err := childRows.Scan(&childID); err != nil {
+				childRows.Close()
+				return 0, err
+			}
+			if _, deleted := expiredSet[childID]; deleted {
+				continue
+			}
+			if _, seen := childSeen[childID]; seen {
+				continue
+			}
+			childSeen[childID] = struct{}{}
+			children = append(children, childID)
+		}
+		if err := childRows.Err(); err != nil {
 			childRows.Close()
 			return 0, err
 		}
-		if _, deleted := expiredSet[childID]; !deleted {
-			children = append(children, childID)
-		}
-	}
-	if err := childRows.Err(); err != nil {
 		childRows.Close()
-		return 0, err
 	}
-	childRows.Close()
 
-	if _, err := tx.ExecContext(ctx, `DELETE FROM notes WHERE id IN (`+placeholders+`)`, args...); err != nil {
-		return 0, err
+	for _, batch := range batches {
+		placeholders := notesPlaceholders(len(batch))
+		batchArgs := make([]any, 0, len(batch))
+		for _, id := range batch {
+			batchArgs = append(batchArgs, id)
+		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM notes WHERE id IN (`+placeholders+`)`, batchArgs...); err != nil {
+			return 0, err
+		}
 	}
 
 	now := time.Now().UTC().Format(time.RFC3339Nano)

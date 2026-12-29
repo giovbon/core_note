@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"fmt"
+	"log/slog"
 	"net/http"
 	"strings"
 	"unicode"
@@ -166,7 +167,8 @@ func (s *Server) search(w http.ResponseWriter, r *http.Request) {
 
 	var total int64
 	if err := s.db.QueryRowContext(r.Context(), "SELECT COUNT(*)"+from+where, args...).Scan(&total); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid_search", "Search query could not be parsed")
+		slog.Error("search count failed", "error", err)
+		writeError(w, http.StatusInternalServerError, "database_error", "Could not execute search")
 		return
 	}
 
@@ -183,7 +185,8 @@ func (s *Server) search(w http.ResponseWriter, r *http.Request) {
 		LIMIT ? OFFSET ?
 	`, resultArgs...)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, "invalid_search", "Search query could not be parsed")
+		slog.Error("search query failed", "error", err)
+		writeError(w, http.StatusInternalServerError, "database_error", "Could not execute search")
 		return
 	}
 	defer rows.Close()

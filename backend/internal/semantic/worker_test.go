@@ -357,7 +357,7 @@ func TestIndexerCloseCancelsInFlightWorkerRequest(t *testing.T) {
 
 	logPath := filepath.Join(t.TempDir(), "worker-close.log")
 	indexer := NewIndexer(db, fakeWorkerScript(t, map[string]string{
-		"FAKE_WORKER_LOG":       logPath,
+		"FAKE_WORKER_LOG":      logPath,
 		"FAKE_WORKER_SLEEP_MS": "10000",
 	}))
 

@@ -19,7 +19,6 @@ Uma reconstrução independente, browser-only, inspirada no modelo funcional do 
 - Node.js 22.22.2 ou superior e npm.
 - Rust 1.88+ e Cargo são opcionais no desenvolvimento local; necessários para compilar o worker semântico. A imagem Docker já inclui o worker.
 
-## Desenvolvimento no WSL Ubuntu
 
 Na raiz do projeto, execute:
 
@@ -116,7 +115,7 @@ cd ..
 
 A autenticação usa uma única senha compartilhada (não há contas ou permissões por usuário). O servidor deriva o verificador com PBKDF2-HMAC-SHA256 e salt aleatório; a senha não é gravada no SQLite nem nos logs. Após entrar, o navegador recebe um cookie de sessão aleatório, `HttpOnly` e `SameSite=Strict`, com validade deslizante de 12 horas. As sessões ficam em memória e são invalidadas ao reiniciar o processo. Há limite de cinco tentativas de senha por IP a cada 15 minutos, e requisições que alteram dados validam a origem.
 
-**Para acesso remoto, use HTTPS.** A configuração recomendada é manter o Notes Core em `127.0.0.1` e publicar somente um proxy reverso (Caddy, Nginx ou túnel privado) com TLS. O proxy deve encaminhar o host original e definir `X-Forwarded-Proto: https`; assim o cookie recebe o atributo `Secure`. Não publique diretamente uma porta HTTP sem TLS e não deixe a porta interna acessível fora do proxy. Se o listener for configurado em endereço não local, a senha será obrigatória, mas isso não substitui HTTPS nem firewall.
+**Para acesso remoto, use HTTPS.** A configuração recomendada é manter o Notes Core em `127.0.0.1` e publicar somente um proxy reverso (Caddy, Nginx ou túnel privado) com TLS. O proxy deve encaminhar o host original (`Host` ou `X-Forwarded-Host`) e definir `X-Forwarded-Proto: https`; assim o cookie recebe o atributo `Secure`. Cabeçalhos `X-Forwarded-*` só são aceitos quando a conexão direta vem de um proxy confiável: por padrão, apenas loopback (`127.0.0.0/8` e `::1/128`). Se o proxy chegar por outro endereço (por exemplo, o gateway da rede Docker), defina `NOTES_TRUSTED_PROXIES` com IPs ou faixas CIDR separados por vírgula (a lista substitui o padrão; inclua `127.0.0.0/8` se também houver proxy local). Para o limite de tentativas de login, o cliente é identificado pelo primeiro endereço não confiável à direita do `X-Forwarded-For`. Não publique diretamente uma porta HTTP sem TLS e não deixe a porta interna acessível fora do proxy. Se o listener for configurado em endereço não local, a senha será obrigatória, mas isso não substitui HTTPS nem firewall.
 
 O frontend exibe a tela de entrada automaticamente. O endpoint `/api/health` permanece público para health checks; `/api/auth/status` e `/api/auth/login` são públicos por necessidade. Os demais endpoints `/api/*`, inclusive backup, exportação e downloads de anexos, exigem sessão válida.
 

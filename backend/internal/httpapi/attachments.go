@@ -251,26 +251,6 @@ func (s *Server) uploadAttachment(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Serializes blob installation and last-reference deletion in this process.
-	s.blobMu.Lock()
-	defer s.blobMu.Unlock()
-
-	tx, err := s.db.BeginTx(r.Context(), nil)
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "database_error", "Could not start attachment transaction")
-		return
-	}
-	defer tx.Rollback()
-	noteID := r.PathValue("id")
-	var exists int
-	if err := tx.QueryRowContext(r.Context(), `SELECT 1 FROM notes WHERE id = ? AND is_deleted = 0`, noteID).Scan(&exists); err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			writeError(w, http.StatusNotFound, "note_not_found", "Note not found")
-		} else {
-			writeError(w, http.StatusInternalServerError, "database_error", "Could not validate note")
-		}
-		return
-	}
 	if err := os.MkdirAll(s.blobDir, 0o700); err != nil {
 		writeError(w, http.StatusInternalServerError, "blob_storage_error", "Could not create blob storage directory")
 		return
@@ -304,30 +284,6 @@ func (s *Server) uploadAttachment(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	hashHex := hex.EncodeToString(hash.Sum(nil))
-	finalPath := blobStoragePath(s.blobDir, hashHex)
-	if finalPath == "" {
-		writeError(w, http.StatusInternalServerError, "blob_storage_error", "Invalid content hash")
-		return
-	}
-	if err := os.MkdirAll(filepath.Dir(finalPath), 0o700); err != nil {
-		writeError(w, http.StatusInternalServerError, "blob_storage_error", "Could not create blob directory")
-		return
-	}
-	createdBlob, err := installBlobFile(tempPath, finalPath, size)
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "blob_storage_error", "Could not install content-addressed blob")
-		return
-	}
-	committed := false
-	defer func() {
-		if createdBlob && !committed {
-			if err := os.Remove(finalPath); err != nil && !errors.Is(err, os.ErrNotExist) {
-				slog.Error("remove uncommitted blob", "sha256", hashHex, "error", err)
-			}
-		}
-	}()
-
 	probeFile, err := os.Open(tempPath)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "blob_storage_error", "Could not inspect uploaded file")
@@ -341,6 +297,53 @@ func (s *Server) uploadAttachment(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnsupportedMediaType, "unsupported_inline_image", "Inline images must be PNG, JPEG, GIF or WebP")
 		return
 	}
+
+	hashHex := hex.EncodeToString(hash.Sum(nil))
+	finalPath := blobStoragePath(s.blobDir, hashHex)
+	if finalPath == "" {
+		writeError(w, http.StatusInternalServerError, "blob_storage_error", "Invalid content hash")
+		return
+	}
+	if err := os.MkdirAll(filepath.Dir(finalPath), 0o700); err != nil {
+		writeError(w, http.StatusInternalServerError, "blob_storage_error", "Could not create blob directory")
+		return
+	}
+
+	// Serializes blob installation and last-reference deletion in this process.
+	// The upload body has already been written and synced to a temporary file,
+	// so the lock only covers the metadata update and atomic installation.
+	s.blobMu.Lock()
+	defer s.blobMu.Unlock()
+
+	tx, err := s.db.BeginTx(r.Context(), nil)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "database_error", "Could not start attachment transaction")
+		return
+	}
+	defer tx.Rollback()
+	noteID := r.PathValue("id")
+	var exists int
+	if err := tx.QueryRowContext(r.Context(), `SELECT 1 FROM notes WHERE id = ? AND is_deleted = 0`, noteID).Scan(&exists); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			writeError(w, http.StatusNotFound, "note_not_found", "Note not found")
+		} else {
+			writeError(w, http.StatusInternalServerError, "database_error", "Could not validate note")
+		}
+		return
+	}
+	createdBlob, err := installBlobFile(tempPath, finalPath, hashHex, size)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "blob_storage_error", "Could not install content-addressed blob")
+		return
+	}
+	committed := false
+	defer func() {
+		if createdBlob && !committed {
+			if err := os.Remove(finalPath); err != nil && !errors.Is(err, os.ErrNotExist) {
+				slog.Error("remove uncommitted blob", "sha256", hashHex, "error", err)
+			}
+		}
+	}()
 
 	now := time.Now().UTC().Format(time.RFC3339Nano)
 	if _, err := tx.ExecContext(r.Context(), `
@@ -679,45 +682,52 @@ func blobStoragePath(root, hashHex string) string {
 	return filepath.Join(root, hashHex[:2], hashHex)
 }
 
-func installBlobFile(tempPath, destination string, expectedSize int64) (bool, error) {
-	target, err := os.OpenFile(destination, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
-	if errors.Is(err, os.ErrExist) {
-		info, statErr := os.Stat(destination)
-		if statErr != nil {
-			return false, statErr
-		}
-		if info.IsDir() || info.Size() != expectedSize {
-			return false, errors.New("existing blob has unexpected size")
-		}
+// installBlobFile atomically publishes a synced temporary file under its
+// content-addressed destination. An existing file is reused only when its
+// size and SHA-256 match; a mismatched file is replaced.
+func installBlobFile(tempPath, destination, expectedHash string, expectedSize int64) (bool, error) {
+	if err := os.Link(tempPath, destination); err == nil {
+		return true, nil
+	}
+	matches, exists, err := existingBlobMatches(destination, expectedHash, expectedSize)
+	if err != nil {
+		return false, err
+	}
+	if exists && matches {
 		return false, nil
 	}
-	if err != nil {
+	if err := os.Rename(tempPath, destination); err != nil {
 		return false, err
 	}
-	source, err := os.Open(tempPath)
-	if err != nil {
-		target.Close()
-		os.Remove(destination)
-		return false, err
-	}
-	written, copyErr := io.Copy(target, source)
-	source.Close()
-	if copyErr != nil || written != expectedSize {
-		target.Close()
-		os.Remove(destination)
-		if copyErr != nil {
-			return false, copyErr
-		}
-		return false, errors.New("blob copy size mismatch")
-	}
-	if err := target.Sync(); err != nil {
-		target.Close()
-		os.Remove(destination)
-		return false, err
-	}
-	if err := target.Close(); err != nil {
-		os.Remove(destination)
-		return false, err
+	if exists {
+		slog.Warn("replaced blob file whose content did not match its hash", "sha256", expectedHash)
+		return false, nil
 	}
 	return true, nil
+}
+
+func existingBlobMatches(destination, expectedHash string, expectedSize int64) (matches, exists bool, err error) {
+	info, err := os.Stat(destination)
+	if errors.Is(err, os.ErrNotExist) {
+		return false, false, nil
+	}
+	if err != nil {
+		return false, false, err
+	}
+	if info.IsDir() {
+		return false, true, errors.New("blob destination is a directory")
+	}
+	if info.Size() != expectedSize {
+		return false, true, nil
+	}
+	file, err := os.Open(destination)
+	if err != nil {
+		return false, true, err
+	}
+	defer file.Close()
+	hash := sha256.New()
+	if _, err := io.Copy(hash, file); err != nil {
+		return false, true, err
+	}
+	return hex.EncodeToString(hash.Sum(nil)) == expectedHash, true, nil
 }

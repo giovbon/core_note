@@ -170,8 +170,8 @@ func benchmarkSearchPage(db *sql.DB) error {
 	const match = "\"needle\""
 	var total int64
 	if err := db.QueryRow(
-		"SELECT COUNT(*) FROM notes_fts " +
-			"JOIN notes n ON n.id = notes_fts.note_id " +
+		"SELECT COUNT(*) FROM notes_fts "+
+			"JOIN notes n ON n.id = notes_fts.note_id "+
 			"WHERE notes_fts MATCH ? AND n.is_deleted = 0",
 		match,
 	).Scan(&total); err != nil {
@@ -179,10 +179,10 @@ func benchmarkSearchPage(db *sql.DB) error {
 	}
 
 	rows, err := db.Query(
-		"SELECT n.id, n.title, n.type, n.updated_at, " +
-			"snippet(notes_fts, 2, '<mark>', '</mark>', ' … ', 16) " +
-			"FROM notes_fts JOIN notes n ON n.id = notes_fts.note_id " +
-			"WHERE notes_fts MATCH ? AND n.is_deleted = 0 " +
+		"SELECT n.id, n.title, n.type, n.updated_at, "+
+			"snippet(notes_fts, 2, '<mark>', '</mark>', ' … ', 16) "+
+			"FROM notes_fts JOIN notes n ON n.id = notes_fts.note_id "+
+			"WHERE notes_fts MATCH ? AND n.is_deleted = 0 "+
 			"ORDER BY rank LIMIT 50 OFFSET 0",
 		match,
 	)

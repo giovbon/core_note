@@ -1,89 +1,29 @@
-import { createMemo, createSignal, createEffect, onCleanup, For, onSettled, Show } from "solid-js";
-import { APIError, api, DEFAULT_TEXT_NOTE_FONT_SIZE, TEXT_NOTE_FONT_SIZE_MAX, TEXT_NOTE_FONT_SIZE_MIN, type Attachment, type Attribute, type HybridSearchResponse, type HybridSearchResult, type Note, type NoteRecommendations, type SuggestedTag, type NoteSuggestion, type SearchResult, type TaskItem } from "./api";
-import type { TaskRevealTarget } from "./taskMarkers";
-import TreeItem, { ATTACHMENT_DRAG_MIME, type TreeMenuAnchor } from "./components/TreeItem";
+import { createSignal, createEffect, onCleanup, onSettled, Show } from "solid-js";
+import { APIError, api, DEFAULT_TEXT_NOTE_FONT_SIZE, TEXT_NOTE_FONT_SIZE_MAX, TEXT_NOTE_FONT_SIZE_MIN, type Attachment, type Note, type SearchResult, type TaskItem } from "./api";
+import { ATTACHMENT_DRAG_MIME, type TreeMenuAnchor } from "./components/TreeItem";
 import { Icon } from "./components/Icons";
 import SettingsDialog from "./components/SettingsDialog";
 import NoteTypeDialog, { type NoteType } from "./components/NoteTypeDialog";
 import WebCaptureDialog from "./components/WebCaptureDialog";
-import LimboPanel from "./components/LimboPanel";
 import ImageViewerDialog from "./components/ImageViewerDialog";
 import ConfirmDialog from "./components/ConfirmDialog";
-import NoteTitleBar from "./components/NoteTitleBar";
 import Inspector from "./components/Inspector";
-import SearchWorkspace, { type SearchSession } from "./components/SearchWorkspace";
+import SearchWorkspace from "./components/SearchWorkspace";
 import NoteEditorHeader from "./components/NoteEditorHeader";
 import NoteEditorBody from "./components/NoteEditorBody";
-import TaskPanel from "./components/TaskPanel";
 import MobileBottomNav from "./components/MobileBottomNav";
 import TreeContextMenu from "./components/TreeContextMenu";
 import AttachmentWorkspace from "./components/AttachmentWorkspace";
-import AutoGrowTextarea from "./ui/AutoGrowTextarea";
-import { createNoteTree, ROOT_TREE_KEY, TREE_ROW_HEIGHT } from "./hooks/useNoteTree";
+import AppSidebar from "./components/AppSidebar";
+import { createNoteTree, ROOT_TREE_KEY } from "./hooks/useNoteTree";
 import { createNoteAutosave, type NoteSaveState } from "./hooks/useNoteAutosave";
 import { createNoteNavigation } from "./hooks/useNoteNavigation";
 import { createAttachments } from "./hooks/useAttachments";
-
-const SIDEBAR_MIN_WIDTH = 228;
-const SIDEBAR_MAX_WIDTH = 540;
-const SIDEBAR_STORAGE_KEY = "notes-core.sidebar-width";
-const SIDEBAR_COLLAPSED_STORAGE_KEY = "notes-core.sidebar-collapsed";
-const PDF_HEADER_COLLAPSED_STORAGE_KEY = "notes-core.pdf-header-collapsed";
-const EXPANDED_BRANCHES_STORAGE_KEY = "notes-core.expanded-branches";
-
-function clampSidebarWidth(width: number): number {
-  const viewport = typeof window === "undefined" ? 1280 : window.innerWidth;
-  const max = Math.max(SIDEBAR_MIN_WIDTH, Math.min(SIDEBAR_MAX_WIDTH, viewport - 420));
-  return Math.max(SIDEBAR_MIN_WIDTH, Math.min(width, max));
-}
-
-function initialSidebarWidth(): number {
-  try {
-    const stored = Number(window.localStorage.getItem(SIDEBAR_STORAGE_KEY));
-    if (Number.isFinite(stored) && stored > 0) return clampSidebarWidth(stored);
-  } catch {
-    // Storage can be unavailable in private contexts; use the default width.
-  }
-  return 288;
-}
-
-function initialStoredBoolean(key: string): boolean {
-  if (typeof window === "undefined") return false;
-  try {
-    return window.localStorage.getItem(key) === "1";
-  } catch {
-    // Storage can be unavailable in private contexts; use the default state.
-    return false;
-  }
-}
-
-function isMobileViewport(): boolean {
-  if (typeof window === "undefined") return false;
-  return window.matchMedia?.("(max-width: 760px)").matches ?? window.innerWidth <= 760;
-}
-
-function initialSidebarCollapsed(): boolean {
-  if (!isMobileViewport()) return initialStoredBoolean(SIDEBAR_COLLAPSED_STORAGE_KEY);
-  try {
-    const stored = window.localStorage.getItem(`${SIDEBAR_COLLAPSED_STORAGE_KEY}.mobile`);
-    return stored === null ? true : stored === "1";
-  } catch {
-    return true;
-  }
-}
-
-function persistSidebarCollapsed(value: boolean) {
-  const key = isMobileViewport() ? `${SIDEBAR_COLLAPSED_STORAGE_KEY}.mobile` : SIDEBAR_COLLAPSED_STORAGE_KEY;
-  persistStoredBoolean(key, value);
-}
-
-function persistStoredBoolean(key: string, value: boolean) {
-  try {
-    window.localStorage.setItem(key, value ? "1" : "0");
-  } catch {
-    // Ignore storage failures; the toggle still works for this session.
-  }
-}
+import { createSidebarLayout, initialStoredBoolean, persistStoredBoolean, type SidebarMode } from "./hooks/useSidebarLayout";
+import { createNoteRecommendations } from "./hooks/useNoteRecommendations";
+import { createTasks } from "./hooks/useTasks";
+import { createSearchSessions } from "./hooks/useSearchSessions";
+import { createNoteAttributes } from "./hooks/useNoteAttributes";
 
 function clampTextNoteFontSize(size: number): number {
   return Math.max(TEXT_NOTE_FONT_SIZE_MIN, Math.min(TEXT_NOTE_FONT_SIZE_MAX, Math.round(size)));
@@ -95,9 +35,12 @@ export default function App(props: { onLogout?: () => void } = {}) {
   const [captureOpen, setCaptureOpen] = createSignal(false);
   const [newNoteTarget, setNewNoteTarget] = createSignal<{ parentId: string | null; branchId?: string } | null>(null);
   const [childOrderRevision, setChildOrderRevision] = createSignal(0);
-  const [sidebarWidth, setSidebarWidth] = createSignal(initialSidebarWidth());
-  const [sidebarCollapsed, setSidebarCollapsed] = createSignal(initialSidebarCollapsed());
-  const [pdfHeaderCollapsed, setPdfHeaderCollapsed] = createSignal(initialStoredBoolean(PDF_HEADER_COLLAPSED_STORAGE_KEY));
+  const sidebarLayout = createSidebarLayout();
+  const {
+    sidebarWidth, sidebarCollapsed, setSidebarCollapsed, pdfHeaderCollapsed,
+    toggleSidebar, closeMobileSidebar, resetSidebarPreferenceForViewport,
+    startSidebarResize, handleResizerKeyDown, togglePdfHeader,
+  } = sidebarLayout;
   const [inspectorOpen, setInspectorOpen] = createSignal(false);
   const [selectedId, setSelectedId] = createSignal<string | null>(null);
   const [selectedBranchId, setSelectedBranchId] = createSignal<string | null>(null);
@@ -116,19 +59,8 @@ export default function App(props: { onLogout?: () => void } = {}) {
   const [title, setTitle] = createSignal("");
   const [content, setContent] = createSignal("");
   const [richDocument, setRichDocument] = createSignal<import("./api").ProseMirrorDocument | null>(null);
-  const [searchQuery, setSearchQuery] = createSignal("");
-  const [sidebarMode, setSidebarMode] = createSignal<"notes" | "search" | "tasks" | "limbo">("notes");
+  const [sidebarMode, setSidebarMode] = createSignal<SidebarMode>("notes");
   const [mainView, setMainView] = createSignal<"note" | "search">("note");
-  const [searchSessions, setSearchSessions] = createSignal<SearchSession[]>([]);
-  const [activeSearchId, setActiveSearchId] = createSignal<string | null>(null);
-  const activeSearchSession = createMemo(() => searchSessions().find(item => item.id === activeSearchId()) ?? null);
-  let searchSessionSerial = 0;
-  const [tasks, setTasks] = createSignal<TaskItem[]>([]);
-  const [tasksLoading, setTasksLoading] = createSignal(false);
-  const [tasksError, setTasksError] = createSignal("");
-  const [taskReveal, setTaskReveal] = createSignal<TaskRevealTarget | null>(null);
-  let taskRequest = 0;
-  let taskRevealSerial = 0;
   const [busy, setBusy] = createSignal(false);
   const [saveState, setSaveState] = createSignal<NoteSaveState>("saved");
   const [conflictRemote, setConflictRemote] = createSignal<Note | null>(null);
@@ -177,37 +109,45 @@ export default function App(props: { onLogout?: () => void } = {}) {
     try { localStorage.setItem("drawing-title-collapsed", String(next)); } catch { /* storage unavailable */ }
   }
   const [message, setMessage] = createSignal("");
-
-  const noteTree = createNoteTree({ setMessage, setTreeMenu, setNewNoteTarget });
-  const {
-    treeCollections, setTreeCollections, rootNodes, scrollTop, setScrollTop,
-    viewportHeight, setViewportHeight, expandedBranches, setExpandedBranches,
-    attachmentsByParent, setAttachmentsByParent, setBranchExpanded, treeKey,
-    loadTreePage, refreshRoot, refreshTree, loadTreeAttachments, toggleTreeBranch,
-    createTreeChild, retryTreeCollection, visibleTreeEntries, treeWindow,
-    maybeLoadTreePages, attachTreeViewport, handleTreeScroll, expandBranchesForNote,
-    getTreeViewport,
-  } = noteTree;
-
-  let openRequest = 0;
   let attachmentInput: HTMLInputElement | undefined;
   let contextAttachmentInput: HTMLInputElement | undefined;
   let searchInput: HTMLInputElement | undefined;
+
+  const {
+    noteRecommendations, recommendationError, loadNoteRecommendations, invalidateNoteRecommendations,
+  } = createNoteRecommendations({ selectedId });
+  const {
+    tasks, tasksLoading, tasksError, taskReveal, setTaskReveal, loadTasks, taskExcerptParts, nextTaskReveal,
+  } = createTasks();
+  const {
+    searchQuery, setSearchQuery, searchSessions, activeSearchId, activeSearchSession,
+    search, selectSearchSession, closeSearchSession, searchSnippetParts, clearSearch,
+  } = createSearchSessions({
+    focusSearchInput: () => searchInput?.focus(),
+    setSidebarMode, setMainView, closeMobileSidebar, setTreeMenu,
+  });
+
+  const noteTree = createNoteTree({ setMessage, setTreeMenu, setNewNoteTarget });
+  const {
+    treeCollections, rootNodes, setScrollTop, expandedBranches,
+    attachmentsByParent, setAttachmentsByParent, setBranchExpanded, treeKey,
+    loadTreePage, refreshRoot, refreshTree, loadTreeAttachments, toggleTreeBranch,
+    createTreeChild, retryTreeCollection, visibleTreeEntries, treeWindow,
+    attachTreeViewport, handleTreeScroll, expandBranchesForNote, getTreeViewport,
+  } = noteTree;
+
   const [backlinks, setBacklinks] = createSignal<SearchResult[]>([]);
   const [backlinkError, setBacklinkError] = createSignal("");
   const [outgoingLinks, setOutgoingLinks] = createSignal<SearchResult[]>([]);
   const [outgoingLinkError, setOutgoingLinkError] = createSignal("");
-  const [attributes, setAttributes] = createSignal<Attribute[]>([]);
   const [attachmentBusy, setAttachmentBusy] = createSignal(false);
-  const [inheritedAttributes, setInheritedAttributes] = createSignal<import("./api").InheritedAttribute[]>([]);
-  const [inheritedAttributeError, setInheritedAttributeError] = createSignal("");
-  const [attributeName, setAttributeName] = createSignal("");
-  const [attributeValue, setAttributeValue] = createSignal("");
-  const [attributeInheritable, setAttributeInheritable] = createSignal(false);
-  const [noteRecommendations, setNoteRecommendations] = createSignal<NoteRecommendations | null>(null);
-  const [recommendationError, setRecommendationError] = createSignal("");
-  let recommendationRequest = 0;
-  let recommendationTimer: number | undefined;
+  const {
+    attributes, setAttributes, inheritedAttributes, setInheritedAttributes,
+    inheritedAttributeError, setInheritedAttributeError,
+    attributeName, setAttributeName, attributeValue, setAttributeValue,
+    attributeInheritable, setAttributeInheritable,
+    addAttribute, removeAttribute, addSuggestedTag,
+  } = createNoteAttributes({ note, selectedId, setMessage, loadNoteRecommendations });
 
   const autosave = createNoteAutosave({
     note, setNote, title, setTitle, content, setContent, richDocument, setRichDocument,
@@ -221,52 +161,6 @@ export default function App(props: { onLogout?: () => void } = {}) {
     beginNoteSession, invalidateNoteSession,
   } = autosave;
 
-  function persistSidebarWidth() {
-    try {
-      window.localStorage.setItem(SIDEBAR_STORAGE_KEY, String(sidebarWidth()));
-    } catch {
-      // Ignore storage failures; resizing still works for this session.
-    }
-  }
-
-  function startSidebarResize(event: PointerEvent) {
-    if (event.button !== 0) return;
-    event.preventDefault();
-    const startX = event.clientX;
-    const startWidth = sidebarWidth();
-    const previousCursor = document.body.style.cursor;
-    const previousSelect = document.body.style.userSelect;
-    document.body.style.cursor = "col-resize";
-    document.body.style.userSelect = "none";
-    const onMove = (moveEvent: PointerEvent) => {
-      setSidebarWidth(clampSidebarWidth(startWidth + moveEvent.clientX - startX));
-    };
-    const onUp = () => {
-      window.removeEventListener("pointermove", onMove);
-      window.removeEventListener("pointerup", onUp);
-      document.body.style.cursor = previousCursor;
-      document.body.style.userSelect = previousSelect;
-      persistSidebarWidth();
-    };
-    window.addEventListener("pointermove", onMove);
-    window.addEventListener("pointerup", onUp);
-  }
-
-  function handleResizerKeyDown(event: KeyboardEvent) {
-    if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
-    event.preventDefault();
-    const delta = event.key === "ArrowLeft" ? -16 : 16;
-    setSidebarWidth((width) => clampSidebarWidth(width + delta));
-    persistSidebarWidth();
-  }
-
-  function toggleSidebar() {
-    const collapsed = !sidebarCollapsed();
-    setSidebarCollapsed(collapsed);
-    persistSidebarCollapsed(collapsed);
-  }
-
-
   const navigation = createNoteNavigation({
     setMainView, setSidebarMode, selectedId, setSelectedId, selectedBranchId, setSelectedBranchId,
     selectedAttachment, setTaskReveal, closeMobileSidebar,
@@ -279,13 +173,7 @@ export default function App(props: { onLogout?: () => void } = {}) {
     setInheritedAttributes, setInheritedAttributeError, setBacklinks, setBacklinkError,
     setOutgoingLinks, setOutgoingLinkError, setConflictRemote, setSaveState,
     setBusy, setChildOrderRevision, setTitleOverrides,
-    loadNoteRecommendations,
-    invalidateNoteRecommendations: () => {
-      recommendationRequest += 1;
-      clearRecommendationTimer();
-      setNoteRecommendations(null);
-      setRecommendationError("");
-    },
+    loadNoteRecommendations, invalidateNoteRecommendations,
     initialInspectorOpen: (id: string) => initialStoredBoolean(`notes-core.inspector-open.${id}`),
   });
   const {
@@ -293,13 +181,7 @@ export default function App(props: { onLogout?: () => void } = {}) {
     openNote, openAttachment, createNote, createNoteFromLink, saveNote,
   } = navigation;
 
-  function closeMobileSidebar() {
-    if (!isMobileViewport()) return;
-    setSidebarCollapsed(true);
-    persistSidebarCollapsed(true);
-  }
-
-  function mobileNavigate(mode: "notes" | "search" | "tasks" | "limbo") {
+  function mobileNavigate(mode: SidebarMode) {
     setSidebarMode(mode);
     if (mode === "search") {
       if (activeSearchId()) {
@@ -316,42 +198,14 @@ export default function App(props: { onLogout?: () => void } = {}) {
     if (mode === "tasks") void loadTasks();
   }
 
-  function togglePdfHeader() {
-    const collapsed = !pdfHeaderCollapsed();
-    setPdfHeaderCollapsed(collapsed);
-    persistStoredBoolean(PDF_HEADER_COLLAPSED_STORAGE_KEY, collapsed);
-  }
-
-  function clearRecommendationTimer() {
-    if (recommendationTimer !== undefined) {
-      window.clearTimeout(recommendationTimer);
-      recommendationTimer = undefined;
+  function selectSidebarMode(mode: SidebarMode) {
+    setSidebarMode(mode);
+    if (mode === "search") {
+      if (activeSearchId()) setMainView("search");
+      return;
     }
-  }
-
-  function loadNoteRecommendations(id: string) {
-    const request = ++recommendationRequest;
-    clearRecommendationTimer();
-    setNoteRecommendations(null);
-    setRecommendationError("");
-    void fetchNoteRecommendations(id, request, 0);
-  }
-
-  async function fetchNoteRecommendations(id: string, request: number, attempt: number) {
-    try {
-      const result = await api.noteRecommendations(id);
-      if (request !== recommendationRequest || selectedId() !== id) return;
-      setNoteRecommendations(result);
-      if (result.status === "indexing" && attempt < 120) {
-        recommendationTimer = window.setTimeout(() => {
-          recommendationTimer = undefined;
-          void fetchNoteRecommendations(id, request, attempt + 1);
-        }, 2000);
-      }
-    } catch (error) {
-      if (request !== recommendationRequest || selectedId() !== id) return;
-      setRecommendationError(error instanceof Error ? error.message : "Falha ao carregar recomendações");
-    }
+    if (mainView() === "search") setMainView("note");
+    if (mode === "tasks") void loadTasks();
   }
 
   function requestDeleteNote(noteId: string, noteTitle: string) {
@@ -557,92 +411,6 @@ export default function App(props: { onLogout?: () => void } = {}) {
     }
   }
 
-  async function addAttribute(event: SubmitEvent) {
-    event.preventDefault();
-    const current = note();
-    const name = attributeName().trim();
-    const rawValue = attributeValue().trim();
-    if (!current || !name) return;
-
-    const isTagsAttribute = name.toLocaleLowerCase() === "tags";
-    const values = isTagsAttribute
-      ? rawValue.split(",").map((value) => value.trim()).filter((value, index, items) =>
-          value !== "" && items.findIndex((item) => item.toLocaleLowerCase() === value.toLocaleLowerCase()) === index,
-        )
-      : [rawValue];
-
-    if (isTagsAttribute && values.length === 0) return;
-
-    const created: Attribute[] = [];
-    try {
-      for (const value of values) {
-        const duplicate = isTagsAttribute && attributes().some((item) =>
-          item.name.trim().toLocaleLowerCase() === name.toLocaleLowerCase() &&
-          item.value.trim().toLocaleLowerCase() === value.toLocaleLowerCase(),
-        );
-        if (duplicate) continue;
-        created.push(await api.createAttribute(current.id, {
-          name,
-          value,
-          isInheritable: attributeInheritable(),
-        }));
-      }
-
-      if (selectedId() === current.id && created.length > 0) {
-        setAttributes((items) => [...items, ...created]);
-        loadNoteRecommendations(current.id);
-      }
-      if (created.length === 0 && isTagsAttribute) {
-        setMessage("Todas as tags informadas já existem");
-      } else {
-        setAttributeName("");
-        setAttributeValue("");
-        setAttributeInheritable(false);
-        setMessage(isTagsAttribute
-          ? `${created.length} tag(s) adicionada(s)`
-          : "Atributo adicionado");
-      }
-    } catch (error) {
-      if (selectedId() === current.id) {
-        if (created.length > 0) setAttributes((items) => [...items, ...created]);
-        loadNoteRecommendations(current.id);
-      }
-      setMessage(error instanceof Error ? error.message : "Não foi possível adicionar o atributo");
-    }
-  }
-
-  async function removeAttribute(attributeId: string) {
-    try {
-      await api.deleteAttribute(attributeId);
-      setAttributes((items) => items.filter((item) => item.id !== attributeId));
-      const currentId = selectedId();
-      if (currentId) loadNoteRecommendations(currentId);
-      setMessage("Atributo removido");
-    } catch (error) {
-      setMessage(error instanceof Error ? error.message : "Não foi possível remover o atributo");
-    }
-  }
-
-  async function addSuggestedTag(tag: SuggestedTag) {
-    const current = note();
-    if (!current) return;
-    const alreadyExists = attributes().some((item) =>
-      item.name.trim().toLocaleLowerCase() === tag.name.trim().toLocaleLowerCase() &&
-      item.value.trim().toLocaleLowerCase() === tag.value.trim().toLocaleLowerCase(),
-    );
-    if (alreadyExists) return;
-    try {
-      const created = await api.createAttribute(current.id, { name: tag.name, value: tag.value, isInheritable: false });
-      if (selectedId() !== current.id) return;
-      setAttributes((items) => [...items, created]);
-      loadNoteRecommendations(current.id);
-      setMessage("Tag adicionada");
-    } catch (error) {
-      setMessage(error instanceof Error ? error.message : "Não foi possível adicionar a tag sugerida");
-    }
-  }
-
-
   const attachments = createAttachments({
     note, attachmentBusy, setAttachmentBusy, setChildOrderRevision,
     attachmentsByParent, setAttachmentsByParent, treeKey, expandBranchesForNote,
@@ -680,119 +448,8 @@ export default function App(props: { onLogout?: () => void } = {}) {
     return noteId === note()?.id ? title() || note()?.title || "Nota" : "Nota";
   }
 
-  async function loadSearchSession(id: string, query: string) {
-    setSearchSessions(current => current.map(item => item.id === id
-      ? { ...item, loading: true, error: "" }
-      : item));
-    try {
-      const response = await api.hybridSearch(query);
-      setSearchSessions(current => current.map(item => item.id === id
-        ? { ...item, response, loading: false, error: "" }
-        : item));
-    } catch (error) {
-      setSearchSessions(current => current.map(item => item.id === id
-        ? { ...item, loading: false, error: error instanceof Error ? error.message : "Falha na pesquisa" }
-        : item));
-    }
-  }
-
-  async function search(event: SubmitEvent) {
-    event.preventDefault();
-    const query = searchQuery().trim();
-    setTreeMenu(null);
-    if (!query) return;
-    const id = `search-${Date.now()}-${++searchSessionSerial}`;
-    setSearchSessions(current => [...current, { id, query, response: null, loading: true, error: "" }]);
-    setActiveSearchId(id);
-    setSidebarMode("search");
-    setMainView("search");
-    void loadSearchSession(id, query);
-  }
-
-  function selectSearchSession(id: string) {
-    setActiveSearchId(id);
-    setSidebarMode("search");
-    setMainView("search");
-    closeMobileSidebar();
-    const session = searchSessions().find(item => item.id === id);
-    if (session && !session.response && !session.loading) void loadSearchSession(id, session.query);
-  }
-
-  function closeSearchSession(id: string) {
-    const remaining = searchSessions().filter(item => item.id !== id);
-    setSearchSessions(remaining);
-    if (activeSearchId() === id) {
-      const next = remaining[remaining.length - 1];
-      setActiveSearchId(next?.id ?? null);
-      if (next) {
-        setSidebarMode("search");
-        setMainView("search");
-      } else {
-        setMainView("note");
-      }
-    }
-  }
-
-  function searchSnippetParts(result: HybridSearchResult): { text: string; kind?: string }[] {
-    const chars = Array.from(result.snippet);
-    const ranges = [...(result.highlights ?? [])]
-      .filter(item => item.start >= 0 && item.end > item.start && item.start < chars.length)
-      .sort((a, b) => a.start - b.start);
-    const parts: { text: string; kind?: string }[] = [];
-    let cursor = 0;
-    for (const range of ranges) {
-      const start = Math.min(range.start, chars.length);
-      const end = Math.min(range.end, chars.length);
-      if (start < cursor || end <= start) continue;
-      if (start > cursor) parts.push({ text: chars.slice(cursor, start).join("") });
-      parts.push({ text: chars.slice(start, end).join(""), kind: range.kind });
-      cursor = end;
-    }
-    if (cursor < chars.length) parts.push({ text: chars.slice(cursor).join("") });
-    return parts.length > 0 ? parts : [{ text: result.snippet }];
-  }
-
-  function clearSearch() {
-    setSearchQuery("");
-    searchInput?.focus();
-  }
-
-  async function loadTasks() {
-    const request = ++taskRequest;
-    setTasksLoading(true);
-    setTasksError("");
-    try {
-      const result = await api.tasks();
-      if (request !== taskRequest) return;
-      setTasks(result);
-    } catch (error) {
-      if (request !== taskRequest) return;
-      setTasksError(error instanceof Error ? error.message : "Falha ao carregar tarefas");
-    } finally {
-      if (request === taskRequest) setTasksLoading(false);
-    }
-  }
-
   async function openTask(task: TaskItem) {
-    const reveal: TaskRevealTarget = {
-      key: `${Date.now()}-${++taskRevealSerial}`,
-      marker: task.marker,
-      occurrence: task.occurrence,
-    };
-    await openNote(task.noteId, undefined, { preserveSidebar: true, reveal });
-  }
-
-  function taskExcerptParts(task: TaskItem): { text: string; marker?: boolean }[] {
-    const needle = `${task.marker}:`;
-    const index = task.excerpt.indexOf(needle);
-    if (index < 0) return [{ text: task.excerpt }];
-    const parts: { text: string; marker?: boolean }[] = [];
-    if (index > 0) parts.push({ text: task.excerpt.slice(0, index) });
-    parts.push({ text: needle, marker: true });
-    if (index + needle.length < task.excerpt.length) {
-      parts.push({ text: task.excerpt.slice(index + needle.length) });
-    }
-    return parts;
+    await openNote(task.noteId, undefined, { preserveSidebar: true, reveal: nextTaskReveal(task) });
   }
 
   async function runMenuAction(action: () => Promise<void> | void) {
@@ -818,7 +475,7 @@ export default function App(props: { onLogout?: () => void } = {}) {
     setTreeMenu(null);
     // Crossing the mobile breakpoint restores the preference for that layout
     // without overwriting the desktop sidebar state.
-    setSidebarCollapsed(initialSidebarCollapsed());
+    resetSidebarPreferenceForViewport();
   };
   onSettled(() => {
     window.addEventListener("beforeunload", warnBeforeUnload);
@@ -982,203 +639,49 @@ export default function App(props: { onLogout?: () => void } = {}) {
 
 
       <div class="workspace">
-        <Show when={!sidebarCollapsed()}>
-          <button class="mobile-sidebar-backdrop" type="button" aria-label="Fechar navegação" onClick={toggleSidebar} />
-        </Show>
-        <Show when={!sidebarCollapsed()}>
-        <aside id="workspace-sidebar" class="sidebar" style={{ width: `${sidebarWidth()}px`, flex: `0 0 ${sidebarWidth()}px` }}>
-          <div class="sidebar-head">
-            <div class="sidebar-heading">
-              <div class="sidebar-mode-switch" role="tablist" aria-label="Modo da barra lateral" data-mode={sidebarMode()}>
-                <button type="button" role="tab" aria-selected={sidebarMode() === "notes" ? "true" : "false"} class={sidebarMode() === "notes" ? "sidebar-mode-tab active" : "sidebar-mode-tab"}
-                  onClick={() => { setSidebarMode("notes"); if (mainView() === "search") setMainView("note"); }}>Notas</button>
-                <button type="button" role="tab" aria-selected={sidebarMode() === "search" ? "true" : "false"} class={sidebarMode() === "search" ? "sidebar-mode-tab active" : "sidebar-mode-tab"}
-                  onClick={() => { setSidebarMode("search"); if (activeSearchId()) setMainView("search"); }}>Pesquisas</button>
-                <button type="button" role="tab" aria-selected={sidebarMode() === "tasks" ? "true" : "false"} class={sidebarMode() === "tasks" ? "sidebar-mode-tab active" : "sidebar-mode-tab"}
-                  onClick={() => { setSidebarMode("tasks"); if (mainView() === "search") setMainView("note"); void loadTasks(); }}>Tarefas</button>
-                <button type="button" role="tab" aria-selected={sidebarMode() === "limbo" ? "true" : "false"} class={sidebarMode() === "limbo" ? "sidebar-mode-tab active" : "sidebar-mode-tab"}
-                  onClick={() => { setSidebarMode("limbo"); if (mainView() === "search") setMainView("note"); }}>Limbo</button>
-              </div>
-              <Show when={sidebarMode() === "notes"}>
-                <button class="icon-button" type="button" title="Nova nota" aria-label="Nova nota" disabled={busy()} onClick={() => setNewNoteTarget({ parentId: null })}>
-                  <Icon name="plus" size={15} />
-                </button>
-              </Show>
-              <Show when={sidebarMode() === "tasks"}>
-                <button class="icon-button" type="button" title="Atualizar tarefas" aria-label="Atualizar tarefas" disabled={tasksLoading()} onClick={() => void loadTasks()}>
-                  <Icon name="restore" size={15} />
-                </button>
-              </Show>
-            </div>
-          </div>
-
-          <Show when={sidebarMode() === "search"} fallback={<>
-            <Show when={sidebarMode() === "tasks"} fallback={<>
-              <Show when={sidebarMode() === "limbo"} fallback={<>
-              <div
-                class="section-caption tree-root-target"
-                onDragOver={(event) => event.preventDefault()}
-                onDrop={dropBranchOnRoot}
-                title="Solte uma nota ou anexo aqui para mover para a raiz"
-              >
-                Notas
-                <span class="tree-root-drop-hint">solte para mover à raiz</span>
-              </div>
-              <div class="tree-viewport" ref={attachTreeViewport} onScroll={handleTreeScroll}>
-                <div class="tree-window-spacer" style={{ height: `${treeWindow().before}px` }} aria-hidden="true" />
-                <ul class="tree-root">
-                  <For each={treeWindow().items}>
-                    {(entry) => entry.kind === "note" ? (
-                      <TreeItem
-                        node={entry.node}
-                        parentId={entry.parentId}
-                        position={entry.position}
-                        siblingCount={entry.siblingCount}
-                        depth={entry.depth}
-                        isExpanded={expandedBranches().has(entry.node.branchId)}
-                        canExpand={entry.node.hasChildren || entry.node.hasAttachments || (treeCollections()[entry.node.noteId]?.total ?? 0) > 0}
-                        loading={treeCollections()[entry.node.noteId]?.loading ?? false}
-                        selectedId={() => selectedBranchId() === entry.node.branchId ? selectedId() : null}
-                        titleOverrides={titleOverrides}
-                        onExpandedChange={toggleTreeBranch}
-                        onSelect={(id, branchId) => void openNote(id, branchId)}
-                        onOpenMenu={setTreeMenu}
-                        onMoveBranch={moveBranch}
-                        onMoveAttachment={(attachmentId, parentId) => moveAttachmentById(attachmentId, parentId)}
-                        onDeleteNote={requestDeleteNote}
-                        onLinkSelected={linkSelectedNote}
-                      />
-                    ) : entry.kind === "attachment" ? (
-                      <li class="tree-item">
-                        <div
-                          class={`tree-row attachment-row${selectedAttachment()?.id === entry.attachment.id ? " selected" : ""}`}
-                          style={{ "--depth": entry.depth }}
-                          data-depth={entry.depth}
-                          draggable="true"
-                          onDragStart={(event) => {
-                            if (!event.dataTransfer) return;
-                            event.dataTransfer.setData(ATTACHMENT_DRAG_MIME, entry.attachment.id);
-                            event.dataTransfer.effectAllowed = "move";
-                          }}
-                        >
-                          <span class="tree-toggle-spacer" aria-hidden="true" />
-                          <button
-                            class="tree-label"
-                            type="button"
-                            title={`${entry.attachment.fileName} — arraste para mover entre notas`}
-                            onClick={() => void openAttachment(entry.attachment)}
-                          >
-                            <span class="tree-icon attachment-icon"><Icon name={attachmentIcon(entry.attachment)} size={14} /></span>
-                            <span class="tree-title">{entry.attachment.fileName}</span>
-                          </button>
-                          <div class="tree-reorder" aria-label="Reordenar anexo">
-                            <button
-                              class="tree-reorder-button" type="button" title="Mover para cima"
-                              aria-label={`Mover "${entry.attachment.fileName}" para cima`}
-                              disabled={entry.position <= 0}
-                              draggable="false"
-                              onPointerDown={(event) => event.stopPropagation()}
-                              onClick={(event) => {
-                                event.stopPropagation();
-                                if (entry.position > 0) {
-                                  void moveAttachmentById(entry.attachment.id, entry.attachment.parentId ?? null, entry.position - 1);
-                                }
-                              }}
-                            ><Icon name="arrow-up" size={12} /></button>
-                            <button
-                              class="tree-reorder-button" type="button" title="Mover para baixo"
-                              aria-label={`Mover "${entry.attachment.fileName}" para baixo`}
-                              disabled={entry.position >= entry.siblingCount - 1}
-                              draggable="false"
-                              onPointerDown={(event) => event.stopPropagation()}
-                              onClick={(event) => {
-                                event.stopPropagation();
-                                if (entry.position < entry.siblingCount - 1) {
-                                  void moveAttachmentById(entry.attachment.id, entry.attachment.parentId ?? null, entry.position + 1);
-                                }
-                              }}
-                            ><Icon name="arrow-down" size={12} /></button>
-                            <button
-                              class="tree-reorder-button danger" type="button" title="Excluir anexo"
-                              aria-label={`Excluir o anexo "${entry.attachment.fileName}"`}
-                              draggable="false"
-                              onPointerDown={(event) => event.stopPropagation()}
-                              onClick={(event) => {
-                                event.stopPropagation();
-                                requestDeleteAttachment(entry.attachment);
-                              }}
-                            ><Icon name="trash" size={12} /></button>
-                          </div>
-                        </div>
-                      </li>
-                    ) : (
-                      <li
-                        class={entry.retryParentId !== undefined ? "tree-status clickable" : "tree-status"}
-                        style={{ "--depth": entry.depth }}
-                        data-depth={entry.depth}
-                        onClick={entry.retryParentId !== undefined ? () => retryTreeCollection(entry.retryParentId ?? null) : undefined}
-                        role={entry.retryParentId !== undefined ? "button" : undefined}
-                        tabindex={entry.retryParentId !== undefined ? 0 : undefined}
-                        onKeyDown={entry.retryParentId !== undefined ? (event) => {
-                          if (event.key === "Enter" || event.key === " ") {
-                            event.preventDefault();
-                            retryTreeCollection(entry.retryParentId ?? null);
-                          }
-                        } : undefined}
-                      >{entry.message}</li>
-                    )}
-                  </For>
-                </ul>
-                <div class="tree-window-spacer" style={{ height: `${treeWindow().after}px` }} aria-hidden="true" />
-              </div>
-              </>}>
-                <LimboPanel onRestored={refreshAfterLimboRestore} />
-              </Show>
-            </>
-          }>
-            <TaskPanel tasks={tasks} loading={tasksLoading} error={tasksError} getExcerptParts={taskExcerptParts} onOpenTask={(task) => void openTask(task)} />
-          </Show>
-          </>
-          }>
-            <div class="search-session-list">
-              <Show when={searchSessions().length > 0} fallback={
-                <p class="search-session-empty">Suas consultas aparecerão aqui.</p>
-              }>
-                <For each={searchSessions()}>
-                  {(session) => (
-                    <div class={activeSearchId() === session.id ? "search-session active" : "search-session"}>
-                      <button type="button" class="search-session-select" title={session.query} onClick={() => selectSearchSession(session.id)}>
-                        <Icon name="search" size={14} />
-                        <span>{session.query}</span>
-                        <small>{session.loading ? "…" : session.response?.total ?? (session.error ? "!" : "")}</small>
-                      </button>
-                      <button type="button" class="search-session-close" aria-label={`Fechar pesquisa ${session.query}`} title="Fechar pesquisa" onClick={() => closeSearchSession(session.id)}>
-                        <Icon name="x" size={13} />
-                      </button>
-                    </div>
-                  )}
-                </For>
-              </Show>
-            </div>
-          </Show>
-        </aside>
-        </Show>
-
-        <Show when={!sidebarCollapsed()}>
-        <div
-          class="sidebar-resizer"
-          role="separator"
-          aria-orientation="vertical"
-          aria-label="Redimensionar barra lateral"
-          aria-valuemin={SIDEBAR_MIN_WIDTH}
-          aria-valuemax={SIDEBAR_MAX_WIDTH}
-          aria-valuenow={sidebarWidth()}
-          tabindex="0"
-          title="Arraste para redimensionar"
-          onPointerDown={startSidebarResize}
-          onKeyDown={handleResizerKeyDown}
+        <AppSidebar
+          sidebarCollapsed={sidebarCollapsed}
+          sidebarWidth={sidebarWidth}
+          sidebarMode={sidebarMode}
+          activeSearchId={activeSearchId}
+          searchSessions={searchSessions}
+          tasks={tasks}
+          tasksLoading={tasksLoading}
+          tasksError={tasksError}
+          busy={busy}
+          treeWindow={treeWindow}
+          treeCollections={treeCollections}
+          expandedBranches={expandedBranches}
+          selectedId={selectedId}
+          selectedBranchId={selectedBranchId}
+          selectedAttachment={selectedAttachment}
+          titleOverrides={titleOverrides}
+          toggleSidebar={toggleSidebar}
+          startSidebarResize={startSidebarResize}
+          handleResizerKeyDown={handleResizerKeyDown}
+          onSelectMode={selectSidebarMode}
+          onNewNote={() => setNewNoteTarget({ parentId: null })}
+          onRefreshTasks={() => void loadTasks()}
+          attachTreeViewport={attachTreeViewport}
+          handleTreeScroll={handleTreeScroll}
+          dropBranchOnRoot={dropBranchOnRoot}
+          toggleTreeBranch={toggleTreeBranch}
+          openNote={openNote}
+          setTreeMenu={setTreeMenu}
+          moveBranch={moveBranch}
+          moveAttachment={moveAttachmentById}
+          requestDeleteNote={requestDeleteNote}
+          linkSelectedNote={linkSelectedNote}
+          retryTreeCollection={retryTreeCollection}
+          openAttachment={openAttachment}
+          requestDeleteAttachment={requestDeleteAttachment}
+          attachmentIcon={attachmentIcon}
+          refreshAfterLimboRestore={refreshAfterLimboRestore}
+          taskExcerptParts={taskExcerptParts}
+          openTask={openTask}
+          selectSearchSession={selectSearchSession}
+          closeSearchSession={closeSearchSession}
         />
-        </Show>
 
         <div class="main-area">
           <main class="editor-area">

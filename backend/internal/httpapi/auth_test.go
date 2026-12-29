@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"path/filepath"
 	"testing"
 	"testing/fstest"
@@ -141,6 +142,113 @@ func TestLoginRateLimitResetsAfterWindow(t *testing.T) {
 	}
 	if !auth.allowLoginAttempt("192.0.2.10:4321", now.Add(loginWindow)) {
 		t.Fatal("attempt should be allowed after the rate-limit window")
+	}
+}
+
+func TestLoginRateLimitPrunesExpiredEntriesAndBoundsMemory(t *testing.T) {
+	now := time.Date(2026, 12, 24, 12, 0, 0, 0, time.UTC)
+	auth := &authManager{loginAttempts: map[string]loginAttemptWindow{
+		"198.51.100.1": {started: now.Add(-2 * loginWindow), attempts: 1},
+	}}
+	if !auth.allowLoginAttempt("203.0.113.7", now) {
+		t.Fatal("new client should be allowed")
+	}
+	if _, exists := auth.loginAttempts["198.51.100.1"]; exists {
+		t.Fatal("expired rate-limit entry should be pruned")
+	}
+
+	full := &authManager{loginAttempts: make(map[string]loginAttemptWindow, loginMaxTrackedClients)}
+	for index := 0; index < loginMaxTrackedClients; index++ {
+		full.loginAttempts[netip.AddrFrom4([4]byte{10, byte(index >> 16), byte(index >> 8), byte(index)}).String()] = loginAttemptWindow{
+			started: now, attempts: 1,
+		}
+	}
+	if full.allowLoginAttempt("203.0.113.8", now) {
+		t.Fatal("new client should be rejected when the rate-limit table is full")
+	}
+}
+
+func TestTrustedProxyClientIPAndHTTPSDetection(t *testing.T) {
+	prefixes, err := parseTrustedProxies("")
+	if err != nil {
+		t.Fatalf("parse default trusted proxies: %v", err)
+	}
+	auth := &authManager{trustedProxies: prefixes}
+
+	proxied := httptest.NewRequest(http.MethodPost, "http://notes.internal/api/auth/login", nil)
+	proxied.RemoteAddr = "127.0.0.1:4321"
+	proxied.Header.Set("X-Forwarded-For", "198.51.100.1, 203.0.113.9")
+	proxied.Header.Set("X-Forwarded-Proto", "https")
+	if got := auth.clientIP(proxied); got != "203.0.113.9" {
+		t.Fatalf("client IP behind trusted proxy = %q, want 203.0.113.9", got)
+	}
+	if !auth.requestIsHTTPS(proxied) {
+		t.Fatal("trusted proxy X-Forwarded-Proto=https should mark the request as HTTPS")
+	}
+
+	direct := httptest.NewRequest(http.MethodPost, "http://notes.internal/api/auth/login", nil)
+	direct.RemoteAddr = "192.0.2.44:4321"
+	direct.Header.Set("X-Forwarded-For", "203.0.113.9")
+	direct.Header.Set("X-Forwarded-Proto", "https")
+	if got := auth.clientIP(direct); got != "192.0.2.44" {
+		t.Fatalf("direct client IP = %q, want 192.0.2.44", got)
+	}
+	if auth.requestIsHTTPS(direct) {
+		t.Fatal("untrusted peer must not be allowed to set X-Forwarded-Proto")
+	}
+
+	custom, err := parseTrustedProxies("10.0.0.0/8, 2001:db8::1")
+	if err != nil {
+		t.Fatalf("parse explicit trusted proxies: %v", err)
+	}
+	auth.trustedProxies = custom
+	proxied.RemoteAddr = "10.20.30.40:4321"
+	if got := auth.clientIP(proxied); got != "203.0.113.9" {
+		t.Fatalf("client IP behind configured proxy range = %q, want 203.0.113.9", got)
+	}
+	proxied.RemoteAddr = "127.0.0.1:4321"
+	if got := auth.clientIP(proxied); got != "127.0.0.1" {
+		t.Fatalf("loopback is not trusted when explicit list excludes it, got %q", got)
+	}
+}
+
+func TestTrustedProxyForwardedHostForSameOriginRequests(t *testing.T) {
+	prefixes, err := parseTrustedProxies("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	auth := &authManager{trustedProxies: prefixes}
+
+	request := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:8080/api/notes", nil)
+	request.RemoteAddr = "127.0.0.1:4321"
+	request.Host = "127.0.0.1:8080"
+	request.Header.Set("X-Forwarded-Host", "notes.example.com")
+	request.Header.Set("Origin", "https://notes.example.com")
+	if !auth.sameOriginRequest(request) {
+		t.Fatal("trusted proxy forwarded host should match the browser origin")
+	}
+	request.Header.Set("X-Forwarded-Port", "8443")
+	request.Header.Set("Origin", "https://notes.example.com:8443")
+	if !auth.sameOriginRequest(request) {
+		t.Fatal("trusted proxy forwarded host and port should match the browser origin")
+	}
+	request.Header.Set("Origin", "https://attacker.example")
+	if auth.sameOriginRequest(request) {
+		t.Fatal("cross-origin request must stay rejected")
+	}
+
+	request.RemoteAddr = "192.0.2.44:4321"
+	request.Header.Set("Origin", "https://notes.example.com")
+	if auth.sameOriginRequest(request) {
+		t.Fatal("untrusted peer must not be allowed to spoof X-Forwarded-Host")
+	}
+}
+
+func TestParseTrustedProxiesRejectsInvalidEntries(t *testing.T) {
+	for _, value := range []string{"not-an-ip", "10.0.0.0/99", "10.0.0.1, "} {
+		if _, err := parseTrustedProxies(value); err == nil {
+			t.Fatalf("parseTrustedProxies(%q) accepted invalid input", value)
+		}
 	}
 }
 

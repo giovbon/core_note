@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"mime"
 	"net/http"
+	"net/netip"
 	pathpkg "path"
 	"path/filepath"
 	"strings"
@@ -37,18 +38,19 @@ func (h *Handler) Close(ctx context.Context) error {
 }
 
 type Server struct {
-	db        *sql.DB
-	static    fs.FS
-	mux       *http.ServeMux
-	blobDir   string
-	blobMu    sync.Mutex
-	auth      *authManager
-	indexer   *semantic.Indexer
-	ctx       context.Context
-	cancel    context.CancelFunc
-	maintenance sync.WaitGroup
-	closeOnce sync.Once
-	closeDone chan struct{}
+	db             *sql.DB
+	static         fs.FS
+	mux            *http.ServeMux
+	blobDir        string
+	blobMu         sync.Mutex
+	auth           *authManager
+	trustedProxies []netip.Prefix
+	indexer        *semantic.Indexer
+	ctx            context.Context
+	cancel         context.CancelFunc
+	maintenance    sync.WaitGroup
+	closeOnce      sync.Once
+	closeDone      chan struct{}
 }
 
 func New(db *sql.DB, static fs.FS) *Handler {
@@ -58,53 +60,66 @@ func New(db *sql.DB, static fs.FS) *Handler {
 // NewWithBlobDir configures the filesystem directory used for content-addressed
 // attachment data. Keep this directory together with the SQLite database in backups.
 func NewWithBlobDir(db *sql.DB, static fs.FS, blobDir string) *Handler {
-	return newServerHandler(db, static, blobDir, nil, "")
+	return newServerHandler(db, static, blobDir, nil, "", nil)
+}
+
+// ServerOptions configures optional server integrations.
+type ServerOptions struct {
+	EmbeddingWorkerPath string
+	// TrustedProxies is a comma-separated list of IPs or CIDR ranges allowed to
+	// supply X-Forwarded-* headers. Empty trusts loopback peers only.
+	TrustedProxies string
 }
 
 // NewWithBlobDirAndAuth enables single-password sessions when password is not
 // empty. An empty password keeps the local-only development mode unauthenticated.
 func NewWithBlobDirAndAuth(db *sql.DB, static fs.FS, blobDir, password string) (*Handler, error) {
-	var auth *authManager
-	if password != "" {
-		var err error
-		auth, err = newAuthManager(password)
-		if err != nil {
-			return nil, err
-		}
-	}
-	return newServerHandler(db, static, blobDir, auth, ""), nil
+	return NewWithOptions(db, static, blobDir, password, ServerOptions{})
 }
 
 // NewWithBlobDirAndAuthAndEmbeddingWorker enables semantic recommendations when
 // workerPath points to the optional Rust Model2Vec executable.
 func NewWithBlobDirAndAuthAndEmbeddingWorker(db *sql.DB, static fs.FS, blobDir, password, workerPath string) (*Handler, error) {
+	return NewWithOptions(db, static, blobDir, password, ServerOptions{EmbeddingWorkerPath: workerPath})
+}
+
+// NewWithOptions configures authentication, trusted reverse proxies and the
+// optional embedding worker.
+func NewWithOptions(db *sql.DB, static fs.FS, blobDir, password string, options ServerOptions) (*Handler, error) {
+	trustedProxies, err := parseTrustedProxies(options.TrustedProxies)
+	if err != nil {
+		return nil, err
+	}
 	var auth *authManager
 	if password != "" {
-		var err error
-		auth, err = newAuthManager(password)
+		auth, err = newAuthManagerWithProxies(password, trustedProxies)
 		if err != nil {
 			return nil, err
 		}
 	}
-	return newServerHandler(db, static, blobDir, auth, workerPath), nil
+	return newServerHandler(db, static, blobDir, auth, options.EmbeddingWorkerPath, trustedProxies), nil
 }
 
-func newServerHandler(db *sql.DB, static fs.FS, blobDir string, auth *authManager, workerPath string) *Handler {
+func newServerHandler(db *sql.DB, static fs.FS, blobDir string, auth *authManager, workerPath string, trustedProxies []netip.Prefix) *Handler {
 	if strings.TrimSpace(blobDir) == "" {
 		blobDir = filepath.Join("data", "blobs")
+	}
+	if trustedProxies == nil {
+		trustedProxies = defaultTrustedProxyPrefixes
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	s := &Server{
 		db: db, static: static, mux: http.NewServeMux(), blobDir: blobDir,
-		auth: auth, indexer: semantic.NewIndexer(db, workerPath),
-		ctx: ctx, cancel: cancel, closeDone: make(chan struct{}),
+		auth: auth, trustedProxies: append([]netip.Prefix(nil), trustedProxies...),
+		indexer: semantic.NewIndexer(db, workerPath),
+		ctx:     ctx, cancel: cancel, closeDone: make(chan struct{}),
 	}
 	s.routes()
 	var next http.Handler = s.mux
 	if auth != nil {
 		next = auth.middleware(next)
 	}
-	handler := observability(securityHeaders(next))
+	handler := observability(s.securityHeaders(next))
 	s.maintenance.Add(2)
 	go func() {
 		defer s.maintenance.Done()
@@ -218,17 +233,23 @@ func (s *Server) serveFrontend(w http.ResponseWriter, r *http.Request) {
 	if assetPath == "" {
 		assetPath = "index.html"
 	}
+	servedFile := assetPath
 	data, err := fs.ReadFile(s.static, assetPath)
 	if err != nil {
+		// Missing hashed assets must not masquerade as the SPA entry point.
+		if strings.HasPrefix(assetPath, "assets/") {
+			writeError(w, http.StatusNotFound, "asset_not_found", "Asset not found")
+			return
+		}
 		// Client-side routes fall back to the SPA entry point.
-		assetPath = "index.html"
-		data, err = fs.ReadFile(s.static, assetPath)
+		servedFile = "index.html"
+		data, err = fs.ReadFile(s.static, servedFile)
 		if err != nil {
 			writeError(w, http.StatusNotFound, "frontend_not_built", "Frontend assets not found; run npm run build in frontend/")
 			return
 		}
 	}
-	ext := pathpkg.Ext(assetPath)
+	ext := pathpkg.Ext(servedFile)
 	contentType := mime.TypeByExtension(ext)
 	switch ext {
 	case ".js", ".mjs":
@@ -241,18 +262,43 @@ func (s *Server) serveFrontend(w http.ResponseWriter, r *http.Request) {
 		contentType = "application/json; charset=utf-8"
 	case ".svg":
 		contentType = "image/svg+xml"
+	case ".woff2":
+		contentType = "font/woff2"
 	}
 	if contentType != "" {
 		w.Header().Set("Content-Type", contentType)
 	}
-	http.ServeContent(w, r, assetPath, time.Time{}, bytes.NewReader(data))
+	if strings.HasPrefix(servedFile, "assets/") {
+		w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+	} else {
+		w.Header().Set("Cache-Control", "no-cache")
+	}
+	http.ServeContent(w, r, servedFile, time.Time{}, bytes.NewReader(data))
 }
 
-func securityHeaders(next http.Handler) http.Handler {
+const contentSecurityPolicy = "default-src 'self'; " +
+	"script-src 'self' 'wasm-unsafe-eval'; " +
+	"style-src 'self' 'unsafe-inline'; " +
+	"img-src 'self' data: blob:; " +
+	"font-src 'self' data:; " +
+	"connect-src 'self'; " +
+	"media-src 'self' blob:; " +
+	"worker-src 'self' blob:; " +
+	"frame-src 'self' blob:; " +
+	"object-src 'none'; " +
+	"base-uri 'none'; " +
+	"form-action 'self'; " +
+	"frame-ancestors 'self'"
+
+func (s *Server) securityHeaders(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Referrer-Policy", "same-origin")
 		w.Header().Set("X-Frame-Options", "DENY")
+		w.Header().Set("Content-Security-Policy", contentSecurityPolicy)
+		if requestIsHTTPS(r, s.trustedProxies) {
+			w.Header().Set("Strict-Transport-Security", "max-age=31536000")
+		}
 		next.ServeHTTP(w, r)
 	})
 }

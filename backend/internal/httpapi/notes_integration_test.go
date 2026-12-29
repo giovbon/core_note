@@ -554,3 +554,80 @@ func TestUpdateBranchMovesAndReordersWithoutCycles(t *testing.T) {
 		t.Fatalf("cycle move status = %d, want %d; body = %s", response.Code, http.StatusConflict, response.Body.String())
 	}
 }
+
+func TestUpdateNoteComparesTimestampsSemanticallyAndValidatesType(t *testing.T) {
+	db, err := database.Open(filepath.Join(t.TempDir(), "note-timestamp.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	handler := NewWithBlobDir(db, fstest.MapFS{}, filepath.Join(t.TempDir(), "blobs"))
+	note := createTestNote(t, handler, "Timestamp", nil)
+
+	parsed, err := time.Parse(time.RFC3339Nano, note.UpdatedAt)
+	if err != nil {
+		t.Fatalf("parse note timestamp %q: %v", note.UpdatedAt, err)
+	}
+	equivalent := parsed.In(time.FixedZone("UTC-3", -3*60*60)).Format(time.RFC3339Nano)
+	if equivalent == note.UpdatedAt {
+		t.Fatal("test timestamp formats should differ textually")
+	}
+
+	update := func(payload map[string]any) *httptest.ResponseRecorder {
+		t.Helper()
+		body, err := json.Marshal(payload)
+		if err != nil {
+			t.Fatal(err)
+		}
+		request := httptest.NewRequest(http.MethodPatch, "/api/notes/"+note.ID, bytes.NewReader(body))
+		response := httptest.NewRecorder()
+		handler.ServeHTTP(response, request)
+		return response
+	}
+
+	if response := update(map[string]any{"title": "Updated", "expectedUpdatedAt": equivalent}); response.Code != http.StatusOK {
+		t.Fatalf("semantically equal timestamp status = %d; body = %s", response.Code, response.Body.String())
+	}
+	if response := update(map[string]any{"title": "Stale", "expectedUpdatedAt": note.UpdatedAt}); response.Code != http.StatusConflict {
+		t.Fatalf("stale timestamp status = %d, want %d; body = %s", response.Code, http.StatusConflict, response.Body.String())
+	}
+
+	createBody, _ := json.Marshal(map[string]any{"title": "Invalid", "type": "script", "content": "x"})
+	createRequest := httptest.NewRequest(http.MethodPost, "/api/notes", bytes.NewReader(createBody))
+	createResponse := httptest.NewRecorder()
+	handler.ServeHTTP(createResponse, createRequest)
+	if createResponse.Code != http.StatusBadRequest || !bytes.Contains(createResponse.Body.Bytes(), []byte("invalid_type")) {
+		t.Fatalf("invalid create type status = %d; body = %s", createResponse.Code, createResponse.Body.String())
+	}
+	if response := update(map[string]any{"type": "script"}); response.Code != http.StatusBadRequest || !bytes.Contains(response.Body.Bytes(), []byte("invalid_type")) {
+		t.Fatalf("invalid update type status = %d; body = %s", response.Code, response.Body.String())
+	}
+
+	future := "2099-01-01T00:00:00Z"
+	if _, err := db.Exec(`UPDATE notes SET updated_at = ? WHERE id = ?`, future, note.ID); err != nil {
+		t.Fatalf("set future timestamp: %v", err)
+	}
+	futureUpdate := update(map[string]any{"title": "Monotonic", "expectedUpdatedAt": future})
+	if futureUpdate.Code != http.StatusOK {
+		t.Fatalf("future timestamp update status = %d; body = %s", futureUpdate.Code, futureUpdate.Body.String())
+	}
+	var updated Note
+	if err := json.Unmarshal(futureUpdate.Body.Bytes(), &updated); err != nil {
+		t.Fatalf("decode updated note: %v", err)
+	}
+	updatedTime, err := time.Parse(time.RFC3339Nano, updated.UpdatedAt)
+	if err != nil {
+		t.Fatalf("parse updated timestamp %q: %v", updated.UpdatedAt, err)
+	}
+	futureTime, err := time.Parse(time.RFC3339Nano, future)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !updatedTime.After(futureTime) {
+		t.Fatalf("updatedAt = %s, want after stored %s", updated.UpdatedAt, future)
+	}
+	// The version returned by the monotonic update must itself be accepted.
+	if response := update(map[string]any{"title": "After future", "expectedUpdatedAt": updated.UpdatedAt}); response.Code != http.StatusOK {
+		t.Fatalf("follow-up update with returned version status = %d; body = %s", response.Code, response.Body.String())
+	}
+}

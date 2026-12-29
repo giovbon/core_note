@@ -47,18 +47,28 @@ func TestNormalizeVectorAndNormalizedDotProductMatchCosine(t *testing.T) {
 	query := []float32{1, 2, 3, -4}
 	vector := []float32{3, -2, 1, 4}
 	normalizedQuery, ok := NormalizeVector(query)
-	if !ok { t.Fatal("query normalization failed") }
+	if !ok {
+		t.Fatal("query normalization failed")
+	}
 	normalizedVector, ok := NormalizeVector(vector)
-	if !ok { t.Fatal("vector normalization failed") }
+	if !ok {
+		t.Fatal("vector normalization failed")
+	}
 	got, valid := DotProductNormalizedEncoded(normalizedQuery, EncodeVector(normalizedVector))
-	if !valid { t.Fatal("normalized encoded vector was rejected") }
+	if !valid {
+		t.Fatal("normalized encoded vector was rejected")
+	}
 	want := CosineSimilarity(query, vector)
-	if math.Abs(got-want) > 1e-6 { t.Fatalf("normalized dot = %.8f, want %.8f", got, want) }
+	if math.Abs(got-want) > 1e-6 {
+		t.Fatalf("normalized dot = %.8f, want %.8f", got, want)
+	}
 }
 
 func TestNormalizeVectorRejectsZeroAndNonFiniteInput(t *testing.T) {
 	for _, input := range [][]float32{{0, 0}, {1, float32(math.NaN())}, {1, float32(math.Inf(1))}} {
-		if _, ok := NormalizeVector(input); ok { t.Fatalf("NormalizeVector(%v) unexpectedly succeeded", input) }
+		if _, ok := NormalizeVector(input); ok {
+			t.Fatalf("NormalizeVector(%v) unexpectedly succeeded", input)
+		}
 	}
 }
 
@@ -67,12 +77,16 @@ func BenchmarkSemanticVectorScoring(b *testing.B) {
 	query[0] = 1
 	normalizedQuery, _ := NormalizeVector(query)
 	vector := make([]float32, Dimensions)
-	for i := range vector { vector[i] = float32(i+1) / float32(Dimensions) }
+	for i := range vector {
+		vector[i] = float32(i+1) / float32(Dimensions)
+	}
 	normalizedVector, _ := NormalizeVector(vector)
 	encoded := EncodeVector(normalizedVector)
 	b.ReportAllocs()
 	b.SetBytes(int64(len(encoded)))
 	for i := 0; i < b.N; i++ {
-		if _, ok := DotProductNormalizedEncoded(normalizedQuery, encoded); !ok { b.Fatal("vector rejected") }
+		if _, ok := DotProductNormalizedEncoded(normalizedQuery, encoded); !ok {
+			b.Fatal("vector rejected")
+		}
 	}
 }

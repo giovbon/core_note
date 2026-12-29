@@ -6,8 +6,8 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
-	"os/exec"
 	"os"
+	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"strings"
@@ -56,16 +56,23 @@ func main() {
 	} else {
 		slog.Info("semantic embedding worker enabled", "path", workerPath)
 	}
-	handler, err := httpapi.NewWithBlobDirAndAuthAndEmbeddingWorker(db, web.FS(), *blobDir, authPassword, workerPath)
+	handler, err := httpapi.NewWithOptions(db, web.FS(), *blobDir, authPassword, httpapi.ServerOptions{
+		EmbeddingWorkerPath: workerPath,
+		TrustedProxies:      os.Getenv("NOTES_TRUSTED_PROXIES"),
+	})
 	if err != nil {
-		slog.Error("configure authentication", "error", err)
+		slog.Error("configure server", "error", err)
 		os.Exit(1)
 	}
 	server := &http.Server{
 		Addr:              *addr,
 		Handler:           handler,
 		ReadHeaderTimeout: 5 * time.Second,
-		IdleTimeout:       60 * time.Second,
+		// Bounds slow request bodies (including uploads) without cutting off
+		// long-running backup/export downloads, so WriteTimeout stays unset.
+		ReadTimeout:    60 * time.Second,
+		IdleTimeout:    60 * time.Second,
+		MaxHeaderBytes: 1 << 20,
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -106,32 +113,43 @@ func defaultDBPath() string {
 	return filepath.Join(base, "notes-core", "notes.db")
 }
 
-
-
 // findEmbeddingWorker locates the optional Rust helper next to the Go binary.
 // NOTES_EMBEDDING_WORKER=off explicitly disables semantic indexing.
 func findEmbeddingWorker() string {
 	if configured, exists := os.LookupEnv("NOTES_EMBEDDING_WORKER"); exists {
-		if strings.EqualFold(strings.TrimSpace(configured), "off") || strings.TrimSpace(configured) == "0" { return "" }
+		if strings.EqualFold(strings.TrimSpace(configured), "off") || strings.TrimSpace(configured) == "0" {
+			return ""
+		}
 		if strings.TrimSpace(configured) != "" {
-			if path := executableFile(configured); path != "" { return path }
+			if path := executableFile(configured); path != "" {
+				return path
+			}
 			slog.Warn("configured embedding worker is not executable", "path", configured)
 		}
 	}
 	if executable, err := os.Executable(); err == nil {
-		if path := executableFile(filepath.Join(filepath.Dir(executable), "notes-embeddings")); path != "" { return path }
+		if path := executableFile(filepath.Join(filepath.Dir(executable), "notes-embeddings")); path != "" {
+			return path
+		}
 	}
-	if path, err := exec.LookPath("notes-embeddings"); err == nil { return path }
+	if path, err := exec.LookPath("notes-embeddings"); err == nil {
+		return path
+	}
 	return ""
 }
 
 func executableFile(path string) string {
 	info, err := os.Stat(path)
-	if err != nil || info.IsDir() || info.Mode()&0o111 == 0 { return "" }
+	if err != nil || info.IsDir() || info.Mode()&0o111 == 0 {
+		return ""
+	}
 	absolute, err := filepath.Abs(path)
-	if err != nil { return "" }
+	if err != nil {
+		return ""
+	}
 	return absolute
 }
+
 // isLoopbackListenAddress treats wildcard and unparseable listen hosts as
 // network-exposed. Only localhost and explicit loopback IPs are local-only.
 func isLoopbackListenAddress(address string) bool {

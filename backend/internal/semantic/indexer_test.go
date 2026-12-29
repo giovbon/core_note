@@ -4,8 +4,8 @@ import (
 	"database/sql"
 	"math"
 	"path/filepath"
-	"testing"
 	"strings"
+	"testing"
 
 	_ "modernc.org/sqlite"
 )

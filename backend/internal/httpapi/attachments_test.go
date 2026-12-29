@@ -654,3 +654,92 @@ func TestInlineImageGarbageCollectionFailsClosedOnInvalidDocument(t *testing.T) 
 		t.Fatalf("removed=%d, want 0", removed)
 	}
 }
+
+func TestUploadRepairsCorruptExistingBlob(t *testing.T) {
+	root := t.TempDir()
+	db, err := database.Open(filepath.Join(root, "notes.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	blobDir := filepath.Join(root, "blobs")
+	handler := NewWithBlobDir(db, nil, blobDir)
+	note := createTestNote(t, handler, "Repair", nil)
+	content := []byte("original content")
+
+	first := uploadAttachmentForTest(t, handler, note.ID, "original.txt", content)
+	if first.Code != http.StatusCreated {
+		t.Fatalf("first upload status = %d; body = %s", first.Code, first.Body.String())
+	}
+	var item Attachment
+	if err := json.Unmarshal(first.Body.Bytes(), &item); err != nil {
+		t.Fatal(err)
+	}
+	blobPath := blobStoragePath(blobDir, item.SHA256)
+	corrupted := []byte("tampered content")
+	if len(corrupted) != len(content) {
+		t.Fatal("test corruption must keep the same size")
+	}
+	if err := os.WriteFile(blobPath, corrupted, 0o600); err != nil {
+		t.Fatalf("corrupt blob: %v", err)
+	}
+
+	second := uploadAttachmentForTest(t, handler, note.ID, "copy.txt", content)
+	if second.Code != http.StatusCreated {
+		t.Fatalf("second upload status = %d; body = %s", second.Code, second.Body.String())
+	}
+	stored, err := os.ReadFile(blobPath)
+	if err != nil {
+		t.Fatalf("read repaired blob: %v", err)
+	}
+	if !bytes.Equal(stored, content) {
+		t.Fatalf("repaired blob content = %q, want %q", stored, content)
+	}
+
+	request := httptest.NewRequest(http.MethodGet, "/api/attachments/"+item.ID+"/download", nil)
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, request)
+	if response.Code != http.StatusOK || !bytes.Equal(response.Body.Bytes(), content) {
+		t.Fatalf("download after repair status = %d; body = %q", response.Code, response.Body.String())
+	}
+}
+
+func TestInstallBlobFileVerifiesHashAndReplacesMismatch(t *testing.T) {
+	root := t.TempDir()
+	destination := filepath.Join(root, "blob")
+	source := []byte("correct bytes")
+	hash := sha256.Sum256(source)
+	expectedHash := hex.EncodeToString(hash[:])
+	if err := os.WriteFile(destination, []byte("tampered"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	tempPath := filepath.Join(root, "upload")
+	if err := os.WriteFile(tempPath, source, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	created, err := installBlobFile(tempPath, destination, expectedHash, int64(len(source)))
+	if err != nil {
+		t.Fatalf("installBlobFile: %v", err)
+	}
+	if created {
+		t.Fatal("replacing an existing blob must not report it as newly created")
+	}
+	stored, err := os.ReadFile(destination)
+	if err != nil || !bytes.Equal(stored, source) {
+		t.Fatalf("stored blob = %q, err = %v; want %q", stored, err, source)
+	}
+
+	secondTemp := filepath.Join(root, "upload-2")
+	if err := os.WriteFile(secondTemp, source, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	created, err = installBlobFile(secondTemp, destination, expectedHash, int64(len(source)))
+	if err != nil || created {
+		t.Fatalf("reusing matching blob: created=%v err=%v; want false, nil", created, err)
+	}
+	stored, err = os.ReadFile(destination)
+	if err != nil || !bytes.Equal(stored, source) {
+		t.Fatalf("reused blob = %q, err = %v; want %q", stored, err, source)
+	}
+}

@@ -1,8 +1,8 @@
 package semantic
 
 import (
-	"bytes"
 	"bufio"
+	"bytes"
 	"context"
 	"database/sql"
 	"encoding/binary"
@@ -21,15 +21,15 @@ import (
 )
 
 const (
-	ModelID           = "minishlab/blink-multilingual-64M-int8"
-	Dimensions        = 256
-	batchSize         = 12
-	maxInputBytes            = 16 * 1024
+	ModelID                   = "minishlab/blink-multilingual-64M-int8"
+	Dimensions                = 256
+	batchSize                 = 12
+	maxInputBytes             = 16 * 1024
 	maxEmbeddingMetadataBytes = 2 * 1024
-	workerTimeout     = 10 * time.Minute
-	retryDelay        = 20 * time.Second
-	idlePollInterval  = 30 * time.Second
-	workerIdleTimeout = 5 * time.Minute
+	workerTimeout             = 10 * time.Minute
+	retryDelay                = 20 * time.Second
+	idlePollInterval          = 30 * time.Second
+	workerIdleTimeout         = 5 * time.Minute
 
 	maxWorkerResponseBytes = 4 * 1024 * 1024
 	maxWorkerStderrBytes   = 64 * 1024
@@ -519,8 +519,8 @@ func (i *Indexer) workerRequestLocked(ctx context.Context, payload []byte) ([]by
 }
 
 // EmbedTexts asks the shared worker to embed arbitrary query or token text.
- // It serializes access with background indexing and starts the worker on demand,
- // so searches also honor the unload-when-idle preference.
+// It serializes access with background indexing and starts the worker on demand,
+// so searches also honor the unload-when-idle preference.
 func (i *Indexer) EmbedTexts(texts []string) ([][]float32, error) {
 	return i.EmbedTextsContext(context.Background(), texts)
 }
@@ -963,4 +963,3 @@ func CosineSimilarityEncoded(query []float32, encoded []byte) (float64, bool) {
 	}
 	return dot / (math.Sqrt(queryNorm) * math.Sqrt(vectorNorm)), true
 }
-

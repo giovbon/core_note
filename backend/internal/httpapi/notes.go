@@ -99,8 +99,12 @@ func (s *Server) createNote(w http.ResponseWriter, r *http.Request) {
 	if req.Type == "" {
 		req.Type = "text"
 	}
-	if len(req.Title) > 500 || len(req.Type) > 40 {
-		writeError(w, http.StatusBadRequest, "invalid_note", "Title or type is too long")
+	if len(req.Title) > 500 {
+		writeError(w, http.StatusBadRequest, "invalid_note", "Title is too long")
+		return
+	}
+	if !validNoteType(req.Type) {
+		writeError(w, http.StatusBadRequest, "invalid_type", "Invalid note type")
 		return
 	}
 
@@ -184,7 +188,7 @@ func (s *Server) updateNote(w http.ResponseWriter, r *http.Request) {
 		hasTitle = true
 	}
 	if req.Type != nil {
-		if *req.Type == "" || len(*req.Type) > 40 {
+		if !validNoteType(*req.Type) {
 			writeError(w, http.StatusBadRequest, "invalid_type", "Invalid note type")
 			return
 		}
@@ -215,89 +219,121 @@ func (s *Server) updateNote(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "empty_update", "No fields supplied for update")
 		return
 	}
-	updatedAt := time.Now().UTC()
-	if req.ExpectedUpdatedAt != nil {
-		expected := strings.TrimSpace(*req.ExpectedUpdatedAt)
-		if expected == "" {
+	var expectedTime time.Time
+	hasExpected := req.ExpectedUpdatedAt != nil
+	expectedRaw := ""
+	if hasExpected {
+		expectedRaw = strings.TrimSpace(*req.ExpectedUpdatedAt)
+		if expectedRaw == "" {
 			writeError(w, http.StatusBadRequest, "invalid_version", "expectedUpdatedAt cannot be empty")
 			return
 		}
-		previous, parseErr := time.Parse(time.RFC3339Nano, expected)
+		previous, parseErr := time.Parse(time.RFC3339Nano, expectedRaw)
 		if parseErr != nil {
 			writeError(w, http.StatusBadRequest, "invalid_version", "expectedUpdatedAt must be an RFC3339 timestamp")
 			return
 		}
-		if !updatedAt.After(previous) {
-			updatedAt = previous.Add(time.Nanosecond)
-		}
-		*req.ExpectedUpdatedAt = expected
+		expectedTime = previous
 	}
 
-	sets = append(sets, "updated_at = ?")
-	args = append(args, updatedAt.Format(time.RFC3339Nano), id)
-	query := "UPDATE notes SET " + strings.Join(sets, ", ") + " WHERE id = ? AND is_deleted = 0"
-	if req.ExpectedUpdatedAt != nil {
-		query += " AND updated_at = ?"
-		args = append(args, *req.ExpectedUpdatedAt)
-	}
-
-	tx, err := s.db.BeginTx(r.Context(), nil)
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "database_error", "Could not start note update transaction")
-		return
-	}
-	defer tx.Rollback()
-
-	result, err := tx.ExecContext(r.Context(), query, args...)
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "database_error", "Could not update note")
-		return
-	}
-	rows, err := result.RowsAffected()
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "database_error", "Could not verify note update")
-		return
-	}
-	if rows == 0 {
-		if req.ExpectedUpdatedAt != nil {
-			var exists int
-			err := tx.QueryRowContext(r.Context(), "SELECT 1 FROM notes WHERE id = ? AND is_deleted = 0", id).Scan(&exists)
+	const maxUpdateAttempts = 5
+	for attempt := 0; attempt < maxUpdateAttempts; attempt++ {
+		var storedUpdatedAt string
+		if err := s.db.QueryRowContext(r.Context(), `SELECT updated_at FROM notes WHERE id = ? AND is_deleted = 0`, id).Scan(&storedUpdatedAt); err != nil {
 			if errors.Is(err, sql.ErrNoRows) {
 				writeError(w, http.StatusNotFound, "note_not_found", "Note not found")
-			} else if err != nil {
-				writeError(w, http.StatusInternalServerError, "database_error", "Could not verify note version")
 			} else {
-				writeError(w, http.StatusConflict, "note_conflict", "A nota foi alterada em outro lugar. Recarregue a versão mais recente antes de salvar.")
+				writeError(w, http.StatusInternalServerError, "database_error", "Could not load note version")
 			}
 			return
 		}
-		writeError(w, http.StatusNotFound, "note_not_found", "Note not found")
+		storedTime, storedTimeErr := time.Parse(time.RFC3339Nano, storedUpdatedAt)
+		if hasExpected {
+			matches := storedTimeErr == nil && storedTime.Equal(expectedTime)
+			if storedTimeErr != nil {
+				matches = storedUpdatedAt == expectedRaw
+			}
+			if !matches {
+				writeError(w, http.StatusConflict, "note_conflict", "A nota foi alterada em outro lugar. Recarregue a versão mais recente antes de salvar.")
+				return
+			}
+		}
+
+		updatedAt := time.Now().UTC()
+		if storedTimeErr == nil && !updatedAt.After(storedTime) {
+			updatedAt = storedTime.Add(time.Nanosecond)
+		}
+		if hasExpected && !updatedAt.After(expectedTime) {
+			updatedAt = expectedTime.Add(time.Nanosecond)
+		}
+
+		updateSets := append(append([]string(nil), sets...), "updated_at = ?")
+		updateArgs := append(append([]any(nil), args...), updatedAt.Format(time.RFC3339Nano), id, storedUpdatedAt)
+		query := "UPDATE notes SET " + strings.Join(updateSets, ", ") + " WHERE id = ? AND is_deleted = 0 AND updated_at = ?"
+
+		tx, err := s.db.BeginTx(r.Context(), nil)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "database_error", "Could not start note update transaction")
+			return
+		}
+		defer tx.Rollback()
+
+		result, err := tx.ExecContext(r.Context(), query, updateArgs...)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "database_error", "Could not update note")
+			return
+		}
+		rows, err := result.RowsAffected()
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "database_error", "Could not verify note update")
+			return
+		}
+		if rows == 0 {
+			if hasExpected {
+				var exists int
+				err := tx.QueryRowContext(r.Context(), "SELECT 1 FROM notes WHERE id = ? AND is_deleted = 0", id).Scan(&exists)
+				if errors.Is(err, sql.ErrNoRows) {
+					writeError(w, http.StatusNotFound, "note_not_found", "Note not found")
+				} else if err != nil {
+					writeError(w, http.StatusInternalServerError, "database_error", "Could not verify note version")
+				} else {
+					writeError(w, http.StatusConflict, "note_conflict", "A nota foi alterada em outro lugar. Recarregue a versão mais recente antes de salvar.")
+				}
+				return
+			}
+			// Another writer changed or removed the note between the version
+			// read and this update. Retry so updated_at stays monotonic even
+			// for updates without an explicit version token.
+			_ = tx.Rollback()
+			continue
+		}
+		if req.Type != nil || len(req.Document) > 0 || req.Content != nil {
+			var noteType, noteContent string
+			if err := tx.QueryRowContext(r.Context(), `SELECT type, content FROM notes WHERE id = ?`, id).Scan(&noteType, &noteContent); err != nil {
+				writeError(w, http.StatusInternalServerError, "database_error", "Could not refresh note search text")
+				return
+			}
+			if _, err := tx.ExecContext(r.Context(), `UPDATE notes SET search_content = ? WHERE id = ?`,
+				notetext.Extract(noteType, noteContent), id); err != nil {
+				writeError(w, http.StatusInternalServerError, "database_error", "Could not refresh note search text")
+				return
+			}
+		}
+		if hasTitle {
+			if err := s.updateLinksToNote(r.Context(), tx, id, updatedTitle); err != nil {
+				writeError(w, http.StatusInternalServerError, "database_error", "Could not update links to the renamed note")
+				return
+			}
+		}
+		if err := tx.Commit(); err != nil {
+			writeError(w, http.StatusInternalServerError, "database_error", "Could not save note update")
+			return
+		}
+		s.indexer.Wake()
+		s.getNote(w, r)
 		return
 	}
-	if req.Type != nil || len(req.Document) > 0 || req.Content != nil {
-		var noteType, noteContent string
-		if err := tx.QueryRowContext(r.Context(), `SELECT type, content FROM notes WHERE id = ?`, id).Scan(&noteType, &noteContent); err != nil {
-			writeError(w, http.StatusInternalServerError, "database_error", "Could not refresh note search text")
-			return
-		}
-		if _, err := tx.ExecContext(r.Context(), `UPDATE notes SET search_content = ? WHERE id = ?`,
-			notetext.Extract(noteType, noteContent), id); err != nil {
-			writeError(w, http.StatusInternalServerError, "database_error", "Could not refresh note search text")
-			return
-		}
-	}
-	if hasTitle {
-		if err := s.updateLinksToNote(r.Context(), tx, id, updatedTitle); err != nil {
-			writeError(w, http.StatusInternalServerError, "database_error", "Could not update links to the renamed note")
-			return
-		}
-	}
-	if err := tx.Commit(); err != nil {
-		writeError(w, http.StatusInternalServerError, "database_error", "Could not save note update")
-		return
-	}
-	s.indexer.Wake()
-	s.getNote(w, r)
+	writeError(w, http.StatusConflict, "note_conflict", "A nota foi alterada simultaneamente. Tente novamente.")
 }
 
 func (s *Server) deleteNote(w http.ResponseWriter, r *http.Request) {
@@ -355,10 +391,16 @@ func (s *Server) deleteNote(w http.ResponseWriter, r *http.Request) {
 	rows.Close()
 
 	now := time.Now().UTC().Format(time.RFC3339Nano)
-	for _, childID := range ids {
+	for _, batch := range stringBatches(ids) {
+		placeholders := notesPlaceholders(len(batch))
+		batchArgs := make([]any, 0, len(batch)+1)
+		batchArgs = append(batchArgs, now)
+		for _, childID := range batch {
+			batchArgs = append(batchArgs, childID)
+		}
 		if _, err := tx.ExecContext(r.Context(), `
-			UPDATE notes SET is_deleted = 1, deleted_at = ? WHERE id = ? AND is_deleted = 0
-		`, now, childID); err != nil {
+			UPDATE notes SET is_deleted = 1, deleted_at = ? WHERE id IN (`+placeholders+`) AND is_deleted = 0
+		`, batchArgs...); err != nil {
 			writeError(w, http.StatusInternalServerError, "database_error", "Could not move note to Limbo")
 			return
 		}
@@ -401,4 +443,30 @@ func defaultMIME(noteType string) string {
 	default:
 		return "text/plain"
 	}
+}
+
+func validNoteType(noteType string) bool {
+	switch noteType {
+	case "text", "code", "drawing", "spreadsheet", "mindmap", "file":
+		return true
+	default:
+		return false
+	}
+}
+
+const sqlIDBatchSize = 400
+
+func stringBatches(values []string) [][]string {
+	if len(values) == 0 {
+		return nil
+	}
+	batches := make([][]string, 0, (len(values)+sqlIDBatchSize-1)/sqlIDBatchSize)
+	for start := 0; start < len(values); start += sqlIDBatchSize {
+		end := start + sqlIDBatchSize
+		if end > len(values) {
+			end = len(values)
+		}
+		batches = append(batches, values[start:end])
+	}
+	return batches
 }

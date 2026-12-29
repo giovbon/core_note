@@ -21,6 +21,9 @@ jobs:
           cache-dependency-path: backend/go.sum
       - name: Prepare embedded frontend placeholder
         run: mkdir -p backend/internal/web/dist && touch backend/internal/web/dist/.placeholder
+      - name: Check formatting
+        working-directory: backend
+        run: test -z "$(gofmt -l .)"
       - name: Vet
         working-directory: backend
         run: go vet ./...

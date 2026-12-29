@@ -471,6 +471,10 @@ export default function RichTextEditor(props: Props) {
             return true;
           }
           if (event.key === "Enter" || event.key === "Tab") {
+            if (itemCount === 0) {
+              closeSuggestions();
+              return false;
+            }
             event.preventDefault();
             chooseCurrentSuggestion();
             return true;

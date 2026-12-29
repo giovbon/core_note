@@ -333,4 +333,50 @@ describe("RichTextEditor internal links", () => {
     expect(list).toBeTruthy();
     expect(list!.attrs).toEqual({ start: 1 });
   });
+
+  it("não consome Enter quando a sugestão de barra não tem item selecionável", async () => {
+    container = document.createElement("div");
+    document.body.appendChild(container);
+    dispose = render(
+      () => (
+        <RichTextEditor
+          noteId="source-note"
+          document={{ type: "doc", content: [{ type: "paragraph" }] }}
+          text=""
+          onChange={() => {}}
+          onOpenNote={() => {}}
+        />
+      ),
+      container,
+    );
+
+    await vi.waitFor(() => {
+      expect(container!.querySelector(".tiptap-content")).not.toBeNull();
+    });
+    const editorDom = container.querySelector(".tiptap-content") as HTMLElement & {
+      editor: {
+        commands: { focus: () => void; insertContent: (content: string) => void };
+        state: { doc: { childCount: number } };
+        view: {
+          someProp: (
+            name: string,
+            fn: (prop: (view: unknown, event: KeyboardEvent) => boolean) => boolean,
+          ) => boolean | undefined;
+        };
+      };
+    };
+    editorDom.editor.commands.focus();
+    editorDom.editor.commands.insertContent("/zzz");
+
+    await vi.waitFor(() => {
+      expect(container!.querySelector(".suggestion-popup")).not.toBeNull();
+    }, { timeout: 2000 });
+
+    const event = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true });
+    editorDom.editor.view.someProp("handleKeyDown", (handler) => handler(editorDom.editor.view, event));
+    expect(editorDom.editor.state.doc.childCount).toBe(2);
+    await vi.waitFor(() => {
+      expect(container!.querySelector(".suggestion-popup")).toBeNull();
+    });
+  });
 });

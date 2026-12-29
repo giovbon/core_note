@@ -44,7 +44,7 @@ A interface segue os tokens, primitivos e regras de movimento descritos em [DESI
 
 ## Autenticação
 
-O processo recebe a senha por `NOTES_AUTH_PASSWORD`, deriva um verificador PBKDF2-HMAC-SHA256 com salt aleatório e mantém apenas o hash em memória. O navegador recebe cookie de sessão `HttpOnly` e `SameSite=Strict`; sessões têm validade deslizante de 12 horas e são revogadas ao encerrar a sessão ou reiniciar o processo. O middleware protege todos os endpoints de dados, incluindo anexos, exportação e backup; apenas health check, status/login e assets estáticos ficam públicos. Tentativas de login são limitadas por IP e mutações validam a origem da requisição.
+O processo recebe a senha por `NOTES_AUTH_PASSWORD`, deriva um verificador PBKDF2-HMAC-SHA256 com salt aleatório e mantém apenas o hash em memória. O navegador recebe cookie de sessão `HttpOnly` e `SameSite=Strict`; sessões têm validade deslizante de 12 horas e são revogadas ao encerrar a sessão ou reiniciar o processo. O middleware protege todos os endpoints de dados, incluindo anexos, exportação e backup; apenas health check, status/login e assets estáticos ficam públicos. Tentativas de login são limitadas por IP e mutações validam a origem da requisição. Cabeçalhos `X-Forwarded-*` só são aceitos quando a conexão direta vem de um proxy confiável: loopback por padrão, configurável por `NOTES_TRUSTED_PROXIES`.
 
 A autenticação não substitui TLS: para acesso remoto, mantenha o backend local e use proxy reverso/túnel com HTTPS, encaminhando `X-Forwarded-Proto: https` e o host original.
 

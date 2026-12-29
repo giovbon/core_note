@@ -3,6 +3,7 @@ package httpapi
 import (
 	"archive/zip"
 	"bytes"
+	"context"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -224,5 +225,131 @@ func TestArchiveFailsWhenReferencedBlobIsMissing(t *testing.T) {
 	}
 	if !bytes.Contains(response.Body.Bytes(), []byte("archive_failed")) {
 		t.Fatalf("missing blob response does not explain archive failure: %s", response.Body.String())
+	}
+}
+
+func TestArchiveSnapshotReleasesBlobLockAndIgnoresLaterChanges(t *testing.T) {
+	root := t.TempDir()
+	db, err := database.Open(filepath.Join(root, "notes.db"))
+	if err != nil {
+		t.Fatalf("open database: %v", err)
+	}
+	defer db.Close()
+
+	blobDir := filepath.Join(root, "blobs")
+	handler := NewWithBlobDir(db, nil, blobDir)
+	note := createTestNote(t, handler, "Snapshot me", nil)
+	content := []byte("snapshot attachment content")
+	uploaded := uploadAttachmentForTest(t, handler, note.ID, "snapshot.txt", content)
+	if uploaded.Code != http.StatusCreated {
+		t.Fatalf("upload status = %d; body = %s", uploaded.Code, uploaded.Body.String())
+	}
+	var attachment Attachment
+	if err := json.Unmarshal(uploaded.Body.Bytes(), &attachment); err != nil {
+		t.Fatalf("decode attachment: %v", err)
+	}
+
+	ctx := context.Background()
+	snapshot, err := handler.server.createArchiveSnapshot(ctx, archiveBackup)
+	if err != nil {
+		t.Fatalf("create archive snapshot: %v", err)
+	}
+	defer snapshot.cleanup()
+	if snapshot.snapshotDir == "" {
+		t.Fatal("expected a blob snapshot directory when the archive contains blobs")
+	}
+	if _, err := os.Stat(snapshot.blobFiles[attachment.SHA256]); err != nil {
+		t.Fatalf("snapshot blob file missing: %v", err)
+	}
+
+	// The blob lock must be released before hashing and ZIP compression so
+	// uploads and deletions are not blocked while a large archive is written.
+	if !handler.server.blobMu.TryLock() {
+		t.Fatal("archive snapshot still holds blobMu after capture")
+	}
+	handler.server.blobMu.Unlock()
+
+	// Deleting the live attachment after the snapshot must not corrupt or
+	// invalidate the already captured archive contents.
+	deleteRequest := httptest.NewRequest(http.MethodDelete, "/api/attachments/"+attachment.ID, nil)
+	deleteResponse := httptest.NewRecorder()
+	handler.ServeHTTP(deleteResponse, deleteRequest)
+	if deleteResponse.Code != http.StatusNoContent {
+		t.Fatalf("delete attachment status = %d; body = %s", deleteResponse.Code, deleteResponse.Body.String())
+	}
+	if _, err := os.Stat(blobStoragePath(blobDir, attachment.SHA256)); !os.IsNotExist(err) {
+		t.Fatalf("live blob should be removed after delete, stat error = %v", err)
+	}
+
+	// Uploads committed after the snapshot must not leak into it.
+	after := uploadAttachmentForTest(t, handler, note.ID, "after.txt", []byte("uploaded after snapshot"))
+	if after.Code != http.StatusCreated {
+		t.Fatalf("upload after snapshot status = %d; body = %s", after.Code, after.Body.String())
+	}
+	var afterAttachment Attachment
+	if err := json.Unmarshal(after.Body.Bytes(), &afterAttachment); err != nil {
+		t.Fatalf("decode upload after snapshot: %v", err)
+	}
+
+	archivePath, fileName, err := handler.server.writeArchive(ctx, snapshot)
+	if err != nil {
+		t.Fatalf("write archive from snapshot: %v", err)
+	}
+	if !strings.HasPrefix(fileName, "notes-core-backup-") || !strings.HasSuffix(fileName, ".zip") {
+		t.Fatalf("unexpected archive file name %q", fileName)
+	}
+
+	archiveFile, err := zip.OpenReader(archivePath)
+	if err != nil {
+		t.Fatalf("open archive written from snapshot: %v", err)
+	}
+	archive := &archiveFile.Reader
+	manifestBytes := readArchiveEntry(t, archive, "manifest.json")
+	var manifest archiveManifest
+	if err := json.Unmarshal(manifestBytes, &manifest); err != nil {
+		t.Fatalf("decode snapshot manifest: %v", err)
+	}
+	if len(manifest.Files) != 2 {
+		t.Fatalf("snapshot manifest file count = %d, want database + original blob", len(manifest.Files))
+	}
+	blobPath := "blobs/" + attachment.SHA256[:2] + "/" + attachment.SHA256
+	if got := readArchiveEntry(t, archive, blobPath); !bytes.Equal(got, content) {
+		t.Fatalf("snapshot blob = %q, want %q", got, content)
+	}
+	afterPath := "blobs/" + afterAttachment.SHA256[:2] + "/" + afterAttachment.SHA256
+	for _, file := range archive.File {
+		if file.Name == afterPath {
+			t.Fatal("upload committed after snapshot leaked into the archive")
+		}
+	}
+
+	databaseBytes := readArchiveEntry(t, archive, "database.sqlite")
+	restoredPath := filepath.Join(t.TempDir(), "snapshot.sqlite")
+	if err := os.WriteFile(restoredPath, databaseBytes, 0o600); err != nil {
+		t.Fatalf("write restored SQLite snapshot: %v", err)
+	}
+	restoredDB, err := database.Open(restoredPath)
+	if err != nil {
+		t.Fatalf("open restored snapshot: %v", err)
+	}
+	defer restoredDB.Close()
+	var restoredReferences int
+	if err := restoredDB.QueryRow(`SELECT COUNT(*) FROM note_attachments WHERE id = ?`, attachment.ID).Scan(&restoredReferences); err != nil {
+		t.Fatalf("read attachment from restored snapshot: %v", err)
+	}
+	if restoredReferences != 1 {
+		t.Fatalf("restored attachment references = %d, want 1", restoredReferences)
+	}
+	if err := archiveFile.Close(); err != nil {
+		t.Fatalf("close archive: %v", err)
+	}
+
+	workspace := snapshot.tempDir
+	staging := snapshot.snapshotDir
+	snapshot.cleanup()
+	for _, path := range []string{workspace, staging} {
+		if _, err := os.Stat(path); !os.IsNotExist(err) {
+			t.Fatalf("snapshot cleanup left %s behind (stat error = %v)", path, err)
+		}
 	}
 }

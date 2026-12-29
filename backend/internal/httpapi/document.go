@@ -90,13 +90,19 @@ func validateDocumentNode(raw []byte, context string, depth int, state *document
 			}
 		}
 	case "table", "tableRow", "tableCell", "tableHeader":
-		expected := map[string]string{"table":"block", "tableRow":"tableRow", "tableCell":"tableCell", "tableHeader":"tableCell"}[nodeType]
-		if context != expected { return fmt.Errorf("invalid %s position", nodeType) }
+		expected := map[string]string{"table": "block", "tableRow": "tableRow", "tableCell": "tableCell", "tableHeader": "tableCell"}[nodeType]
+		if context != expected {
+			return fmt.Errorf("invalid %s position", nodeType)
+		}
 		children, err := documentChildren(object, true)
-		if err != nil { return err }
-		next := map[string]string{"table":"tableRow", "tableRow":"tableCell", "tableCell":"block", "tableHeader":"block"}[nodeType]
+		if err != nil {
+			return err
+		}
+		next := map[string]string{"table": "tableRow", "tableRow": "tableCell", "tableCell": "block", "tableHeader": "block"}[nodeType]
 		for _, child := range children {
-			if err := validateDocumentNode(child, next, depth+1, state); err != nil { return err }
+			if err := validateDocumentNode(child, next, depth+1, state); err != nil {
+				return err
+			}
 		}
 		appendDocumentNewline(state)
 	case "paragraph", "heading":
@@ -214,15 +220,23 @@ func validateDocumentNode(raw []byte, context string, depth int, state *document
 		state.text.WriteString(value)
 		state.lastByte = value[len(value)-1]
 	case "image":
-		if context != "inline" { return fmt.Errorf("image node is only valid in inline content") }
-		if err := validateDocumentAttrs(object, nodeType); err != nil { return err }
+		if context != "inline" {
+			return fmt.Errorf("image node is only valid in inline content")
+		}
+		if err := validateDocumentAttrs(object, nodeType); err != nil {
+			return err
+		}
 		attrs := make(map[string]json.RawMessage)
 		_ = json.Unmarshal(object["attrs"], &attrs)
 		if rawAlt, ok := attrs["alt"]; ok {
 			var alt string
-			if err := json.Unmarshal(rawAlt, &alt); err != nil || len(alt) > 500 { return fmt.Errorf("image alt must be a string of at most 500 bytes") }
+			if err := json.Unmarshal(rawAlt, &alt); err != nil || len(alt) > 500 {
+				return fmt.Errorf("image alt must be a string of at most 500 bytes")
+			}
 			state.text.WriteString(alt)
-			if alt != "" { state.lastByte = alt[len(alt)-1] }
+			if alt != "" {
+				state.lastByte = alt[len(alt)-1]
+			}
 		}
 	case "hardBreak":
 		if context != "inline" {
@@ -286,13 +300,19 @@ func validateDocumentAttrs(object map[string]json.RawMessage, nodeType string) e
 			}
 		}
 	case "image":
-		if err := rejectDocumentKeys(attrs, "attachmentId", "alt", "title"); err != nil { return err }
+		if err := rejectDocumentKeys(attrs, "attachmentId", "alt", "title"); err != nil {
+			return err
+		}
 		var attachmentID string
-		if err := json.Unmarshal(attrs["attachmentId"], &attachmentID); err != nil || attachmentID == "" || len(attachmentID) > 128 { return fmt.Errorf("image requires a valid attachmentId") }
+		if err := json.Unmarshal(attrs["attachmentId"], &attachmentID); err != nil || attachmentID == "" || len(attachmentID) > 128 {
+			return fmt.Errorf("image requires a valid attachmentId")
+		}
 		for _, key := range []string{"alt", "title"} {
 			if raw, ok := attrs[key]; ok && !bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
 				var value string
-				if err := json.Unmarshal(raw, &value); err != nil || len(value) > 500 { return fmt.Errorf("image %s must be a string of at most 500 bytes", key) }
+				if err := json.Unmarshal(raw, &value); err != nil || len(value) > 500 {
+					return fmt.Errorf("image %s must be a string of at most 500 bytes", key)
+				}
 			}
 		}
 	case "codeBlock":
@@ -337,18 +357,30 @@ func validateDocumentMarks(raw json.RawMessage) error {
 				return err
 			}
 		case "link":
-			if err := rejectDocumentKeys(mark, "type", "attrs"); err != nil { return err }
+			if err := rejectDocumentKeys(mark, "type", "attrs"); err != nil {
+				return err
+			}
 			var attrs map[string]json.RawMessage
-			if err := json.Unmarshal(mark["attrs"], &attrs); err != nil || attrs == nil { return fmt.Errorf("link requires attrs") }
-			if err := rejectDocumentKeys(attrs, "href", "target", "rel"); err != nil { return err }
+			if err := json.Unmarshal(mark["attrs"], &attrs); err != nil || attrs == nil {
+				return fmt.Errorf("link requires attrs")
+			}
+			if err := rejectDocumentKeys(attrs, "href", "target", "rel"); err != nil {
+				return err
+			}
 			var href string
-			if err := json.Unmarshal(attrs["href"], &href); err != nil || len(href) > 8192 { return fmt.Errorf("invalid link href") }
+			if err := json.Unmarshal(attrs["href"], &href); err != nil || len(href) > 8192 {
+				return fmt.Errorf("invalid link href")
+			}
 			u, err := url.Parse(href)
-			if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" || u.User != nil { return fmt.Errorf("invalid link URL") }
+			if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" || u.User != nil {
+				return fmt.Errorf("invalid link URL")
+			}
 			for _, key := range []string{"target", "rel"} {
 				if raw, ok := attrs[key]; ok && !bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
 					var value string
-					if err := json.Unmarshal(raw, &value); err != nil || len(value) > 256 { return fmt.Errorf("invalid link attribute") }
+					if err := json.Unmarshal(raw, &value); err != nil || len(value) > 256 {
+						return fmt.Errorf("invalid link attribute")
+					}
 				}
 			}
 		case "internalLink":

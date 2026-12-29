@@ -11,10 +11,10 @@ import (
 )
 
 const (
-	hybridCandidateLimit = 1000
+	hybridCandidateLimit    = 1000
 	hybridMaxCandidateLimit = 5000
-	hybridRRFConstant    = 60
-	hybridSemanticFloor  = 0.2
+	hybridRRFConstant       = 60
+	hybridSemanticFloor     = 0.2
 )
 
 type SearchHighlight struct {
@@ -555,4 +555,3 @@ func truncateSearchSnippet(value string, limit int) string {
 	}
 	return string(runes[:limit]) + "…"
 }
-
