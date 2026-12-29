@@ -171,6 +171,12 @@ test("mobile navigation opens the note drawer and keeps desktop layout separate"
   await page.setViewportSize({ width: 390, height: 844 });
   await login(page);
 
+  const quickActionLabels = page.locator(".mobile-topbar-actions > .mobile-action-button:not(.mobile-logout) span");
+  await expect(quickActionLabels).toHaveCount(3);
+  for (let index = 0; index < 3; index += 1) {
+    await expect(quickActionLabels.nth(index)).toHaveCSS("display", "none");
+  }
+
   const mobileNav = page.locator(".mobile-bottom-nav");
   await expect(mobileNav).toBeVisible();
   await expect.poll(() => page.evaluate(() => document.body.clientWidth)).toBe(390);
