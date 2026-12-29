@@ -1901,10 +1901,6 @@ kbd {
   box-decoration-break: clone;
   -webkit-box-decoration-break: clone;
 }
-.search-highlight.semantic {
-  color: #b5dcf0;
-  background: rgba(105, 174, 208, 0.18);
-}
 .search-result-meta { color: var(--muted-2); font-size: 9px; }
 .search-workspace-empty {
   display: flex;
