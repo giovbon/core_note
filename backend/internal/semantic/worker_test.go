@@ -2,6 +2,7 @@ package semantic
 
 import (
 	"bufio"
+	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -344,5 +345,49 @@ func TestReadLineLimited(t *testing.T) {
 	oversized := bufio.NewReaderSize(strings.NewReader(strings.Repeat("x", 20)+"\n"), 4)
 	if _, err := readLineLimited(oversized, 10); err == nil {
 		t.Fatal("readLineLimited accepted an oversized response")
+	}
+}
+
+func TestIndexerCloseCancelsInFlightWorkerRequest(t *testing.T) {
+	db := openIndexerTestDB(t)
+	insertIndexerNote(t, db, noteSnapshot{
+		ID: "note-close", Title: "Nota de encerramento", Type: "text",
+		Content: "conteúdo que será indexado", UpdatedAt: "2026-12-29T00:00:00Z",
+	})
+
+	logPath := filepath.Join(t.TempDir(), "worker-close.log")
+	indexer := NewIndexer(db, fakeWorkerScript(t, map[string]string{
+		"FAKE_WORKER_LOG":       logPath,
+		"FAKE_WORKER_SLEEP_MS": "10000",
+	}))
+
+	deadline := time.Now().Add(3 * time.Second)
+	for {
+		data, err := os.ReadFile(logPath)
+		if err == nil && strings.Contains(string(data), "start ") {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("embedding worker did not start")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	started := time.Now()
+	if err := indexer.Close(ctx); err != nil {
+		t.Fatalf("close indexer: %v", err)
+	}
+	if elapsed := time.Since(started); elapsed > time.Second {
+		t.Fatalf("closing indexer took %s; expected the in-flight worker to be cancelled promptly", elapsed)
+	}
+	if indexer.worker != nil {
+		t.Fatal("worker process remained attached after indexer close")
+	}
+	select {
+	case <-indexer.done:
+	default:
+		t.Fatal("indexer background loop is still running after Close returned")
 	}
 }
