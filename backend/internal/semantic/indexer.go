@@ -236,7 +236,10 @@ func (i *Indexer) run(ctx context.Context) {
 			select {
 			case <-ctx.Done():
 				if !timer.Stop() {
-					<-timer.C
+					select {
+					case <-timer.C:
+					default:
+					}
 				}
 				return
 			case <-i.wake:
