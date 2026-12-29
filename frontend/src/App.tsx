@@ -1,5 +1,5 @@
-import { createMemo, createSignal, createEffect, flush, onCleanup, For, onSettled, Show } from "solid-js";
-import { APIError, api, DEFAULT_TEXT_NOTE_FONT_SIZE, TEXT_NOTE_FONT_SIZE_MAX, TEXT_NOTE_FONT_SIZE_MIN, type Attachment, type Attribute, type HybridSearchResponse, type HybridSearchResult, type Note, type NoteRecommendations, type SuggestedTag, type NoteSuggestion, type SearchResult, type TaskItem, type TreeItem as TreeNodeData } from "./api";
+import { createMemo, createSignal, createEffect, onCleanup, For, onSettled, Show } from "solid-js";
+import { APIError, api, DEFAULT_TEXT_NOTE_FONT_SIZE, TEXT_NOTE_FONT_SIZE_MAX, TEXT_NOTE_FONT_SIZE_MIN, type Attachment, type Attribute, type HybridSearchResponse, type HybridSearchResult, type Note, type NoteRecommendations, type SuggestedTag, type NoteSuggestion, type SearchResult, type TaskItem } from "./api";
 import type { TaskRevealTarget } from "./taskMarkers";
 import TreeItem, { ATTACHMENT_DRAG_MIME, type TreeMenuAnchor } from "./components/TreeItem";
 import { Icon } from "./components/Icons";
@@ -19,60 +19,17 @@ import MobileBottomNav from "./components/MobileBottomNav";
 import TreeContextMenu from "./components/TreeContextMenu";
 import AttachmentWorkspace from "./components/AttachmentWorkspace";
 import AutoGrowTextarea from "./ui/AutoGrowTextarea";
+import { createNoteTree, ROOT_TREE_KEY, TREE_ROW_HEIGHT } from "./hooks/useNoteTree";
+import { createNoteAutosave, type NoteSaveState } from "./hooks/useNoteAutosave";
+import { createNoteNavigation } from "./hooks/useNoteNavigation";
+import { createAttachments } from "./hooks/useAttachments";
 
-const ROOT_TREE_KEY = "__root__";
-const TREE_PAGE_SIZE = 200;
-const TREE_ROW_HEIGHT = 32;
-const TREE_OVERSCAN = 10;
-const TREE_PREFETCH_ROWS = 20;
 const SIDEBAR_MIN_WIDTH = 228;
 const SIDEBAR_MAX_WIDTH = 540;
 const SIDEBAR_STORAGE_KEY = "notes-core.sidebar-width";
 const SIDEBAR_COLLAPSED_STORAGE_KEY = "notes-core.sidebar-collapsed";
 const PDF_HEADER_COLLAPSED_STORAGE_KEY = "notes-core.pdf-header-collapsed";
 const EXPANDED_BRANCHES_STORAGE_KEY = "notes-core.expanded-branches";
-
-interface TreeCollection {
-  items: TreeNodeData[];
-  total: number;
-  loaded: boolean;
-  loading: boolean;
-  error: string;
-}
-
-type FlatTreeEntry =
-  | {
-      kind: "note";
-      key: string;
-      node: TreeNodeData;
-      parentId: string | null;
-      position: number;
-      siblingCount: number;
-      depth: number;
-    }
-  | {
-      kind: "attachment";
-      key: string;
-      attachment: Attachment;
-      depth: number;
-      position: number;
-      siblingCount: number;
-    }
-  | {
-      kind: "status";
-      key: string;
-      message: string;
-      depth: number;
-      retryParentId?: string | null;
-    };
-
-const emptyTreeCollection = (): TreeCollection => ({
-  items: [],
-  total: 0,
-  loaded: false,
-  loading: false,
-  error: "",
-});
 
 function clampSidebarWidth(width: number): number {
   const viewport = typeof window === "undefined" ? 1280 : window.innerWidth;
@@ -128,28 +85,6 @@ function persistStoredBoolean(key: string, value: boolean) {
   }
 }
 
-function initialExpandedBranches(): Set<string> {
-  if (typeof window === "undefined") return new Set();
-  try {
-    const raw = window.localStorage.getItem(EXPANDED_BRANCHES_STORAGE_KEY);
-    if (!raw) return new Set();
-    const parsed: unknown = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return new Set();
-    return new Set(parsed.filter((value): value is string => typeof value === "string"));
-  } catch {
-    // Storage can be unavailable or contain invalid data; start collapsed.
-    return new Set();
-  }
-}
-
-function persistExpandedBranches(branches: Set<string>) {
-  try {
-    window.localStorage.setItem(EXPANDED_BRANCHES_STORAGE_KEY, JSON.stringify([...branches]));
-  } catch {
-    // Ignore storage failures; expansion still works for this session.
-  }
-}
-
 function clampTextNoteFontSize(size: number): number {
   return Math.max(TEXT_NOTE_FONT_SIZE_MIN, Math.min(TEXT_NOTE_FONT_SIZE_MAX, Math.round(size)));
 }
@@ -160,13 +95,6 @@ export default function App(props: { onLogout?: () => void } = {}) {
   const [captureOpen, setCaptureOpen] = createSignal(false);
   const [newNoteTarget, setNewNoteTarget] = createSignal<{ parentId: string | null; branchId?: string } | null>(null);
   const [childOrderRevision, setChildOrderRevision] = createSignal(0);
-  const [treeCollections, setTreeCollections] = createSignal<Record<string, TreeCollection>>({});
-  const rootNodes = createMemo(() => treeCollections()[ROOT_TREE_KEY]?.items ?? []);
-  const [scrollTop, setScrollTop] = createSignal(0);
-  const [viewportHeight, setViewportHeight] = createSignal(600);
-  let treeViewport: HTMLDivElement | undefined;
-  const treeReloadPending = new Set<string>();
-  const pendingExpandedAttachments = new Set<string>();
   const [sidebarWidth, setSidebarWidth] = createSignal(initialSidebarWidth());
   const [sidebarCollapsed, setSidebarCollapsed] = createSignal(initialSidebarCollapsed());
   const [pdfHeaderCollapsed, setPdfHeaderCollapsed] = createSignal(initialStoredBoolean(PDF_HEADER_COLLAPSED_STORAGE_KEY));
@@ -183,9 +111,7 @@ export default function App(props: { onLogout?: () => void } = {}) {
   const [showFloatingDetails, setShowFloatingDetails] = createSignal(false);
   const [pendingDelete, setPendingDelete] = createSignal<{ noteId: string; noteTitle: string } | null>(null);
   const [pendingAttachmentDelete, setPendingAttachmentDelete] = createSignal<Attachment | null>(null);
-  const [expandedBranches, setExpandedBranches] = createSignal<Set<string>>(initialExpandedBranches());
   const [titleOverrides, setTitleOverrides] = createSignal<Record<string, string>>({});
-  const [attachmentsByParent, setAttachmentsByParent] = createSignal<Record<string, Attachment[]>>({});
   const [note, setNote] = createSignal<Note | null>(null);
   const [title, setTitle] = createSignal("");
   const [content, setContent] = createSignal("");
@@ -204,7 +130,7 @@ export default function App(props: { onLogout?: () => void } = {}) {
   let taskRequest = 0;
   let taskRevealSerial = 0;
   const [busy, setBusy] = createSignal(false);
-  const [saveState, setSaveState] = createSignal<"saved" | "dirty" | "saving" | "error" | "conflict">("saved");
+  const [saveState, setSaveState] = createSignal<NoteSaveState>("saved");
   const [conflictRemote, setConflictRemote] = createSignal<Note | null>(null);
   const [drawingRevision, setDrawingRevision] = createSignal(0);
   const [drawingExpanded, setDrawingExpanded] = createSignal(false);
@@ -252,10 +178,17 @@ export default function App(props: { onLogout?: () => void } = {}) {
   }
   const [message, setMessage] = createSignal("");
 
-  let debounceTimer: number | undefined;
-  let activeSave: Promise<void> | null = null;
-  let editRevision = 0;
-  let noteSession = 0;
+  const noteTree = createNoteTree({ setMessage, setTreeMenu, setNewNoteTarget });
+  const {
+    treeCollections, setTreeCollections, rootNodes, scrollTop, setScrollTop,
+    viewportHeight, setViewportHeight, expandedBranches, setExpandedBranches,
+    attachmentsByParent, setAttachmentsByParent, setBranchExpanded, treeKey,
+    loadTreePage, refreshRoot, refreshTree, loadTreeAttachments, toggleTreeBranch,
+    createTreeChild, retryTreeCollection, visibleTreeEntries, treeWindow,
+    maybeLoadTreePages, attachTreeViewport, handleTreeScroll, expandBranchesForNote,
+    getTreeViewport,
+  } = noteTree;
+
   let openRequest = 0;
   let attachmentInput: HTMLInputElement | undefined;
   let contextAttachmentInput: HTMLInputElement | undefined;
@@ -276,286 +209,17 @@ export default function App(props: { onLogout?: () => void } = {}) {
   let recommendationRequest = 0;
   let recommendationTimer: number | undefined;
 
-  function setBranchExpanded(branchId: string, expanded: boolean) {
-    setExpandedBranches((current) => {
-      const next = new Set(current);
-      if (expanded) next.add(branchId);
-      else next.delete(branchId);
-      persistExpandedBranches(next);
-      return next;
-    });
-  }
-
-  function treeKey(parentId: string | null) {
-    return parentId ?? ROOT_TREE_KEY;
-  }
-
-  async function loadTreePage(parentId: string | null, reset = false): Promise<void> {
-    const key = treeKey(parentId);
-    const current = treeCollections()[key] ?? emptyTreeCollection();
-
-    if (current.loading) {
-      if (reset) treeReloadPending.add(key);
-      return;
-    }
-    if (!reset && current.loaded && current.items.length >= current.total) return;
-
-    const offset = reset ? 0 : current.items.length;
-    setTreeCollections((collections) => ({
-      ...collections,
-      [key]: { ...current, loading: true, error: "" },
-    }));
-
-    try {
-      const page = await api.treePage(parentId ?? undefined, TREE_PAGE_SIZE, offset);
-      setTreeCollections((collections) => {
-        const previous = collections[key] ?? emptyTreeCollection();
-        const items = reset ? page.items : [...previous.items, ...page.items];
-        return {
-          ...collections,
-          [key]: {
-            items,
-            total: page.total,
-            loaded: true,
-            loading: false,
-            error: "",
-          },
-        };
-      });
-      flush();
-      ensureExpandedBranchData();
-    } catch (error) {
-      setTreeCollections((collections) => {
-        const previous = collections[key] ?? emptyTreeCollection();
-        return {
-          ...collections,
-          [key]: {
-            ...previous,
-            loading: false,
-            error: error instanceof Error ? error.message : "Falha ao carregar a árvore",
-          },
-        };
-      });
-      setMessage(error instanceof Error ? error.message : "Não foi possível carregar a árvore");
-    }
-
-    if (treeReloadPending.delete(key)) {
-      void loadTreePage(parentId, true);
-    } else {
-      window.requestAnimationFrame(() => maybeLoadTreePages());
-    }
-  }
-
-  async function refreshRoot() {
-    await loadTreePage(null, true);
-  }
-
-  async function refreshTree() {
-    const collections = treeCollections();
-    const targets = Object.entries(collections)
-      .filter(([, collection]) => collection.loaded || collection.items.length > 0 || collection.loading)
-      .map(([key, collection]) => [key, collection.items.length] as const);
-    if (!targets.some(([key]) => key === ROOT_TREE_KEY)) targets.unshift([ROOT_TREE_KEY, 0]);
-
-    await Promise.all(targets.map(async ([key, loadedCount]) => {
-      const parentId = key === ROOT_TREE_KEY ? null : key;
-      await loadTreePage(parentId, true);
-
-      // Refill the number of pages already visited so refreshes and moves do
-      // not strand the user's scroll position beyond the newly loaded rows.
-      let refreshed = treeCollections()[key] ?? emptyTreeCollection();
-      const targetCount = Math.min(loadedCount, refreshed.total);
-      while (refreshed.loaded && !refreshed.loading && refreshed.items.length < targetCount) {
-        const previousCount = refreshed.items.length;
-        await loadTreePage(parentId);
-        refreshed = treeCollections()[key] ?? emptyTreeCollection();
-        if (refreshed.items.length <= previousCount) break;
-      }
-    }));
-  }
-
-  async function loadTreeAttachments(parentId: string | null) {
-    try {
-      const items = await api.attachmentsAt(parentId);
-      setAttachmentsByParent((current) => ({ ...current, [treeKey(parentId)]: items }));
-    } catch (error) {
-      setMessage(error instanceof Error ? error.message : "Não foi possível carregar os anexos");
-    }
-  }
-
-  function ensureExpandedBranchData() {
-    const expanded = expandedBranches();
-    if (expanded.size === 0) return;
-    const collections = treeCollections();
-    for (const collection of Object.values(collections)) {
-      if (!collection.loaded) continue;
-      for (const item of collection.items) {
-        if (!expanded.has(item.branchId)) continue;
-        const child = collections[item.noteId];
-        if (!child?.loaded && !child?.loading && !child?.error) {
-          void loadTreePage(item.noteId, true);
-        }
-        if (!pendingExpandedAttachments.has(item.noteId) && attachmentsByParent()[item.noteId] === undefined) {
-          pendingExpandedAttachments.add(item.noteId);
-          void loadTreeAttachments(item.noteId).finally(() => pendingExpandedAttachments.delete(item.noteId));
-        }
-      }
-    }
-  }
-
-  function toggleTreeBranch(branchId: string, noteId: string, expanded: boolean) {
-    setBranchExpanded(branchId, expanded);
-    if (!expanded) return;
-    const collection = treeCollections()[noteId];
-    if (!collection?.loaded || collection.error) void loadTreePage(noteId, true);
-    pendingExpandedAttachments.add(noteId);
-    void loadTreeAttachments(noteId).finally(() => pendingExpandedAttachments.delete(noteId));
-  }
-
-  async function createTreeChild(parentId: string, branchId: string) {
-    setNewNoteTarget({ parentId, branchId });
-  }
-
-  function retryTreeCollection(parentId: string | null) {
-    void loadTreePage(parentId, true);
-  }
-
-  const visibleTreeEntries = createMemo<FlatTreeEntry[]>(() => {
-    const collections = treeCollections();
-    const expanded = expandedBranches();
-    const attachments = attachmentsByParent();
-    const entries: FlatTreeEntry[] = [];
-    const path = new Set<string>();
-
-    const appendStatus = (parentId: string | null, depth: number, message: string, retry = false) => {
-      entries.push({
-        kind: "status",
-        key: `status:${treeKey(parentId)}:${message}`,
-        message,
-        depth,
-        ...(retry ? { retryParentId: parentId } : {}),
-      });
-    };
-
-    const appendCollection = (parentId: string | null, depth: number) => {
-      const key = treeKey(parentId);
-      const collection = collections[key];
-      const parentAttachments = attachments[key] ?? [];
-
-      if (!collection) {
-        appendStatus(parentId, depth, "Carregando notas…");
-        return;
-      }
-
-      if (collection.items.length === 0) {
-        if (collection.error) {
-          appendStatus(parentId, depth, `Erro: ${collection.error} · clique para tentar novamente`, true);
-          return;
-        }
-        if (collection.loading || !collection.loaded) {
-          appendStatus(parentId, depth, "Carregando notas…");
-          return;
-        }
-        if (parentAttachments.length === 0) {
-          appendStatus(parentId, depth, parentId === null ? "Nenhuma nota ainda" : "Sem subnotas");
-          return;
-        }
-      }
-
-      collection.items.forEach((node, position) => {
-        entries.push({
-          kind: "note",
-          key: node.branchId,
-          node,
-          parentId,
-          position,
-          siblingCount: Math.max(collection.total, collection.items.length),
-          depth,
-        });
-
-        if (!expanded.has(node.branchId)) return;
-        if (path.has(node.noteId)) {
-          appendStatus(node.noteId, depth + 1, "Ciclo detectado; expansão interrompida.");
-          return;
-        }
-
-        path.add(node.noteId);
-        appendCollection(node.noteId, depth + 1);
-        path.delete(node.noteId);
-      });
-
-      parentAttachments.forEach((attachment, position) => {
-        entries.push({
-          kind: "attachment",
-          key: `attachment:${attachment.id}`,
-          attachment,
-          depth,
-          position,
-          siblingCount: parentAttachments.length,
-        });
-      });
-
-      if (collection.loading) appendStatus(parentId, depth, "Carregando mais notas…");
-      else if (collection.error) appendStatus(parentId, depth, `Erro: ${collection.error} · clique para tentar novamente`, true);
-    };
-
-    appendCollection(null, 0);
-    return entries;
+  const autosave = createNoteAutosave({
+    note, setNote, title, setTitle, content, setContent, richDocument, setRichDocument,
+    selectedId, saveState, setSaveState, setMessage, setTitleOverrides,
+    conflictRemote, setConflictRemote, setDrawingRevision, sidebarMode,
+    loadNoteRecommendations, loadTasks,
   });
-
-  const treeWindow = createMemo(() => {
-    const entries = visibleTreeEntries();
-    const start = Math.min(entries.length, Math.max(0, Math.floor(scrollTop() / TREE_ROW_HEIGHT) - TREE_OVERSCAN));
-    const end = Math.min(
-      entries.length,
-      Math.ceil((scrollTop() + viewportHeight()) / TREE_ROW_HEIGHT) + TREE_OVERSCAN,
-    );
-    return {
-      items: entries.slice(start, end),
-      before: start * TREE_ROW_HEIGHT,
-      after: Math.max(0, entries.length - end) * TREE_ROW_HEIGHT,
-    };
-  });
-
-  function maybeLoadTreePages(top = scrollTop(), height = viewportHeight()) {
-    const entries = visibleTreeEntries();
-    const start = Math.max(0, Math.floor(top / TREE_ROW_HEIGHT) - TREE_OVERSCAN);
-    const end = Math.ceil((top + height) / TREE_ROW_HEIGHT) + TREE_OVERSCAN + TREE_PREFETCH_ROWS;
-    const branchPositions = new Map<string, number[]>();
-
-    entries.forEach((entry, index) => {
-      if (entry.kind !== "note") return;
-      const positions = branchPositions.get(entry.node.branchId) ?? [];
-      positions.push(index);
-      branchPositions.set(entry.node.branchId, positions);
-    });
-
-    for (const [key, collection] of Object.entries(treeCollections())) {
-      if (!collection.loaded || collection.loading || collection.error || collection.items.length >= collection.total) continue;
-      const lastBranchId = collection.items[collection.items.length - 1]?.branchId;
-      if (!lastBranchId) continue;
-
-      const positions = branchPositions.get(lastBranchId);
-      const nearViewport = positions?.some((index) => index >= start && index <= end) ?? false;
-      if (nearViewport) void loadTreePage(key === ROOT_TREE_KEY ? null : key);
-    }
-  }
-
-  function attachTreeViewport(viewport: HTMLDivElement) {
-    treeViewport = viewport;
-    viewport.scrollTop = scrollTop();
-    setViewportHeight(viewport.clientHeight || 600);
-  }
-
-  function handleTreeScroll(event: Event) {
-    const viewport = event.currentTarget as HTMLDivElement;
-    const top = viewport.scrollTop;
-    const height = viewport.clientHeight;
-    setScrollTop(top);
-    setViewportHeight(height);
-    setTreeMenu(null);
-    maybeLoadTreePages(top, height);
-  }
+  const {
+    cancelAutoSaveTimer, scheduleAutoSave, markDirty, updateTitle, noteUpdatedAt,
+    flushPendingSave, saveStatusText, keepLocalVersion, useRemoteVersion,
+    beginNoteSession, invalidateNoteSession,
+  } = autosave;
 
   function persistSidebarWidth() {
     try {
@@ -602,6 +266,33 @@ export default function App(props: { onLogout?: () => void } = {}) {
     persistSidebarCollapsed(collapsed);
   }
 
+
+  const navigation = createNoteNavigation({
+    setMainView, setSidebarMode, selectedId, selectedBranchId, setSelectedBranchId,
+    selectedAttachment, setTaskReveal, closeMobileSidebar,
+    treeCollections, treeKey, loadTreePage, loadTreeAttachments, refreshTree,
+    setBranchExpanded, visibleTreeEntries, getTreeViewport, setScrollTop,
+    flushPendingSave, cancelAutoSaveTimer, beginNoteSession,
+    setMessage, setTreeMenu, setShowFloatingDetails, setInspectorOpen,
+    setSelectedAttachment, setRenamingAttachment, setImageViewerOpen,
+    setNote, setTitle, setContent, setRichDocument, setAttributes,
+    setInheritedAttributes, setInheritedAttributeError, setBacklinks, setBacklinkError,
+    setOutgoingLinks, setOutgoingLinkError, setConflictRemote, setSaveState,
+    setTaskReveal, setBusy, setChildOrderRevision, setTitleOverrides,
+    loadNoteRecommendations,
+    invalidateNoteRecommendations: () => {
+      recommendationRequest += 1;
+      clearRecommendationTimer();
+      setNoteRecommendations(null);
+      setRecommendationError("");
+    },
+    initialInspectorOpen: (id: string) => initialStoredBoolean(`notes-core.inspector-open.${id}`),
+  });
+  const {
+    loadInheritedAttributes, loadBacklinks, loadLinks, revealNote,
+    openNote, openAttachment, createNote, createNoteFromLink, saveNote,
+  } = navigation;
+
   function closeMobileSidebar() {
     if (!isMobileViewport()) return;
     setSidebarCollapsed(true);
@@ -631,180 +322,6 @@ export default function App(props: { onLogout?: () => void } = {}) {
     persistStoredBoolean(PDF_HEADER_COLLAPSED_STORAGE_KEY, collapsed);
   }
 
-  function cancelAutoSaveTimer() {
-    if (debounceTimer !== undefined) {
-      window.clearTimeout(debounceTimer);
-      debounceTimer = undefined;
-    }
-  }
-
-  function scheduleAutoSave(delay = 800) {
-    cancelAutoSaveTimer();
-    // markDirty() bloqueia novas gravações durante conflito; keepLocalVersion()
-    // chama esta função depois de transformar o conflito em alteração local.
-    debounceTimer = window.setTimeout(() => {
-      debounceTimer = undefined;
-      void flushPendingSave();
-    }, delay);
-  }
-
-  function markDirty() {
-    editRevision += 1;
-    setMessage("");
-    if (saveState() === "conflict") return;
-    setSaveState("dirty");
-    scheduleAutoSave();
-  }
-
-  function updateTitle(value: string) {
-    setTitle(value);
-    const id = selectedId();
-    if (id) setTitleOverrides((items) => ({ ...items, [id]: value }));
-    markDirty();
-  }
-
-  const noteUpdatedAt = () => note()?.updatedAt;
-
-  async function flushPendingSave(): Promise<boolean> {
-    cancelAutoSaveTimer();
-
-    if (activeSave) {
-      await activeSave;
-      if (saveState() === "dirty") return flushPendingSave();
-      return saveState() === "saved";
-    }
-
-    const current = note();
-    if (!current || saveState() === "saved") return true;
-    if (saveState() === "conflict") return false;
-    if (saveState() !== "dirty" && saveState() !== "error") return false;
-
-    const session = noteSession;
-    const revision = editRevision;
-    const snapshot = { title: title(), content: content(), document: richDocument() };
-    setSaveState("saving");
-    setMessage("");
-
-    const task = (async () => {
-      try {
-        const payload = snapshot.document
-          ? { title: snapshot.title, document: snapshot.document, expectedUpdatedAt: current.updatedAt }
-          : { title: snapshot.title, content: snapshot.content, expectedUpdatedAt: current.updatedAt };
-        const saved = await api.updateNote(current.id, payload);
-        if (session === noteSession && selectedId() === current.id) {
-          setNote(saved);
-          loadNoteRecommendations(saved.id);
-          setTitleOverrides((items) => ({ ...items, [saved.id]: saved.title }));
-          if (editRevision === revision) {
-            setSaveState("saved");
-            setMessage("");
-          } else {
-            setSaveState("dirty");
-          }
-          if (sidebarMode() === "tasks") void loadTasks();
-        }
-      } catch (error) {
-        if (session === noteSession && selectedId() === current.id) {
-          if (error instanceof APIError && error.status === 409) {
-            try {
-              const remote = await api.note(current.id);
-              if (session === noteSession && selectedId() === current.id) {
-                setConflictRemote(remote);
-                setSaveState("conflict");
-                setMessage("A nota mudou em outra janela. Suas alterações locais foram preservadas.");
-              }
-            } catch (loadError) {
-              setSaveState("error");
-              setMessage(loadError instanceof Error ? loadError.message : "Não foi possível consultar a versão atual");
-            }
-          } else if (editRevision !== revision) {
-            setSaveState("dirty");
-            setMessage(error instanceof Error ? error.message : "Falha ao salvar; tentando novamente");
-          } else {
-            setSaveState("error");
-            setMessage(error instanceof Error ? error.message : "Falha ao salvar");
-          }
-        }
-      }
-    })();
-
-    activeSave = task;
-    await task;
-    if (activeSave === task) activeSave = null;
-
-    // Edits made while a request was in flight are sent afterward using the
-    // updated version returned by the previous request.
-    if (saveState() === "dirty") return flushPendingSave();
-    return saveState() === "saved";
-  }
-
-  function saveStatusText() {
-    switch (saveState()) {
-      case "saved": return "Salvo";
-      case "dirty": return "Alterações pendentes…";
-      case "saving": return "Salvando…";
-      case "error": return "Falha ao salvar";
-      case "conflict": return "Conflito de edição";
-    }
-  }
-
-  function keepLocalVersion() {
-    const remote = conflictRemote();
-    if (!remote) return;
-    // This is an explicit choice to overwrite the newer server version.
-    setNote(remote);
-    setConflictRemote(null);
-    setSaveState("dirty");
-    setMessage("Salvando sua versão sobre a versão mais recente…");
-    scheduleAutoSave(0);
-  }
-
-  function useRemoteVersion() {
-    const remote = conflictRemote();
-    if (!remote) return;
-    setNote(remote);
-    setTitle(remote.title);
-    setContent(remote.content);
-    setDrawingRevision((revision) => revision + 1);
-    setRichDocument(remote.document ?? null);
-    setTitleOverrides((items) => ({ ...items, [remote.id]: remote.title }));
-    setConflictRemote(null);
-    editRevision = 0;
-    setSaveState("saved");
-    setMessage("Versão mais recente carregada. Suas alterações locais foram descartadas.");
-  }
-
-  async function loadInheritedAttributes(id: string) {
-    try {
-      const items = await api.inheritedAttributes(id);
-      if (selectedId() === id) {
-        setInheritedAttributes(items);
-        setInheritedAttributeError("");
-      }
-    } catch (error) {
-      if (selectedId() === id) {
-        setInheritedAttributeError(error instanceof Error ? error.message : "Falha ao carregar atributos herdados");
-      }
-    }
-  }
-
-  async function loadBacklinks(id: string) {
-    try {
-      const items = await api.backlinks(id);
-      if (selectedId() === id) { setBacklinks(items); setBacklinkError(""); }
-    } catch (error) {
-      if (selectedId() === id) setBacklinkError(error instanceof Error ? error.message : "Falha ao carregar backlinks");
-    }
-  }
-
-  async function loadLinks(id: string) {
-    try {
-      const items = await api.links(id);
-      if (selectedId() === id) { setOutgoingLinks(items); setOutgoingLinkError(""); }
-    } catch (error) {
-      if (selectedId() === id) setOutgoingLinkError(error instanceof Error ? error.message : "Falha ao carregar links de saída");
-    }
-  }
   function clearRecommendationTimer() {
     if (recommendationTimer !== undefined) {
       window.clearTimeout(recommendationTimer);
@@ -837,205 +354,6 @@ export default function App(props: { onLogout?: () => void } = {}) {
     }
   }
 
-  async function revealNote(id: string, request: number, preferredBranch?: string) {
-    try {
-      const path = await api.notePath(id, preferredBranch);
-      if (request !== openRequest) return;
-      let parent: string | null = null;
-      for (const step of path) {
-        const key = treeKey(parent);
-        // A refresh may already be in flight. Wait for it before paging.
-        while (treeCollections()[key]?.loading) {
-          await new Promise<void>(resolve => window.setTimeout(resolve, 20));
-          if (request !== openRequest) return;
-        }
-        let collection = treeCollections()[key];
-        if (!collection?.loaded) {
-          await loadTreePage(parent);
-          collection = treeCollections()[key];
-        }
-        while (collection && !collection.items.some(item => item.branchId === step.branchId) &&
-               !collection.error && collection.items.length < collection.total) {
-          const before = collection.items.length;
-          await loadTreePage(parent);
-          if (request !== openRequest) return;
-          collection = treeCollections()[key];
-          if (!collection || collection.items.length <= before) break;
-        }
-        if (!collection?.items.some(item => item.branchId === step.branchId)) return;
-        if (step.noteId !== id) setBranchExpanded(step.branchId, true);
-        parent = step.noteId;
-      }
-      if (request !== openRequest) return;
-      setSelectedBranchId(path[path.length - 1]?.branchId ?? null);
-      window.requestAnimationFrame(() => {
-        if (request !== openRequest || !treeViewport) return;
-        const index = visibleTreeEntries().findIndex(entry => entry.kind === "note" && entry.node.branchId === selectedBranchId());
-        if (index < 0) return;
-        const top = index * TREE_ROW_HEIGHT;
-        const height = treeViewport.clientHeight;
-        if (top < treeViewport.scrollTop || top + TREE_ROW_HEIGHT > treeViewport.scrollTop + height) {
-          treeViewport.scrollTop = Math.max(0, top - height / 2);
-          setScrollTop(treeViewport.scrollTop);
-        }
-      });
-    } catch (error) {
-      if (request === openRequest) setMessage(error instanceof Error ? error.message : "Não foi possível localizar a nota na árvore");
-    }
-  }
-
-  async function openNote(id: string, branchId?: string, options?: { preserveSidebar?: boolean; reveal?: TaskRevealTarget }) {
-    setMainView("note");
-    if (!options?.preserveSidebar) setSidebarMode("notes");
-    if (id === selectedId() && !selectedAttachment()) {
-      const request = ++openRequest;
-      setTaskReveal(options?.preserveSidebar ? options.reveal ?? null : null);
-      await revealNote(id, request, branchId);
-      closeMobileSidebar();
-      return;
-    }
-    const request = ++openRequest;
-    if (!(await flushPendingSave())) return;
-    if (request !== openRequest) return;
-
-    setMessage("");
-    setTreeMenu(null);
-    setShowFloatingDetails(false);
-    try {
-      const result = await api.note(id);
-      const [loadedAttributes, loadedInheritedAttributes] = await Promise.all([
-        api.attributes(id),
-        api.inheritedAttributes(id),
-      ]);
-      if (request !== openRequest) return;
-      cancelAutoSaveTimer();
-      noteSession += 1;
-      editRevision = 0;
-      setInspectorOpen(initialStoredBoolean(`notes-core.inspector-open.${id}`));
-      setSelectedAttachment(null);
-      setRenamingAttachment(false);
-      setImageViewerOpen(false);
-      setSelectedId(id);
-      loadNoteRecommendations(id);
-      setNote(result);
-      setTitle(result.title);
-      setContent(result.content);
-      setRichDocument(result.document ?? null);
-      setAttributes(loadedAttributes);
-      setInheritedAttributes(loadedInheritedAttributes);
-      setInheritedAttributeError("");
-      setBacklinks([]);
-      setBacklinkError("");
-      setOutgoingLinks([]);
-      setOutgoingLinkError("");
-      void loadBacklinks(id);
-      void loadLinks(id);
-      void loadTreeAttachments(id);
-      setConflictRemote(null);
-      setSaveState("saved");
-      setTaskReveal(options?.preserveSidebar ? options.reveal ?? null : null);
-      await revealNote(id, request);
-      closeMobileSidebar();
-    } catch (error) {
-      setMessage(error instanceof Error ? error.message : "Não foi possível abrir a nota");
-    }
-  }
-
-  async function openAttachment(item: Attachment) {
-    setInspectorOpen(false);
-    ++openRequest;
-    if (!(await flushPendingSave())) return;
-    cancelAutoSaveTimer();
-    noteSession += 1;
-    editRevision = 0;
-    setTreeMenu(null);
-    setShowFloatingDetails(false);
-    setTaskReveal(null);
-    setSelectedId(null);
-    recommendationRequest += 1;
-    clearRecommendationTimer();
-    setNoteRecommendations(null);
-    setRecommendationError("");
-    setNote(null);
-    setTitle("");
-    setContent("");
-    setRichDocument(null);
-    setAttributes([]);
-    setInheritedAttributes([]);
-    setBacklinks([]);
-    setOutgoingLinks([]);
-    setOutgoingLinkError("");
-    setConflictRemote(null);
-    setSaveState("saved");
-    setMessage("");
-    setRenamingAttachment(false);
-    setImageViewerOpen(false);
-    setSelectedAttachment(item);
-    closeMobileSidebar();
-  }
-
-  async function createNote(parentId: string | null, type: NoteType = "text", branchId?: string) {
-    setMainView("note");
-    setSidebarMode("notes");
-    if (!(await flushPendingSave())) return;
-    setBusy(true);
-    setMessage("");
-    try {
-      const created = await api.createNote(type === "text"
-        ? {
-            title: "Nova nota",
-            type,
-            document: { type: "doc", content: [{ type: "paragraph" }] },
-            parentId,
-          }
-        : {
-            title: type === "drawing" ? "Novo desenho" : type === "spreadsheet" ? "Nova planilha" : type === "mindmap" ? "Novo mapa mental" : "Novo código",
-            type,
-            content: "",
-            parentId,
-          });
-      setChildOrderRevision((revision) => revision + 1);
-      if (!parentId) await refreshTree();
-      await openNote(created.id);
-      if (parentId && branchId) {
-        await loadTreePage(parentId, true);
-        setBranchExpanded(branchId, true);
-      }
-    } catch (error) {
-      setMessage(error instanceof Error ? error.message : "Não foi possível criar a nota");
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function createNoteFromLink(linkTitle: string): Promise<NoteSuggestion | null> {
-    const cleanTitle = linkTitle.trim();
-    if (!cleanTitle) return null;
-    setBusy(true);
-    setMessage("");
-    try {
-      const created = await api.createNote({
-        title: cleanTitle,
-        type: "text",
-        document: { type: "doc", content: [{ type: "paragraph" }] },
-        parentId: null,
-      });
-      setTitleOverrides((items) => ({ ...items, [created.id]: created.title }));
-      await refreshTree();
-      setMessage(`Nota "${created.title}" criada a partir do link.`);
-      return { noteId: created.id, title: created.title, type: created.type };
-    } catch (error) {
-      setMessage(error instanceof Error ? error.message : "Não foi possível criar a nota a partir do link");
-      return null;
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function saveNote() {
-    await flushPendingSave();
-  }
-
   function requestDeleteNote(noteId: string, noteTitle: string) {
     setTreeMenu(null);
     setPendingDelete({ noteId, noteTitle });
@@ -1064,9 +382,7 @@ export default function App(props: { onLogout?: () => void } = {}) {
       }
       setChildOrderRevision((revision) => revision + 1);
       if (closeOpenNote) {
-        cancelAutoSaveTimer();
-        noteSession += 1;
-        editRevision = 0;
+        invalidateNoteSession();
       }
       const attachmentParents = Object.keys(attachmentsByParent())
         .filter((key) => key !== noteId && key !== ROOT_TREE_KEY);
@@ -1326,47 +642,22 @@ export default function App(props: { onLogout?: () => void } = {}) {
     }
   }
 
-  function expandBranchesForNote(noteId: string) {
-    const branchIds = new Set<string>();
-    for (const collection of Object.values(treeCollections())) {
-      for (const item of collection.items) {
-        if (item.noteId === noteId) branchIds.add(item.branchId);
-      }
-    }
-    if (branchIds.size === 0) return;
-    setExpandedBranches((current) => {
-      const next = new Set([...current, ...branchIds]);
-      persistExpandedBranches(next);
-      return next;
-    });
-  }
 
-  async function uploadNoteAttachment(file: File, targetNoteId = note()?.id) {
-    if (!targetNoteId || attachmentBusy()) return;
-    setAttachmentBusy(true);
-    try {
-      const created = await api.uploadAttachment(targetNoteId, file);
-      setChildOrderRevision((revision) => revision + 1);
-      setAttachmentsByParent((currentMap) => ({
-        ...currentMap,
-        [treeKey(targetNoteId)]: [...(currentMap[treeKey(targetNoteId)] ?? []), created],
-      }));
-      expandBranchesForNote(targetNoteId);
-      await refreshTree();
-      await Promise.all([loadTreePage(targetNoteId, true), loadTreeAttachments(targetNoteId)]);
-      setMessage(`"${created.fileName}" foi anexado como nota de arquivo.`);
-    } catch (error) {
-      setMessage(error instanceof Error ? error.message : "Não foi possível anexar o arquivo");
-    } finally {
-      setAttachmentBusy(false);
-    }
-  }
-
-  function requestUploadToNote(noteId: string) {
-    setTreeMenu(null);
-    setPendingAttachmentNoteId(noteId);
-    contextAttachmentInput?.click();
-  }
+  const attachments = createAttachments({
+    note, attachmentBusy, setAttachmentBusy, setChildOrderRevision,
+    attachmentsByParent, setAttachmentsByParent, treeKey, expandBranchesForNote,
+    refreshTree, loadTreePage, loadTreeAttachments, setMessage, setPendingAttachmentNoteId,
+    setTreeMenu, contextAttachmentInput: () => contextAttachmentInput,
+    setPendingAttachmentDelete, selectedAttachment, setSelectedAttachment,
+    setRenamingAttachment, attachmentRenameBusy, setAttachmentRenameBusy,
+    attachmentNameDraft, setAttachmentNameDraft, setImageViewerOpen,
+  });
+  const {
+    uploadNoteAttachment, requestUploadToNote, requestDeleteAttachment,
+    startRenamingAttachment, cancelRenamingAttachment, saveAttachmentName,
+    removeNoteAttachment, formatAttachmentSize, attachmentIcon,
+    attachmentKindLabel, isPdfAttachment,
+  } = attachments;
 
   function handleNoteScroll(event: Event) {
     const container = event.currentTarget as HTMLElement;
@@ -1378,99 +669,6 @@ export default function App(props: { onLogout?: () => void } = {}) {
       return;
     }
     setShowFloatingDetails(container.scrollTop > 120);
-  }
-
-  function requestDeleteAttachment(item: Attachment) {
-    setTreeMenu(null);
-    setPendingAttachmentDelete(item);
-  }
-
-  function startRenamingAttachment(item: Attachment) {
-    setAttachmentNameDraft(item.fileName);
-    setRenamingAttachment(true);
-    setMessage("");
-  }
-
-  function cancelRenamingAttachment() {
-    setRenamingAttachment(false);
-    setAttachmentNameDraft("");
-  }
-
-  async function saveAttachmentName() {
-    const current = selectedAttachment();
-    if (!current || attachmentRenameBusy()) return;
-    const name = attachmentNameDraft().trim();
-    if (!name) {
-      setMessage("Informe um nome para o anexo");
-      return;
-    }
-    setAttachmentRenameBusy(true);
-    try {
-      const renamed = await api.renameAttachment(current.id, name);
-      setAttachmentsByParent((currentMap) => {
-        const next: Record<string, Attachment[]> = {};
-        for (const [key, items] of Object.entries(currentMap)) {
-          next[key] = items.map((entry) => entry.id === renamed.id ? renamed : entry);
-        }
-        return next;
-      });
-      if (selectedAttachment()?.id === renamed.id) {
-        setSelectedAttachment(renamed);
-      }
-      setRenamingAttachment(false);
-      setAttachmentNameDraft("");
-      setChildOrderRevision((revision) => revision + 1);
-      setMessage(`Anexo renomeado para "${renamed.fileName}".`);
-    } catch (error) {
-      setMessage(error instanceof Error ? error.message : "Não foi possível renomear o anexo");
-    } finally {
-      setAttachmentRenameBusy(false);
-    }
-  }
-
-  async function removeNoteAttachment(item: Attachment) {
-    try {
-      await api.deleteAttachment(item.id);
-      setChildOrderRevision((revision) => revision + 1);
-      setAttachmentsByParent((currentMap) => {
-        const next: Record<string, Attachment[]> = {};
-        for (const [key, items] of Object.entries(currentMap)) {
-          next[key] = items.filter((entry) => entry.id !== item.id);
-        }
-        return next;
-      });
-      if (selectedAttachment()?.id === item.id) {
-        setSelectedAttachment(null);
-        setRenamingAttachment(false);
-        setImageViewerOpen(false);
-      }
-      await refreshTree();
-      if (item.parentId) void loadTreeAttachments(item.parentId);
-      setMessage(`Anexo "${item.fileName}" excluído.`);
-    } catch (error) {
-      setMessage(error instanceof Error ? error.message : "Não foi possível remover o anexo");
-    }
-  }
-
-  function formatAttachmentSize(size: number): string {
-    if (size < 1024) return `${size} B`;
-    if (size < 1024 * 1024) return `${(size / 1024).toFixed(1)} KB`;
-    return `${(size / (1024 * 1024)).toFixed(1)} MB`;
-  }
-
-  function attachmentIcon(item: Attachment) {
-    return item.mediaType.startsWith("image/") ? "image" : "paperclip";
-  }
-
-  function attachmentKindLabel(item: Attachment): string {
-    if (item.mediaType.startsWith("image/")) return "Imagem";
-    if (item.mediaType.startsWith("text/")) return "Texto";
-    if (item.mediaType === "application/pdf") return "PDF";
-    return item.mediaType || "Arquivo";
-  }
-
-  function isPdfAttachment(item: Attachment): boolean {
-    return item.mediaType.split(";")[0]?.trim().toLowerCase() === "application/pdf";
   }
 
   function noteTitleById(noteId: string): string {
