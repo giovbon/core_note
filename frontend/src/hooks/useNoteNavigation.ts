@@ -176,9 +176,7 @@ export function createNoteNavigation(deps: NoteNavigationDependencies) {
         api.inheritedAttributes(id),
       ]);
       if (request !== openRequest) return;
-      cancelAutoSaveTimer();
-      noteSession += 1;
-      editRevision = 0;
+      beginNoteSession();
       setInspectorOpen(initialStoredBoolean(`notes-core.inspector-open.${id}`));
       setSelectedAttachment(null);
       setRenamingAttachment(false);
