@@ -273,7 +273,17 @@ func (s *Server) hybridTextCandidates(r *http.Request, filters []string, filterA
 	}
 	rows, err := s.db.QueryContext(r.Context(), `
 		SELECT n.id, n.title, n.type, n.updated_at, `+snippetExpr+from+`
-		WHERE `+strings.Join(clauses, " AND ")+`
+		WHERE (
+			CASE WHEN n.type IN ('text', 'code')
+				THEN length(trim(n.content))
+				ELSE length(trim(COALESCE(n.search_content, '')))
+			END > 0
+			OR EXISTS (
+				SELECT 1 FROM attributes a
+				WHERE a.note_id = n.id AND a.kind = 'label'
+				  AND (trim(a.name) <> '' OR trim(a.value) <> '')
+			)
+		) AND `+strings.Join(clauses, " AND ")+`
 		ORDER BY `+orderBy+`
 		LIMIT ?
 	`, append(args, candidateLimit)...)
@@ -326,9 +336,7 @@ func (s *Server) hybridSemanticCandidates(r *http.Request, filters []string, fil
 		return []semanticSearchCandidate{}, nil
 	}
 
-	// Keep the scan exhaustive while retaining only the requested bounded Top-K.
-// RawBytes avoids
-	// database/sql making another copy of each BLOB; the bytes are consumed
+	// RawBytes avoids another database/sql copy of each BLOB. Consume the bytes
 	// before rows.Next invalidates them.
 	candidates := make([]semanticSearchCandidate, 0, candidateLimit)
 	bestScore := 0.0

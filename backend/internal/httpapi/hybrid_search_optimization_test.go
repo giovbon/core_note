@@ -57,11 +57,16 @@ func TestHybridSemanticCandidatesKeepsOnlyBestThousand(t *testing.T) {
 		vector := make([]float32, semantic.Dimensions)
 		vector[0] = 1
 		vector[1] = float32(index+1) / 1000
+		normalizedVector, ok := semantic.NormalizeVector(vector)
+		if !ok {
+			_ = tx.Rollback()
+			t.Fatalf("normalize vector %d", index)
+		}
 		if _, err := noteStmt.Exec(id, title, content, updatedAt, updatedAt); err != nil {
 			_ = tx.Rollback()
 			t.Fatalf("insert note %d: %v", index, err)
 		}
-		if _, err := embeddingStmt.Exec(id, semantic.ModelID, semantic.Dimensions, semantic.EncodeVector(vector), updatedAt, updatedAt); err != nil {
+		if _, err := embeddingStmt.Exec(id, semantic.ModelID, semantic.Dimensions, semantic.EncodeVector(normalizedVector), updatedAt, updatedAt); err != nil {
 			_ = tx.Rollback()
 			t.Fatalf("insert embedding %d: %v", index, err)
 		}
@@ -72,7 +77,7 @@ func TestHybridSemanticCandidatesKeepsOnlyBestThousand(t *testing.T) {
 
 	request := httptest.NewRequest("GET", "/api/search/hybrid?q=needle", nil)
 	server := &Server{db: db}
-	candidates, err := server.hybridSemanticCandidates(request, []string{"n.is_deleted = 0"}, nil, queryVector)
+	candidates, err := server.hybridSemanticCandidates(request, []string{"n.is_deleted = 0"}, nil, queryVector, hybridCandidateLimit)
 	if err != nil {
 		t.Fatal(err)
 	}
