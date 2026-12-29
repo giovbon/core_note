@@ -2,6 +2,7 @@ import type { Accessor } from "solid-js";
 import { createSignal, For, Show } from "solid-js";
 import type { Attribute, AttributeUpdate, InheritedAttribute, Note, NoteRecommendations, SearchResult, SuggestedTag } from "../api";
 import { Icon } from "./Icons";
+import { tagText } from "../tagText";
 
 interface InspectorProps {
   mainView: Accessor<"note" | "search">;
@@ -35,15 +36,13 @@ interface InspectorProps {
 
 export default function Inspector(props: InspectorProps) {
   const [editingId, setEditingId] = createSignal<string | null>(null);
-  const [editName, setEditName] = createSignal("");
-  const [editValue, setEditValue] = createSignal("");
+  const [editTag, setEditTag] = createSignal("");
   const [editInheritable, setEditInheritable] = createSignal(false);
   const [savingEdit, setSavingEdit] = createSignal(false);
 
   function startEdit(attribute: Attribute) {
     setEditingId(attribute.id);
-    setEditName(attribute.name);
-    setEditValue(attribute.value);
+    setEditTag(tagText(attribute.name, attribute.value));
     setEditInheritable(attribute.isInheritable);
   }
 
@@ -54,12 +53,12 @@ export default function Inspector(props: InspectorProps) {
 
   async function saveEdit(event: SubmitEvent, attributeID: string) {
     event.preventDefault();
-    const name = editName().trim();
-    if (!name) return;
+    const tag = editTag().trim();
+    if (!tag) return;
     setSavingEdit(true);
     const saved = await props.onUpdateAttribute(attributeID, {
-      name,
-      value: editValue().trim(),
+      name: tag,
+      value: "",
       isInheritable: editInheritable(),
     });
     setSavingEdit(false);
@@ -92,8 +91,7 @@ export default function Inspector(props: InspectorProps) {
                       when={editingId() === attribute.id}
                       fallback={(
                         <div class="attribute-chip">
-                          <strong>{attribute.name}</strong>
-                          <Show when={attribute.value}><span class="attribute-value">{attribute.value}</span></Show>
+                          <strong>{tagText(attribute.name, attribute.value)}</strong>
                           <button
                             type="button"
                             class={attribute.isInheritable ? "attribute-inheritable-toggle active" : "attribute-inheritable-toggle"}
@@ -115,8 +113,7 @@ export default function Inspector(props: InspectorProps) {
                     >
                       <form class="attribute-edit-form" onSubmit={(event) => void saveEdit(event, attribute.id)}>
                         <div class="attribute-form-row">
-                          <input class="ds-input" aria-label="Nome da tag" placeholder="Nome" value={editName()} onInput={(event) => setEditName(event.currentTarget.value)} />
-                          <input class="ds-input" aria-label="Valor da tag" placeholder="Valor (opcional)" value={editValue()} onInput={(event) => setEditValue(event.currentTarget.value)} />
+                          <input class="ds-input" aria-label="Tag" placeholder="Tag" value={editTag()} onInput={(event) => setEditTag(event.currentTarget.value)} />
                         </div>
                         <div class="attribute-form-row">
                           <label class="attribute-inherit-option">
@@ -134,10 +131,7 @@ export default function Inspector(props: InspectorProps) {
             </Show>
             <form class="attribute-form" onSubmit={props.onAddAttribute}>
               <div class="attribute-form-row">
-                <input class="ds-input" aria-label="Nome da tag" placeholder="Nome" value={props.attributeName()} onInput={(event) => props.setAttributeName(event.currentTarget.value)} />
-              </div>
-              <div class="attribute-form-row">
-                <input class="ds-input" aria-label="Valor da tag" placeholder="Valor (opcional)" value={props.attributeValue()} onInput={(event) => props.setAttributeValue(event.currentTarget.value)} />
+                <input class="ds-input" aria-label="Nova tag" placeholder="Adicionar tag" value={props.attributeName()} onInput={(event) => props.setAttributeName(event.currentTarget.value)} />
                 <button class="button button-ghost" type="submit" disabled={!props.attributeName().trim()}>Adicionar</button>
               </div>
               <label class="attribute-inherit-option">
@@ -187,7 +181,7 @@ export default function Inspector(props: InspectorProps) {
                 <For each={props.recommendations()?.suggestedTags ?? []}>
                   {(tag) => (
                     <div class="semantic-tag">
-                      <span class="semantic-tag-name">{tag.name}{tag.value ? `: ${tag.value}` : ""}</span>
+                      <span class="semantic-tag-name">{tagText(tag.name, tag.value)}</span>
                       <span class="semantic-tag-count" title={`Usada em ${tag.noteCount} notas semelhantes`}>{tag.noteCount}</span>
                       <button type="button" class="semantic-tag-add" title="Adicionar esta tag" aria-label={`Adicionar tag ${tag.name}`} onClick={() => props.onAddSuggestedTag(tag)}>
                         <Icon name="plus" size={12} />
@@ -215,8 +209,7 @@ export default function Inspector(props: InspectorProps) {
                 <For each={props.inheritedAttributes()}>
                   {(attribute) => (
                     <div class="attribute-chip inherited" title={`Herdado de ${attribute.sourceNoteTitle}`}>
-                      <strong>{attribute.name}</strong>
-                      <Show when={attribute.value}><span class="attribute-value">{attribute.value}</span></Show>
+                      <strong>{tagText(attribute.name, attribute.value)}</strong>
                       <span class="attribute-source">de {attribute.sourceNoteTitle}</span>
                     </div>
                   )}
