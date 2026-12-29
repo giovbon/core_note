@@ -278,7 +278,7 @@ export default function App(props: { onLogout?: () => void } = {}) {
     setNote, setTitle, setContent, setRichDocument, setAttributes,
     setInheritedAttributes, setInheritedAttributeError, setBacklinks, setBacklinkError,
     setOutgoingLinks, setOutgoingLinkError, setConflictRemote, setSaveState,
-    setTaskReveal, setBusy, setChildOrderRevision, setTitleOverrides,
+    setBusy, setChildOrderRevision, setTitleOverrides,
     loadNoteRecommendations,
     invalidateNoteRecommendations: () => {
       recommendationRequest += 1;

@@ -68,7 +68,7 @@ export function createNoteNavigation(deps: NoteNavigationDependencies) {
     setNote, setTitle, setContent, setRichDocument, setAttributes,
     setInheritedAttributes, setInheritedAttributeError, setBacklinks, setBacklinkError,
     setOutgoingLinks, setOutgoingLinkError, setConflictRemote, setSaveState,
-    setTaskReveal, setBusy, setChildOrderRevision, setTitleOverrides,
+    setBusy, setChildOrderRevision, setTitleOverrides,
     loadNoteRecommendations, invalidateNoteRecommendations, initialInspectorOpen,
   } = deps;
   let openRequest = 0;
