@@ -64,7 +64,7 @@ export function createAttachments(deps: AttachmentDependencies) {
   function requestUploadToNote(noteId: string) {
     setTreeMenu(null);
     setPendingAttachmentNoteId(noteId);
-    contextAttachmentInput?.click();
+    contextAttachmentInput()?.click();
   }
 
 

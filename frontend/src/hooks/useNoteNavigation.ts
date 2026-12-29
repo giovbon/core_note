@@ -213,9 +213,7 @@ export function createNoteNavigation(deps: NoteNavigationDependencies) {
     setInspectorOpen(false);
     ++openRequest;
     if (!(await flushPendingSave())) return;
-    cancelAutoSaveTimer();
-    noteSession += 1;
-    editRevision = 0;
+    beginNoteSession();
     setTreeMenu(null);
     setShowFloatingDetails(false);
     setTaskReveal(null);
