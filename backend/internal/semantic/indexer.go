@@ -2,6 +2,7 @@ package semantic
 
 import (
 	"bufio"
+	"context"
 	"bytes"
 	"database/sql"
 	"encoding/binary"
@@ -37,6 +38,10 @@ const (
 type Indexer struct {
 	workerMu       sync.Mutex
 	db             *sql.DB
+	ctx            context.Context
+	cancel         context.CancelFunc
+	done           chan struct{}
+	closeOnce      sync.Once
 	workerPath     string
 	wake           chan struct{}
 	errorMu        sync.RWMutex
@@ -129,10 +134,47 @@ func NewIndexer(db *sql.DB, workerPath string) *Indexer {
 	if strings.TrimSpace(workerPath) == "" {
 		return nil
 	}
-	indexer := &Indexer{db: db, workerPath: workerPath, wake: make(chan struct{}, 1)}
+	ctx, cancel := context.WithCancel(context.Background())
+	indexer := &Indexer{
+		db: db, workerPath: workerPath, wake: make(chan struct{}, 1),
+		ctx: ctx, cancel: cancel, done: make(chan struct{}),
+	}
 	indexer.Wake()
-	go indexer.run()
+	go func() {
+		defer close(indexer.done)
+		indexer.run(ctx)
+	}()
 	return indexer
+}
+
+// Close stops the indexing loop and terminates the worker process. It is safe
+// to call more than once. A deadline can bound the caller's wait; cancellation
+// still proceeds in the background after the deadline expires.
+func (i *Indexer) Close(ctx context.Context) error {
+	if i == nil {
+		return nil
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	i.closeOnce.Do(func() {
+		if i.cancel != nil {
+			i.cancel()
+		}
+		i.Wake()
+	})
+	if i.done == nil {
+		i.workerMu.Lock()
+		i.disposeWorkerLocked()
+		i.workerMu.Unlock()
+		return nil
+	}
+	select {
+	case <-i.done:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
 }
 
 func (i *Indexer) Wake() {
@@ -164,30 +206,73 @@ func (i *Indexer) setError(err error) {
 	i.lastError = err.Error()
 }
 
-func (i *Indexer) run() {
+func (i *Indexer) run(ctx context.Context) {
+	defer func() {
+		i.workerMu.Lock()
+		i.disposeWorkerLocked()
+		i.lastWorkerUse = time.Time{}
+		i.workerMu.Unlock()
+	}()
+
 	for {
-		notes, err := i.pendingBatch()
+		if ctx.Err() != nil {
+			return
+		}
+		notes, err := i.pendingBatchContext(ctx)
 		if err != nil {
+			if ctx.Err() != nil {
+				return
+			}
 			i.setError(err)
 			slog.Error("semantic index: load pending notes", "error", err)
-			time.Sleep(retryDelay)
+			if !waitForContext(ctx, retryDelay) {
+				return
+			}
 			continue
 		}
 		if len(notes) == 0 {
 			wait := i.nextIdleWait(time.Now())
+			timer := time.NewTimer(wait)
 			select {
+			case <-ctx.Done():
+				if !timer.Stop() {
+					<-timer.C
+				}
+				return
 			case <-i.wake:
-			case <-time.After(wait):
+				if !timer.Stop() {
+					select {
+					case <-timer.C:
+					default:
+					}
+				}
+			case <-timer.C:
 			}
 			continue
 		}
-		if err := i.processBatch(notes); err != nil {
+		if err := i.processBatchContext(ctx, notes); err != nil {
+			if ctx.Err() != nil {
+				return
+			}
 			i.setError(err)
 			slog.Error("semantic index: process note batch", "count", len(notes), "error", err)
-			time.Sleep(retryDelay)
+			if !waitForContext(ctx, retryDelay) {
+				return
+			}
 			continue
 		}
 		i.setError(nil)
+	}
+}
+
+func waitForContext(ctx context.Context, duration time.Duration) bool {
+	timer := time.NewTimer(duration)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return false
+	case <-timer.C:
+		return true
 	}
 }
 
@@ -221,7 +306,11 @@ func (i *Indexer) nextIdleWait(now time.Time) time.Duration {
 }
 
 func (i *Indexer) pendingBatch() ([]noteSnapshot, error) {
-	rows, err := i.db.Query(`
+	return i.pendingBatchContext(context.Background())
+}
+
+func (i *Indexer) pendingBatchContext(ctx context.Context) ([]noteSnapshot, error) {
+	rows, err := i.db.QueryContext(ctx, `
 		SELECT n.id, n.title, n.type, n.content, n.updated_at
 		FROM notes n
 		LEFT JOIN note_embeddings e ON e.note_id = n.id
@@ -264,7 +353,7 @@ func (i *Indexer) pendingBatch() ([]noteSnapshot, error) {
 		placeholders = append(placeholders, "?")
 		byID[note.ID] = index
 	}
-	attributeRows, err := i.db.Query(
+	attributeRows, err := i.db.QueryContext(ctx,
 		`SELECT note_id, name, value
 		 FROM attributes
 		 WHERE kind = 'label' AND note_id IN (`+strings.Join(placeholders, ",")+`)
@@ -361,12 +450,35 @@ func (i *Indexer) disposeWorkerLocked() {
 }
 
 func (i *Indexer) workerRequest(payload []byte) ([]byte, error) {
-	i.workerMu.Lock()
-	defer i.workerMu.Unlock()
-	return i.workerRequestLocked(payload)
+	return i.workerRequestContext(context.Background(), payload)
 }
 
-func (i *Indexer) workerRequestLocked(payload []byte) ([]byte, error) {
+func (i *Indexer) workerRequestContext(parent context.Context, payload []byte) ([]byte, error) {
+	if parent == nil {
+		parent = context.Background()
+	}
+	ctx, cancel := context.WithCancel(parent)
+	stop := func() {}
+	if i.ctx != nil {
+		stop = context.AfterFunc(i.ctx, cancel)
+	}
+	defer func() {
+		stop()
+		cancel()
+	}()
+
+	i.workerMu.Lock()
+	defer i.workerMu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	return i.workerRequestLocked(ctx, payload)
+}
+
+func (i *Indexer) workerRequestLocked(ctx context.Context, payload []byte) ([]byte, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	timeout := i.requestTimeout
 	if timeout <= 0 {
 		timeout = workerTimeout
@@ -381,12 +493,15 @@ func (i *Indexer) workerRequestLocked(payload []byte) ([]byte, error) {
 			i.worker = session
 		}
 
-		line, err := i.worker.exchange(payload, timeout)
+		line, err := i.worker.exchange(ctx, payload, timeout)
 		if err == nil {
 			i.lastWorkerUse = time.Now()
 			return line, nil
 		}
 		i.disposeWorkerLocked()
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
 
 		var timeoutErr *workerTimeoutError
 		if errors.As(err, &timeoutErr) || !reused || attempt > 0 {
@@ -401,6 +516,13 @@ func (i *Indexer) workerRequestLocked(payload []byte) ([]byte, error) {
  // It serializes access with background indexing and starts the worker on demand,
  // so searches also honor the unload-when-idle preference.
 func (i *Indexer) EmbedTexts(texts []string) ([][]float32, error) {
+	return i.EmbedTextsContext(context.Background(), texts)
+}
+
+// EmbedTextsContext shares the persistent worker with background indexing
+// while allowing HTTP request cancellation and application shutdown to stop
+// a worker exchange in progress.
+func (i *Indexer) EmbedTextsContext(ctx context.Context, texts []string) ([][]float32, error) {
 	if i == nil {
 		return nil, errors.New("semantic embedding worker is unavailable")
 	}
@@ -419,7 +541,7 @@ func (i *Indexer) EmbedTexts(texts []string) ([][]float32, error) {
 	if err != nil {
 		return nil, fmt.Errorf("encode query embedding request: %w", err)
 	}
-	responseBytes, err := i.workerRequest(payload)
+	responseBytes, err := i.workerRequestContext(ctx, payload)
 	if err != nil {
 		return nil, err
 	}
@@ -456,7 +578,7 @@ func (i *Indexer) EmbedTexts(texts []string) ([][]float32, error) {
 	return vectors, nil
 }
 
-func (w *workerSession) exchange(payload []byte, timeout time.Duration) ([]byte, error) {
+func (w *workerSession) exchange(ctx context.Context, payload []byte, timeout time.Duration) ([]byte, error) {
 	type result struct {
 		line []byte
 		err  error
@@ -481,6 +603,8 @@ func (w *workerSession) exchange(payload []byte, timeout time.Duration) ([]byte,
 		return outcome.line, nil
 	case <-timer.C:
 		return nil, &workerTimeoutError{timeout: timeout}
+	case <-ctx.Done():
+		return nil, ctx.Err()
 	}
 }
 
@@ -531,6 +655,13 @@ func readLineLimited(reader *bufio.Reader, limit int) ([]byte, error) {
 }
 
 func (i *Indexer) processBatch(notes []noteSnapshot) error {
+	return i.processBatchContext(context.Background(), notes)
+}
+
+func (i *Indexer) processBatchContext(ctx context.Context, notes []noteSnapshot) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	indexable := make([]noteSnapshot, 0, len(notes))
 	for _, note := range notes {
 		if HasMeaningfulContent(note.Type, note.Content, note.Attributes) {
@@ -549,7 +680,7 @@ func (i *Indexer) processBatch(notes []noteSnapshot) error {
 			return fmt.Errorf("encode worker request: %w", err)
 		}
 
-		responseBytes, err := i.workerRequest(payload)
+		responseBytes, err := i.workerRequestContext(ctx, payload)
 		if err != nil {
 			return err
 		}
@@ -583,14 +714,14 @@ func (i *Indexer) processBatch(notes []noteSnapshot) error {
 		}
 	}
 
-	tx, err := i.db.Begin()
+	tx, err := i.db.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("begin embedding transaction: %w", err)
 	}
 	defer tx.Rollback()
 	for _, note := range notes {
 		var currentUpdatedAt string
-		err := tx.QueryRow(`SELECT updated_at FROM notes WHERE id = ? AND is_deleted = 0`, note.ID).Scan(&currentUpdatedAt)
+		err := tx.QueryRowContext(ctx, `SELECT updated_at FROM notes WHERE id = ? AND is_deleted = 0`, note.ID).Scan(&currentUpdatedAt)
 		if errors.Is(err, sql.ErrNoRows) {
 			continue
 		}
@@ -603,10 +734,10 @@ func (i *Indexer) processBatch(notes []noteSnapshot) error {
 		if !HasMeaningfulContent(note.Type, note.Content, note.Attributes) {
 			// Notes without body text must not feed recommendations. Remove any
 			// stale embedding and remember this version so it is not retried.
-			if _, err := tx.Exec(`DELETE FROM note_embeddings WHERE note_id = ?`, note.ID); err != nil {
+			if _, err := tx.ExecContext(ctx, `DELETE FROM note_embeddings WHERE note_id = ?`, note.ID); err != nil {
 				return fmt.Errorf("delete embedding for empty note %s: %w", note.ID, err)
 			}
-			if _, err := tx.Exec(`
+			if _, err := tx.ExecContext(ctx, `
 				INSERT INTO note_embedding_skips(note_id, note_updated_at)
 				VALUES(?, ?)
 				ON CONFLICT(note_id) DO UPDATE SET note_updated_at = excluded.note_updated_at
@@ -620,7 +751,7 @@ func (i *Indexer) processBatch(notes []noteSnapshot) error {
 			i.disposeWorker()
 			return fmt.Errorf("embedding worker omitted note %s", note.ID)
 		}
-		_, err = tx.Exec(`
+		_, err = tx.ExecContext(ctx, `
 			INSERT INTO note_embeddings(note_id, model_id, dimensions, vector, note_updated_at, embedded_at)
 			VALUES(?, ?, ?, ?, ?, ?)
 			ON CONFLICT(note_id) DO UPDATE SET
@@ -633,7 +764,7 @@ func (i *Indexer) processBatch(notes []noteSnapshot) error {
 		if err != nil {
 			return fmt.Errorf("store embedding for note %s: %w", note.ID, err)
 		}
-		if _, err := tx.Exec(`DELETE FROM note_embedding_skips WHERE note_id = ?`, note.ID); err != nil {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM note_embedding_skips WHERE note_id = ?`, note.ID); err != nil {
 			return fmt.Errorf("clear skip for note %s: %w", note.ID, err)
 		}
 	}
