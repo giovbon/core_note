@@ -15,21 +15,38 @@ const (
 	inlineImageRetention       = 24 * time.Hour
 )
 
-func (s *Server) runInlineImageCleanupLoop() {
+func (s *Server) runInlineImageCleanupLoop(ctx context.Context) {
 	run := func() {
-		s.blobMu.Lock()
-		defer s.blobMu.Unlock()
-		removed, err := cleanupUnreferencedInlineImages(context.Background(), s.db, s.blobDir, time.Now().Add(-inlineImageRetention))
-		if err != nil {
-			slog.Error("inline image garbage collection failed", "error", err)
+		if ctx.Err() != nil {
 			return
 		}
-		if removed > 0 { slog.Info("removed unreferenced inline images", "count", removed) }
+		s.blobMu.Lock()
+		defer s.blobMu.Unlock()
+		if ctx.Err() != nil {
+			return
+		}
+		removed, err := cleanupUnreferencedInlineImages(ctx, s.db, s.blobDir, time.Now().Add(-inlineImageRetention))
+		if err != nil {
+			if ctx.Err() == nil {
+				slog.Error("inline image garbage collection failed", "error", err)
+			}
+			return
+		}
+		if removed > 0 {
+			slog.Info("removed unreferenced inline images", "count", removed)
+		}
 	}
 	run()
 	ticker := time.NewTicker(inlineImageCleanupInterval)
 	defer ticker.Stop()
-	for range ticker.C { run() }
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			run()
+		}
+	}
 }
 
 func cleanupUnreferencedInlineImages(ctx context.Context, db *sql.DB, blobDir string, cutoff time.Time) (int, error) {
