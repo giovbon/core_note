@@ -3,10 +3,12 @@ package httpapi
 import (
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"path/filepath"
 	"testing"
 
 	"example.com/notes-core/backend/internal/database"
+	"example.com/notes-core/backend/internal/semantic"
 )
 
 func TestHybridSearchReturnsTextResultsWhenWorkerUnavailable(t *testing.T) {
@@ -109,5 +111,52 @@ func TestHybridSearchWeightSettingsAreComplementary(t *testing.T) {
 	})
 	if response.Code != http.StatusBadRequest {
 		t.Fatalf("reject inconsistent weights: status = %d, body = %s", response.Code, response.Body.String())
+	}
+}
+
+func TestHybridSearchSemanticOnlyReturnsMatchingNoteWithoutWordHighlights(t *testing.T) {
+	db, err := database.Open(filepath.Join(t.TempDir(), "hybrid-search-semantic.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+
+	const noteID = "semantic-match"
+	const updatedAt = "2026-12-29T00:00:00Z"
+	if _, err := db.Exec(`
+		INSERT INTO notes(id, title, type, mime, content, created_at, updated_at)
+		VALUES(?, 'Distributed storage design', 'text', 'text/plain', 'Architecture for reliable distributed storage.', ?, ?)
+	`, noteID, updatedAt, updatedAt); err != nil {
+		t.Fatal(err)
+	}
+	vector := make([]float32, semantic.Dimensions)
+	vector[0] = 1
+	if _, err := db.Exec(`
+		INSERT INTO note_embeddings(note_id, model_id, dimensions, vector, note_updated_at, embedded_at)
+		VALUES(?, ?, ?, ?, ?, ?)
+	`, noteID, semantic.ModelID, semantic.Dimensions, semantic.EncodeVector(vector), updatedAt, updatedAt); err != nil {
+		t.Fatal(err)
+	}
+
+	parsed, err := parseSearchQuery("quantum")
+	if err != nil {
+		t.Fatal(err)
+	}
+	request := httptest.NewRequest(http.MethodGet, "/api/search/hybrid?q=quantum", nil)
+	server := &Server{db: db}
+	results, err := server.hybridSearchCandidates(request, parsed, appSettings{
+		SearchTextWeight: 60, SearchSemanticWeight: 40,
+	}, vector, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(results) != 1 {
+		t.Fatalf("results = %#v, want the semantically matching note", results)
+	}
+	if results[0].NoteID != noteID || results[0].MatchType != "semantic" {
+		t.Fatalf("result = %#v, want semantic match %q", results[0], noteID)
+	}
+	if len(results[0].Highlights) != 0 {
+		t.Fatalf("semantic-only result highlights = %#v, want no word highlights", results[0].Highlights)
 	}
 }
