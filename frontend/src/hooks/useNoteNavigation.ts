@@ -217,10 +217,7 @@ export function createNoteNavigation(deps: NoteNavigationDependencies) {
     setShowFloatingDetails(false);
     setTaskReveal(null);
     setSelectedId(null);
-    recommendationRequest += 1;
-    clearRecommendationTimer();
-    setNoteRecommendations(null);
-    setRecommendationError("");
+    invalidateNoteRecommendations();
     setNote(null);
     setTitle("");
     setContent("");
