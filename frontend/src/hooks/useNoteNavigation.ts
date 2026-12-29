@@ -138,14 +138,15 @@ export function createNoteNavigation(deps: NoteNavigationDependencies) {
       if (request !== openRequest) return;
       setSelectedBranchId(path[path.length - 1]?.branchId ?? null);
       window.requestAnimationFrame(() => {
-        if (request !== openRequest || !treeViewport) return;
+        const viewport = getTreeViewport();
+        if (request !== openRequest || !viewport) return;
         const index = visibleTreeEntries().findIndex(entry => entry.kind === "note" && entry.node.branchId === selectedBranchId());
         if (index < 0) return;
         const top = index * TREE_ROW_HEIGHT;
-        const height = treeViewport.clientHeight;
-        if (top < treeViewport.scrollTop || top + TREE_ROW_HEIGHT > treeViewport.scrollTop + height) {
-          treeViewport.scrollTop = Math.max(0, top - height / 2);
-          setScrollTop(treeViewport.scrollTop);
+        const height = viewport.clientHeight;
+        if (top < viewport.scrollTop || top + TREE_ROW_HEIGHT > viewport.scrollTop + height) {
+          viewport.scrollTop = Math.max(0, top - height / 2);
+          setScrollTop(viewport.scrollTop);
         }
       });
     } catch (error) {
