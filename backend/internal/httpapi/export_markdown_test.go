@@ -85,7 +85,6 @@ func TestMarkdownExportPreservesTablesOrderedListsAndInternalLinks(t *testing.T)
 	}
 }
 
-
 func TestMarkdownExportKeepsCapturedFrontmatterAtDocumentStart(t *testing.T) {
 	document := map[string]any{
 		"type": "doc",

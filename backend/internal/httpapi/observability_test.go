@@ -11,9 +11,9 @@ import (
 )
 
 type readDeadlineResponseWriter struct {
-	header       http.Header
-	status       int
-	body         bytes.Buffer
+	header        http.Header
+	status        int
+	body          bytes.Buffer
 	readDeadlines []time.Time
 }
 

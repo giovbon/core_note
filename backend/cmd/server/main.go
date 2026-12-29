@@ -70,7 +70,7 @@ func main() {
 		ReadHeaderTimeout: 5 * time.Second,
 		// Request bodies use a sliding 60-second idle deadline. This bounds
 		// stalled uploads without imposing a total duration on large files.
-		IdleTimeout: 60 * time.Second,
+		IdleTimeout:    60 * time.Second,
 		MaxHeaderBytes: 1 << 20,
 	}
 

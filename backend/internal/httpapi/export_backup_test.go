@@ -354,7 +354,6 @@ func TestArchiveSnapshotReleasesBlobLockAndIgnoresLaterChanges(t *testing.T) {
 	}
 }
 
-
 func TestPortableExportOmitsLimboAttachmentsAndTheirBlobs(t *testing.T) {
 	root := t.TempDir()
 	db, err := database.Open(filepath.Join(root, "notes.db"))
