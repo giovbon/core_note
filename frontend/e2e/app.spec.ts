@@ -167,6 +167,28 @@ test("search opens a note and moves it to Limbo after confirmation", async ({ pa
   await expect(page.locator(".search-result-card").filter({ hasText: title })).toHaveCount(0);
 });
 
+test("mobile navigation opens the note drawer and keeps desktop layout separate", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await login(page);
+
+  const mobileNav = page.locator(".mobile-bottom-nav");
+  await expect(mobileNav).toBeVisible();
+  await expect(page.locator(".sidebar")).toHaveCount(0);
+
+  await mobileNav.getByRole("button", { name: "Notas" }).click();
+  await expect(page.locator(".sidebar")).toBeVisible();
+  await page.getByRole("button", { name: "Fechar navegação" }).click();
+  await expect(page.locator(".sidebar")).toHaveCount(0);
+
+  await mobileNav.getByRole("button", { name: "Pesquisar" }).click();
+  await expect(page.getByLabel("Pesquisar notas")).toBeFocused();
+
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await expect(mobileNav).toBeHidden();
+  await expect(page.locator(".topbar-actions")).toBeVisible();
+  await expect(page.locator(".sidebar")).toBeVisible();
+});
+
 test("creates a note from a missing [[link]] in the rich editor", async ({ page }) => {
   await login(page);
   await createRootNote(page);
