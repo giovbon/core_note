@@ -248,7 +248,6 @@ func TestProcessBatchSkipsEmptyNotesWithoutCallingWorker(t *testing.T) {
 	}
 }
 
-
 func TestDebouncedBatchKeepsInitialIndexingImmediate(t *testing.T) {
 	indexer := &Indexer{}
 	now := time.Date(2026, time.December, 29, 12, 0, 0, 0, time.UTC)
