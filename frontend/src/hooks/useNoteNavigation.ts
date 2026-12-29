@@ -3,6 +3,7 @@ import { api, type Attachment, type Attribute, type InheritedAttribute, type Not
 import type { NoteType } from "../components/NoteTypeDialog";
 import type { TreeMenuAnchor } from "../components/TreeItem";
 import type { TaskRevealTarget } from "../taskMarkers";
+import { TREE_ROW_HEIGHT } from "./useNoteTree";
 import type { NoteSaveState } from "./useNoteAutosave";
 import type { FlatTreeEntry, TreeCollection } from "./useNoteTree";
 
