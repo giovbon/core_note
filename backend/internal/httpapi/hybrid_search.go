@@ -330,7 +330,7 @@ func (s *Server) hybridSemanticCandidates(r *http.Request, filters []string, fil
 // RawBytes avoids
 	// database/sql making another copy of each BLOB; the bytes are consumed
 	// before rows.Next invalidates them.
-	candidates := make([]semanticSearchCandidate, 0, hybridCandidateLimit)
+	candidates := make([]semanticSearchCandidate, 0, candidateLimit)
 	bestScore := 0.0
 	hasBestScore := false
 	for rows.Next() {

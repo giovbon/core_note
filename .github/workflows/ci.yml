@@ -42,7 +42,342 @@ jobs:
         run: go test -run '^$' -bench '^BenchmarkSQLiteReadPaths$' -benchmem -benchtime=1s ./internal/database
       - name: Run hybrid search benchmarks
         working-directory: backend
-        run: go test -run '^$' -bench '^BenchmarkHybridSearchCandidates$' -benchmem -benchtime=1x ./internal/httpapi
+        run: go test -run '^
+
+  frontend:
+    name: SolidJS typecheck and build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22.22.2"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install dependencies
+        working-directory: frontend
+        run: npm ci --no-audit --no-fund
+      - name: Run frontend tests
+        working-directory: frontend
+        run: npm test
+      - name: Typecheck and build
+        working-directory: frontend
+        run: npm run build
+
+  embeddings:
+    name: Rust Model2Vec worker
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.88.0
+        with:
+          components: rustfmt
+      - name: Check Rust formatting
+        run: cargo fmt --manifest-path embedding-worker/Cargo.toml -- --check
+      - name: Check worker
+        run: cargo check --locked --manifest-path embedding-worker/Cargo.toml
+      - name: Test worker
+        run: cargo test --locked --manifest-path embedding-worker/Cargo.toml
+
+  scripts:
+    name: Shell syntax
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate launcher
+        run: bash -n run.sh
+      - name: Validate E2E server launcher
+        run: bash -n scripts/e2e-server.sh
+
+  dependencies:
+    name: Dependency pinning policy
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22.22.2"
+      - name: Check dependency policy
+        run: node scripts/check-dependency-policy.mjs
+
+  e2e:
+    name: Browser smoke tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22.22.2"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install dependencies
+        working-directory: frontend
+        run: npm ci --no-audit --no-fund
+      - name: Install deterministic visual-test fonts
+        run: sudo apt-get update && sudo apt-get install -y fonts-dejavu-core
+      - name: Install Chromium
+        working-directory: frontend
+        run: npx playwright install --with-deps chromium
+      - name: Run browser smoke tests
+        working-directory: frontend
+        run: npm run test:e2e
+ -bench '^BenchmarkHybridSearchCandidates
+
+  frontend:
+    name: SolidJS typecheck and build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22.22.2"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install dependencies
+        working-directory: frontend
+        run: npm ci --no-audit --no-fund
+      - name: Run frontend tests
+        working-directory: frontend
+        run: npm test
+      - name: Typecheck and build
+        working-directory: frontend
+        run: npm run build
+
+  embeddings:
+    name: Rust Model2Vec worker
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.88.0
+        with:
+          components: rustfmt
+      - name: Check Rust formatting
+        run: cargo fmt --manifest-path embedding-worker/Cargo.toml -- --check
+      - name: Check worker
+        run: cargo check --locked --manifest-path embedding-worker/Cargo.toml
+      - name: Test worker
+        run: cargo test --locked --manifest-path embedding-worker/Cargo.toml
+
+  scripts:
+    name: Shell syntax
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate launcher
+        run: bash -n run.sh
+      - name: Validate E2E server launcher
+        run: bash -n scripts/e2e-server.sh
+
+  dependencies:
+    name: Dependency pinning policy
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22.22.2"
+      - name: Check dependency policy
+        run: node scripts/check-dependency-policy.mjs
+
+  e2e:
+    name: Browser smoke tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22.22.2"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install dependencies
+        working-directory: frontend
+        run: npm ci --no-audit --no-fund
+      - name: Install deterministic visual-test fonts
+        run: sudo apt-get update && sudo apt-get install -y fonts-dejavu-core
+      - name: Install Chromium
+        working-directory: frontend
+        run: npx playwright install --with-deps chromium
+      - name: Run browser smoke tests
+        working-directory: frontend
+        run: npm run test:e2e
+ -benchmem -benchtime=1x ./internal/httpapi
+      - name: Run normalized vector scoring benchmark
+        working-directory: backend
+        run: go test -run '^
+
+  frontend:
+    name: SolidJS typecheck and build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22.22.2"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install dependencies
+        working-directory: frontend
+        run: npm ci --no-audit --no-fund
+      - name: Run frontend tests
+        working-directory: frontend
+        run: npm test
+      - name: Typecheck and build
+        working-directory: frontend
+        run: npm run build
+
+  embeddings:
+    name: Rust Model2Vec worker
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.88.0
+        with:
+          components: rustfmt
+      - name: Check Rust formatting
+        run: cargo fmt --manifest-path embedding-worker/Cargo.toml -- --check
+      - name: Check worker
+        run: cargo check --locked --manifest-path embedding-worker/Cargo.toml
+      - name: Test worker
+        run: cargo test --locked --manifest-path embedding-worker/Cargo.toml
+
+  scripts:
+    name: Shell syntax
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate launcher
+        run: bash -n run.sh
+      - name: Validate E2E server launcher
+        run: bash -n scripts/e2e-server.sh
+
+  dependencies:
+    name: Dependency pinning policy
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22.22.2"
+      - name: Check dependency policy
+        run: node scripts/check-dependency-policy.mjs
+
+  e2e:
+    name: Browser smoke tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22.22.2"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install dependencies
+        working-directory: frontend
+        run: npm ci --no-audit --no-fund
+      - name: Install deterministic visual-test fonts
+        run: sudo apt-get update && sudo apt-get install -y fonts-dejavu-core
+      - name: Install Chromium
+        working-directory: frontend
+        run: npx playwright install --with-deps chromium
+      - name: Run browser smoke tests
+        working-directory: frontend
+        run: npm run test:e2e
+ -bench '^BenchmarkSemanticVectorScoring
+
+  frontend:
+    name: SolidJS typecheck and build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22.22.2"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install dependencies
+        working-directory: frontend
+        run: npm ci --no-audit --no-fund
+      - name: Run frontend tests
+        working-directory: frontend
+        run: npm test
+      - name: Typecheck and build
+        working-directory: frontend
+        run: npm run build
+
+  embeddings:
+    name: Rust Model2Vec worker
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.88.0
+        with:
+          components: rustfmt
+      - name: Check Rust formatting
+        run: cargo fmt --manifest-path embedding-worker/Cargo.toml -- --check
+      - name: Check worker
+        run: cargo check --locked --manifest-path embedding-worker/Cargo.toml
+      - name: Test worker
+        run: cargo test --locked --manifest-path embedding-worker/Cargo.toml
+
+  scripts:
+    name: Shell syntax
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate launcher
+        run: bash -n run.sh
+      - name: Validate E2E server launcher
+        run: bash -n scripts/e2e-server.sh
+
+  dependencies:
+    name: Dependency pinning policy
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22.22.2"
+      - name: Check dependency policy
+        run: node scripts/check-dependency-policy.mjs
+
+  e2e:
+    name: Browser smoke tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22.22.2"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install dependencies
+        working-directory: frontend
+        run: npm ci --no-audit --no-fund
+      - name: Install deterministic visual-test fonts
+        run: sudo apt-get update && sudo apt-get install -y fonts-dejavu-core
+      - name: Install Chromium
+        working-directory: frontend
+        run: npx playwright install --with-deps chromium
+      - name: Run browser smoke tests
+        working-directory: frontend
+        run: npm run test:e2e
+ -benchmem -benchtime=2s ./internal/semantic
 
   frontend:
     name: SolidJS typecheck and build
