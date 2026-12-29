@@ -12,6 +12,7 @@ import (
 
 const (
 	hybridCandidateLimit = 1000
+	hybridMaxCandidateLimit = 5000
 	hybridRRFConstant    = 60
 	hybridSemanticFloor  = 0.2
 )
@@ -102,7 +103,7 @@ func (s *Server) hybridSearch(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	results, err := s.hybridSearchCandidates(r, parsed, settings, queryVector, semanticStatus == "ready")
+	results, err := s.hybridSearchCandidatesWithLimit(r, parsed, settings, queryVector, semanticStatus == "ready", hybridCandidateLimitForPage(page))
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "database_error", "Could not execute hybrid search")
 		return
@@ -132,17 +133,41 @@ func (s *Server) hybridSearch(w http.ResponseWriter, r *http.Request) {
 // worker; keeping that step outside makes this full database/ranking path
 // independently benchmarkable.
 func (s *Server) hybridSearchCandidates(r *http.Request, parsed parsedSearchQuery, settings appSettings, queryVector []float32, semanticReady bool) ([]HybridSearchResult, error) {
+	return s.hybridSearchCandidatesWithLimit(r, parsed, settings, queryVector, semanticReady, hybridCandidateLimit)
+}
+
+// hybridCandidateLimitForPage preserves the established pool for ordinary pages
+// and expands it only when a caller requests deeper pagination.
+func hybridCandidateLimitForPage(page pagination) int {
+	required := page.Offset + page.Limit
+	if required <= hybridCandidateLimit {
+		return hybridCandidateLimit
+	}
+	limit := required + page.Limit*2
+	if limit > hybridMaxCandidateLimit {
+		return hybridMaxCandidateLimit
+	}
+	return limit
+}
+
+func (s *Server) hybridSearchCandidatesWithLimit(r *http.Request, parsed parsedSearchQuery, settings appSettings, queryVector []float32, semanticReady bool, candidateLimit int) ([]HybridSearchResult, error) {
+	if candidateLimit < 1 {
+		candidateLimit = hybridCandidateLimit
+	}
+	if candidateLimit > hybridMaxCandidateLimit {
+		candidateLimit = hybridMaxCandidateLimit
+	}
 	filterClauses, filterArgs := hybridSearchFilters(parsed)
 	match := ftsMatchTerms(parsed.Terms)
 
-	textResults, err := s.hybridTextCandidates(r, filterClauses, filterArgs, match)
+	textResults, err := s.hybridTextCandidates(r, filterClauses, filterArgs, match, candidateLimit)
 	if err != nil {
 		return nil, err
 	}
 
 	semanticResults := make([]semanticSearchCandidate, 0)
 	if semanticReady {
-		semanticResults, err = s.hybridSemanticCandidates(r, filterClauses, filterArgs, queryVector)
+		semanticResults, err = s.hybridSemanticCandidates(r, filterClauses, filterArgs, queryVector, candidateLimit)
 		if err != nil {
 			return nil, err
 		}
@@ -233,7 +258,7 @@ func hybridSearchFilters(parsed parsedSearchQuery) ([]string, []any) {
 	return clauses, args
 }
 
-func (s *Server) hybridTextCandidates(r *http.Request, filters []string, filterArgs []any, match string) ([]HybridSearchResult, error) {
+func (s *Server) hybridTextCandidates(r *http.Request, filters []string, filterArgs []any, match string, candidateLimit int) ([]HybridSearchResult, error) {
 	clauses := append([]string{}, filters...)
 	args := append([]any{}, filterArgs...)
 	from := " FROM notes n"
@@ -251,7 +276,7 @@ func (s *Server) hybridTextCandidates(r *http.Request, filters []string, filterA
 		WHERE `+strings.Join(clauses, " AND ")+`
 		ORDER BY `+orderBy+`
 		LIMIT ?
-	`, append(args, hybridCandidateLimit)...)
+	`, append(args, candidateLimit)...)
 	if err != nil {
 		return nil, err
 	}
@@ -277,13 +302,13 @@ func (s *Server) hybridTextCandidates(r *http.Request, filters []string, filterA
 	return results, nil
 }
 
-func (s *Server) hybridSemanticCandidates(r *http.Request, filters []string, filterArgs []any, queryVector []float32) ([]semanticSearchCandidate, error) {
+func (s *Server) hybridSemanticCandidates(r *http.Request, filters []string, filterArgs []any, queryVector []float32, candidateLimit int) ([]semanticSearchCandidate, error) {
 	clauses := append([]string{}, filters...)
 	clauses = append(clauses, "e.model_id = ?", "e.dimensions = ?", "e.note_updated_at = n.updated_at")
 	args := append([]any{}, filterArgs...)
 	args = append(args, semantic.ModelID, semantic.Dimensions)
 	rows, err := s.db.QueryContext(r.Context(), `
-		SELECT n.id, n.title, n.type, n.updated_at, CAST(n.content AS BLOB),
+		SELECT n.id, n.title, n.type, n.updated_at,
 		       EXISTS(SELECT 1 FROM attributes a WHERE a.note_id = n.id AND a.kind = 'label'
 		              AND (trim(a.name) <> '' OR trim(a.value) <> '')),
 		       e.vector
@@ -296,7 +321,12 @@ func (s *Server) hybridSemanticCandidates(r *http.Request, filters []string, fil
 	}
 	defer rows.Close()
 
-	// Keep the search exhaustive while retaining only the best semantic results.
+	normalizedQuery, ok := semantic.NormalizeVector(queryVector)
+	if !ok {
+		return []semanticSearchCandidate{}, nil
+	}
+
+	// Keep the scan exhaustive while retaining only the requested bounded Top-K.
 // RawBytes avoids
 	// database/sql making another copy of each BLOB; the bytes are consumed
 	// before rows.Next invalidates them.
@@ -305,17 +335,13 @@ func (s *Server) hybridSemanticCandidates(r *http.Request, filters []string, fil
 	hasBestScore := false
 	for rows.Next() {
 		var candidate semanticSearchCandidate
-		var content sql.RawBytes
 		var hasLabels bool
 		var blob sql.RawBytes
 		if err := rows.Scan(&candidate.result.NoteID, &candidate.result.Title, &candidate.result.Type,
-			&candidate.result.UpdatedAt, &content, &hasLabels, &blob); err != nil {
+			&candidate.result.UpdatedAt, &hasLabels, &blob); err != nil {
 			return nil, err
 		}
-		if !semantic.HasExtractableNoteBody(candidate.result.Type, content) && !hasLabels {
-			continue
-		}
-		score, valid := semantic.CosineSimilarityEncoded(queryVector, blob)
+		score, valid := semantic.DotProductNormalizedEncoded(normalizedQuery, blob)
 		if !valid {
 			continue
 		}
@@ -326,7 +352,7 @@ func (s *Server) hybridSemanticCandidates(r *http.Request, filters []string, fil
 			bestScore = score
 			hasBestScore = true
 		}
-		pushSemanticCandidate(&candidates, candidate)
+		pushSemanticCandidate(&candidates, candidate, candidateLimit)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -371,8 +397,8 @@ func semanticCandidateBetter(left, right semanticSearchCandidate) bool {
 
 // The heap root is the worst retained candidate, so a better item can replace
 // it in O(log K) without retaining every vector match.
-func pushSemanticCandidate(candidates *[]semanticSearchCandidate, candidate semanticSearchCandidate) {
-	if len(*candidates) < hybridCandidateLimit {
+func pushSemanticCandidate(candidates *[]semanticSearchCandidate, candidate semanticSearchCandidate, candidateLimit int) {
+	if len(*candidates) < candidateLimit {
 		*candidates = append(*candidates, candidate)
 		index := len(*candidates) - 1
 		for index > 0 {

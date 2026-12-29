@@ -160,3 +160,15 @@ func TestHybridSearchSemanticOnlyReturnsMatchingNoteWithoutWordHighlights(t *tes
 		t.Fatalf("semantic-only result highlights = %#v, want no word highlights", results[0].Highlights)
 	}
 }
+
+func TestHybridCandidateLimitExpandsForDeepPagination(t *testing.T) {
+	if got := hybridCandidateLimitForPage(pagination{Limit: 50, Offset: 0}); got != hybridCandidateLimit {
+		t.Fatalf("first-page candidate limit = %d, want %d", got, hybridCandidateLimit)
+	}
+	if got := hybridCandidateLimitForPage(pagination{Limit: 50, Offset: 1000}); got != 1150 {
+		t.Fatalf("deep-page candidate limit = %d, want 1150", got)
+	}
+	if got := hybridCandidateLimitForPage(pagination{Limit: 500, Offset: 100000}); got != hybridMaxCandidateLimit {
+		t.Fatalf("capped candidate limit = %d, want %d", got, hybridMaxCandidateLimit)
+	}
+}
