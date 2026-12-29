@@ -27,6 +27,15 @@ interface NoteEditorBodyProps {
 }
 
 export default function NoteEditorBody(props: NoteEditorBodyProps) {
+  const {
+    note, title, content, setContent, richDocument, setRichDocument,
+    taskReveal, drawingRevision, childOrderRevision, titleOverrides,
+    onMarkDirty, onOpenNote, onCreateNote, onError,
+  } = props;
+  const markDirty = onMarkDirty;
+  const setMessage = onError;
+  const createNoteFromLink = onCreateNote;
+  const openNote = onOpenNote;
   return (
     <>
                         <Show when={note()?.type === "mindmap"} fallback={
