@@ -33,7 +33,7 @@ describe("Inspector", () => {
     container = undefined;
   });
 
-  function renderInspector(overrides: Record<string, unknown> = {}) {
+  function renderInspector() {
     const [mainView] = createSignal<"note" | "search">("note");
     const [inspectorOpen] = createSignal(true);
     const [currentNote] = createSignal<Note | null>(note);
@@ -59,13 +59,14 @@ describe("Inspector", () => {
     const onClose = vi.fn();
     container = document.createElement("div");
     document.body.appendChild(container);
-    dispose = render(() => <Inspector {...{
+    const props = {
       mainView, inspectorOpen, note: currentNote, title, attributes, attributeName, setAttributeName,
       attributeValue, setAttributeValue, attributeInheritable, setAttributeInheritable,
       onAddAttribute, onRemoveAttribute, recommendations, recommendationError, onOpenNote,
       onAddSuggestedTag, inheritedAttributes, inheritedAttributeError, backlinks, backlinkError,
-      onRefreshBacklinks, outgoingLinks, outgoingLinkError, onRefreshLinks, onClose, ...overrides,
-    }} />, container!);
+      onRefreshBacklinks, outgoingLinks, outgoingLinkError, onRefreshLinks, onClose,
+    };
+    dispose = render(() => <Inspector {...props} />, container!);
     return { root: container, onOpenNote, onAddSuggestedTag, onRemoveAttribute, onClose };
   }
 
