@@ -13,7 +13,7 @@ func TestMarkdownExportPreservesTablesOrderedListsAndInternalLinks(t *testing.T)
 		"type": "doc",
 		"content": []any{
 			map[string]any{
-				"type": "orderedList",
+				"type":  "orderedList",
 				"attrs": map[string]any{"start": float64(3)},
 				"content": []any{
 					map[string]any{"type": "listItem", "content": []any{
@@ -90,7 +90,7 @@ func TestMarkdownExportKeepsCapturedFrontmatterAtDocumentStart(t *testing.T) {
 		"type": "doc",
 		"content": []any{
 			map[string]any{
-				"type": "codeBlock",
+				"type":  "codeBlock",
 				"attrs": map[string]any{"language": "yaml"},
 				"content": []any{map[string]any{
 					"type": "text",
