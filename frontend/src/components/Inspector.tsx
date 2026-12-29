@@ -120,7 +120,7 @@ export default function Inspector(props: InspectorProps) {
                             <input type="checkbox" checked={editInheritable()} onChange={(event) => setEditInheritable(event.currentTarget.checked)} />
                             Herdar para descendentes
                           </label>
-                          <button class="button button-ghost" type="submit" disabled={savingEdit() || !editName().trim()}>Salvar</button>
+                          <button class="button button-ghost" type="submit" disabled={savingEdit() || !editTag().trim()}>Salvar</button>
                           <button class="button button-ghost" type="button" onClick={cancelEdit}>Cancelar</button>
                         </div>
                       </form>
