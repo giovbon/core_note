@@ -189,7 +189,9 @@ test("mobile navigation opens the note drawer and keeps desktop layout separate"
 
   await mobileNav.getByRole("button", { name: "Notas" }).click();
   await expect(page.locator(".sidebar")).toBeVisible();
-  await page.getByRole("button", { name: "Fechar navegação" }).click();
+  // Click the uncovered strip to the right of the drawer. The center of
+  // the full-screen backdrop is intentionally covered by the sidebar panel.
+  await page.locator(".mobile-sidebar-backdrop").click({ position: { x: 380, y: 20 } });
   await expect(page.locator(".sidebar")).toHaveCount(0);
 
   await mobileNav.getByRole("button", { name: "Pesquisar" }).click();
