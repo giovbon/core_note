@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"database/sql"
 	"net/http"
 	"sort"
 	"strings"
@@ -46,8 +47,11 @@ type rankedHybridResult struct {
 }
 
 type semanticSearchCandidate struct {
-	result HybridSearchResult
-	score  float64
+	result          HybridSearchResult
+	score           float64
+	normalizedTitle string
+	hasLabels       bool
+	hydrated        bool
 }
 
 func (s *Server) hybridSearch(w http.ResponseWriter, r *http.Request) {
@@ -291,56 +295,191 @@ func (s *Server) hybridSemanticCandidates(r *http.Request, filters []string, fil
 		return nil, err
 	}
 	defer rows.Close()
-	candidates := make([]semanticSearchCandidate, 0)
+
+	// Keep only the best semantic candidates while scanning. RawBytes avoids
+	// database/sql making another copy of each BLOB; the bytes are consumed
+	// before rows.Next invalidates them.
+	candidates := make([]semanticSearchCandidate, 0, hybridCandidateLimit)
+	bestScore := 0.0
+	hasBestScore := false
 	for rows.Next() {
 		var candidate semanticSearchCandidate
-		var content string
+		var content sql.RawBytes
 		var hasLabels bool
-		var blob []byte
+		var blob sql.RawBytes
 		if err := rows.Scan(&candidate.result.NoteID, &candidate.result.Title, &candidate.result.Type,
 			&candidate.result.UpdatedAt, &content, &hasLabels, &blob); err != nil {
 			return nil, err
 		}
-		body := semantic.ExtractNoteBody(candidate.result.Type, content)
-		if body == "" && !hasLabels {
+		if !semantic.HasExtractableNoteBody(candidate.result.Type, content) && !hasLabels {
 			continue
 		}
-		vector, valid := semantic.DecodeVector(blob, semantic.Dimensions)
+		score, valid := semantic.CosineSimilarityEncoded(queryVector, blob)
 		if !valid {
 			continue
 		}
-		candidate.score = semantic.CosineSimilarity(queryVector, vector)
-		candidate.result.Snippet = truncateSearchSnippet(body, 220)
-		if candidate.result.Snippet == "" {
-			candidate.result.Snippet = candidate.result.Title
+		candidate.score = score
+		candidate.normalizedTitle = strings.ToLower(candidate.result.Title)
+		candidate.hasLabels = hasLabels
+		if !hasBestScore || score > bestScore {
+			bestScore = score
+			hasBestScore = true
 		}
-		candidate.result.MatchType = "semantic"
-		candidates = append(candidates, candidate)
+		pushSemanticCandidate(&candidates, candidate)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	sort.Slice(candidates, func(i, j int) bool {
-		if candidates[i].score == candidates[j].score {
-			return strings.ToLower(candidates[i].result.Title) < strings.ToLower(candidates[j].result.Title)
-		}
-		return candidates[i].score > candidates[j].score
-	})
 	if len(candidates) == 0 {
 		return candidates, nil
 	}
-	minimum := candidates[0].score * 0.6
+
+	// The heap contains the same best-K ordering that a full sort would
+	// produce, so sorting at most K items preserves the current rank semantics.
+	sort.Slice(candidates, func(i, j int) bool {
+		return semanticCandidateBetter(candidates[i], candidates[j])
+	})
+	minimum := bestScore * 0.6
 	if minimum < hybridSemanticFloor {
 		minimum = hybridSemanticFloor
 	}
-	filtered := make([]semanticSearchCandidate, 0, len(candidates))
-	for _, candidate := range candidates {
-		if candidate.score < minimum || len(filtered) >= hybridCandidateLimit {
+	keep := 0
+	for keep < len(candidates) && candidates[keep].score >= minimum {
+		keep++
+	}
+	candidates = candidates[:keep]
+	if len(candidates) == 0 {
+		return candidates, nil
+	}
+
+	return s.hydrateHybridSemanticSnippets(r, candidates)
+}
+
+func semanticCandidateBetter(left, right semanticSearchCandidate) bool {
+	if left.score != right.score {
+		return left.score > right.score
+	}
+	if left.normalizedTitle != right.normalizedTitle {
+		return left.normalizedTitle < right.normalizedTitle
+	}
+	return left.result.NoteID < right.result.NoteID
+}
+
+// The heap root is the worst retained candidate, so a better item can replace
+// it in O(log K) without retaining every vector match.
+func pushSemanticCandidate(candidates *[]semanticSearchCandidate, candidate semanticSearchCandidate) {
+	if len(*candidates) < hybridCandidateLimit {
+		*candidates = append(*candidates, candidate)
+		index := len(*candidates) - 1
+		for index > 0 {
+			parent := (index - 1) / 2
+			if !semanticCandidateBetter((*candidates)[parent], (*candidates)[index]) {
+				break
+			}
+			(*candidates)[parent], (*candidates)[index] = (*candidates)[index], (*candidates)[parent]
+			index = parent
+		}
+		return
+	}
+	if !semanticCandidateBetter(candidate, (*candidates)[0]) {
+		return
+	}
+	(*candidates)[0] = candidate
+	for index := 0; ; {
+		left := index*2 + 1
+		if left >= len(*candidates) {
 			break
 		}
-		filtered = append(filtered, candidate)
+		worst := left
+		right := left + 1
+		if right < len(*candidates) && semanticCandidateBetter((*candidates)[left], (*candidates)[right]) {
+			worst = right
+		}
+		if !semanticCandidateBetter((*candidates)[index], (*candidates)[worst]) {
+			break
+		}
+		(*candidates)[index], (*candidates)[worst] = (*candidates)[worst], (*candidates)[index]
+		index = worst
 	}
-	return filtered, nil
+}
+
+// Fetch full note bodies only for the bounded Top-K set, not for every vector.
+func (s *Server) hydrateHybridSemanticSnippets(r *http.Request, candidates []semanticSearchCandidate) ([]semanticSearchCandidate, error) {
+	const hydrationBatchSize = 400 // Also works with SQLite builds limited to 999 bind variables.
+	indices := make(map[string]int, len(candidates))
+	for index := range candidates {
+		indices[candidates[index].result.NoteID] = index
+	}
+
+	for start := 0; start < len(candidates); start += hydrationBatchSize {
+		end := start + hydrationBatchSize
+		if end > len(candidates) {
+			end = len(candidates)
+		}
+		var placeholders strings.Builder
+		args := make([]any, 0, end-start+2)
+		args = append(args, semantic.ModelID, semantic.Dimensions)
+		for index := start; index < end; index++ {
+			if index > start {
+				placeholders.WriteByte(',')
+			}
+			placeholders.WriteByte('?')
+			args = append(args, candidates[index].result.NoteID)
+		}
+
+		rows, err := s.db.QueryContext(r.Context(), `
+			SELECT n.id, n.content
+			FROM notes n
+			JOIN note_embeddings e ON e.note_id = n.id
+			WHERE n.is_deleted = 0
+			  AND e.model_id = ?
+			  AND e.dimensions = ?
+			  AND e.note_updated_at = n.updated_at
+			  AND n.id IN (`+placeholders.String()+`)
+		`, args...)
+		if err != nil {
+			return nil, err
+		}
+		for rows.Next() {
+			var noteID string
+			var content sql.RawBytes
+			if err := rows.Scan(&noteID, &content); err != nil {
+				_ = rows.Close()
+				return nil, err
+			}
+			index, ok := indices[noteID]
+			if !ok {
+				continue
+			}
+			candidate := &candidates[index]
+			body := semantic.ExtractNoteBody(candidate.result.Type, string(content))
+			if body == "" && !candidate.hasLabels {
+				continue
+			}
+			candidate.result.Snippet = truncateSearchSnippet(body, 220)
+			if candidate.result.Snippet == "" {
+				candidate.result.Snippet = candidate.result.Title
+			}
+			candidate.result.MatchType = "semantic"
+			candidate.hydrated = true
+		}
+		rowErr := rows.Err()
+		closeErr := rows.Close()
+		if rowErr != nil {
+			return nil, rowErr
+		}
+		if closeErr != nil {
+			return nil, closeErr
+		}
+	}
+
+	hydrated := candidates[:0]
+	for _, candidate := range candidates {
+		if candidate.hydrated {
+			hydrated = append(hydrated, candidate)
+		}
+	}
+	return hydrated, nil
 }
 
 func parseMarkedSearchSnippet(marked string) (string, []SearchHighlight) {
