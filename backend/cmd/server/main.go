@@ -90,6 +90,11 @@ func main() {
 	defer closeCancel()
 	if err := handler.Close(closeCtx); err != nil {
 		slog.Error("application background shutdown", "error", err)
+		// Do not close SQLite while a cancelled maintenance routine is still
+		// unwinding; the second call waits for the same shutdown to finish.
+		if waitErr := handler.Close(context.Background()); waitErr != nil {
+			slog.Error("wait for application background shutdown", "error", waitErr)
+		}
 	}
 }
 
