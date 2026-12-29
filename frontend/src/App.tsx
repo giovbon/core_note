@@ -268,7 +268,7 @@ export default function App(props: { onLogout?: () => void } = {}) {
 
 
   const navigation = createNoteNavigation({
-    setMainView, setSidebarMode, selectedId, selectedBranchId, setSelectedBranchId,
+    setMainView, setSidebarMode, selectedId, setSelectedId, selectedBranchId, setSelectedBranchId,
     selectedAttachment, setTaskReveal, closeMobileSidebar,
     treeCollections, treeKey, loadTreePage, loadTreeAttachments, refreshTree,
     setBranchExpanded, visibleTreeEntries, getTreeViewport, setScrollTop,

@@ -11,6 +11,7 @@ interface NoteNavigationDependencies {
   setMainView: Setter<"note" | "search">;
   setSidebarMode: Setter<"notes" | "search" | "tasks" | "limbo">;
   selectedId: Accessor<string | null>;
+  setSelectedId: Setter<string | null>;
   selectedBranchId: Accessor<string | null>;
   setSelectedBranchId: Setter<string | null>;
   selectedAttachment: Accessor<Attachment | null>;
@@ -58,7 +59,7 @@ interface NoteNavigationDependencies {
 
 export function createNoteNavigation(deps: NoteNavigationDependencies) {
   const {
-    setMainView, setSidebarMode, selectedId, selectedBranchId, setSelectedBranchId,
+    setMainView, setSidebarMode, selectedId, setSelectedId, selectedBranchId, setSelectedBranchId,
     selectedAttachment, setTaskReveal, closeMobileSidebar,
     treeCollections, treeKey, loadTreePage, loadTreeAttachments, refreshTree,
     setBranchExpanded, visibleTreeEntries, getTreeViewport, setScrollTop,
