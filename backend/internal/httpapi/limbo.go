@@ -428,6 +428,7 @@ func (s *Server) purgeExpiredLimbo(ctx context.Context) (int, error) {
 		}
 	}
 	if s.indexer != nil {
+		s.indexer.ForgetNotes(expired)
 		s.indexer.Wake()
 	}
 	return len(expired), nil

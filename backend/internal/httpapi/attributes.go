@@ -249,7 +249,7 @@ func (s *Server) createAttribute(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "database_error", "Could not save attribute")
 		return
 	}
-	s.indexer.Wake()
+	s.indexer.WakeNote(noteID)
 	writeJSON(w, http.StatusCreated, Attribute{
 		ID: id, NoteID: noteID, Name: req.Name, Value: req.Value,
 		IsInheritable: req.IsInheritable, Position: position, CreatedAt: now, UpdatedAt: now,
@@ -353,7 +353,7 @@ func (s *Server) updateAttribute(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if contentChanged {
-		s.indexer.Wake()
+		s.indexer.WakeNote(item.NoteID)
 	}
 	writeJSON(w, http.StatusOK, item)
 }

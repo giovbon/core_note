@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	_ "modernc.org/sqlite"
 )
@@ -244,5 +245,83 @@ func TestProcessBatchSkipsEmptyNotesWithoutCallingWorker(t *testing.T) {
 	if len(notes) != 1 || len(notes[0].Attributes) != 1 ||
 		notes[0].Attributes[0] != (NoteAttribute{Name: "assunto", Value: "infraestrutura"}) {
 		t.Fatalf("pending note labels = %#v, want the local semantic label", notes)
+	}
+}
+
+
+func TestDebouncedBatchKeepsInitialIndexingImmediate(t *testing.T) {
+	indexer := &Indexer{}
+	now := time.Date(2026, time.December, 29, 12, 0, 0, 0, time.UTC)
+	indexer.markNoteChangedAt("edited", now.Add(-500*time.Millisecond))
+
+	notes := []noteSnapshot{
+		{ID: "new", Title: "Nova nota"},
+		{ID: "edited", Title: "Nota alterada"},
+	}
+	ready, wait := indexer.debouncedBatch(notes, now)
+	if len(ready) != 1 || ready[0].ID != "new" {
+		t.Fatalf("ready notes = %#v, want only the new note", ready)
+	}
+	if wait != time.Second {
+		t.Fatalf("debounce wait = %s, want 1s", wait)
+	}
+
+	ready, wait = indexer.debouncedBatch(notes, now.Add(time.Second))
+	if len(ready) != 1 || ready[0].ID != "edited" {
+		t.Fatalf("ready notes after quiet window = %#v, want the edited note", ready)
+	}
+	if !ready[0].DebounceAt.Equal(now.Add(-500 * time.Millisecond)) {
+		t.Fatalf("debounce generation = %s, want the first edit timestamp", ready[0].DebounceAt)
+	}
+	if wait != 0 {
+		t.Fatalf("remaining wait = %s, want 0", wait)
+	}
+}
+
+func TestDebouncedBatchResetsQuietPeriodAfterEachSave(t *testing.T) {
+	indexer := &Indexer{}
+	firstEdit := time.Date(2026, time.December, 29, 12, 0, 0, 0, time.UTC)
+	secondEdit := firstEdit.Add(time.Second)
+	indexer.markNoteChangedAt("note-a", firstEdit)
+	indexer.markNoteChangedAt("note-a", secondEdit)
+
+	notes := []noteSnapshot{{ID: "note-a"}}
+	ready, wait := indexer.debouncedBatch(notes, secondEdit.Add(time.Second))
+	if len(ready) != 0 {
+		t.Fatalf("note became ready too early: %#v", ready)
+	}
+	if wait != 500*time.Millisecond {
+		t.Fatalf("remaining quiet period = %s, want 500ms", wait)
+	}
+
+	ready, wait = indexer.debouncedBatch(notes, secondEdit.Add(indexingDebounceWindow))
+	if len(ready) != 1 || ready[0].ID != "note-a" {
+		t.Fatalf("note did not become ready after the quiet period: %#v", ready)
+	}
+	if wait != 0 {
+		t.Fatalf("remaining wait = %s, want 0", wait)
+	}
+}
+
+func TestFinishDebouncedBatchPreservesConcurrentSave(t *testing.T) {
+	indexer := &Indexer{}
+	firstEdit := time.Date(2026, time.December, 29, 12, 0, 0, 0, time.UTC)
+	indexer.markNoteChangedAt("note-a", firstEdit)
+
+	ready, _ := indexer.debouncedBatch([]noteSnapshot{{ID: "note-a"}}, firstEdit.Add(indexingDebounceWindow))
+	if len(ready) != 1 {
+		t.Fatalf("ready notes = %#v, want note-a", ready)
+	}
+
+	secondEdit := firstEdit.Add(2 * time.Second)
+	indexer.markNoteChangedAt("note-a", secondEdit)
+	indexer.finishDebouncedBatch(ready)
+
+	ready, wait := indexer.debouncedBatch([]noteSnapshot{{ID: "note-a"}}, secondEdit.Add(time.Second))
+	if len(ready) != 0 {
+		t.Fatalf("concurrent save was cleared: %#v", ready)
+	}
+	if wait != 500*time.Millisecond {
+		t.Fatalf("remaining quiet period = %s, want 500ms", wait)
 	}
 }

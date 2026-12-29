@@ -14,7 +14,7 @@ import (
 
 // updateLinksToNote rewrites the visible text of every internalLink mark that
 // points to noteID, so links stored in other documents follow title changes.
-func (s *Server) updateLinksToNote(ctx context.Context, tx *sql.Tx, noteID, title string) error {
+func (s *Server) updateLinksToNote(ctx context.Context, tx *sql.Tx, noteID, title string) ([]string, error) {
 	rows, err := tx.QueryContext(ctx, `
 		SELECT id, type, document_json FROM notes
 		WHERE document_json IS NOT NULL
@@ -26,7 +26,7 @@ func (s *Server) updateLinksToNote(ctx context.Context, tx *sql.Tx, noteID, titl
 		)
 	`, noteID)
 	if err != nil {
-		return err
+		return nil, err
 	}
 
 	type linkedNote struct {
@@ -39,38 +39,40 @@ func (s *Server) updateLinksToNote(ctx context.Context, tx *sql.Tx, noteID, titl
 		var item linkedNote
 		if err := rows.Scan(&item.id, &item.noteType, &item.document); err != nil {
 			rows.Close()
-			return err
+			return nil, err
 		}
 		candidates = append(candidates, item)
 	}
 	if err := rows.Err(); err != nil {
 		rows.Close()
-		return err
+		return nil, err
 	}
 	if err := rows.Close(); err != nil {
-		return err
+		return nil, err
 	}
 
 	updatedAt := time.Now().UTC().Format(time.RFC3339Nano)
+	updatedIDs := make([]string, 0, len(candidates))
 	for _, candidate := range candidates {
 		rewritten, changed, err := rewriteInternalLinks(json.RawMessage(candidate.document), noteID, title)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		if !changed {
 			continue
 		}
 		validated, projection, err := validateAndProjectDocument(rewritten)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		if _, err := tx.ExecContext(ctx, `
 			UPDATE notes SET content = ?, document_json = ?, search_content = ?, updated_at = ? WHERE id = ?
 		`, projection, string(validated), notetext.Extract(candidate.noteType, projection), updatedAt, candidate.id); err != nil {
-			return err
+			return nil, err
 		}
+		updatedIDs = append(updatedIDs, candidate.id)
 	}
-	return nil
+	return updatedIDs, nil
 }
 
 func rewriteInternalLinks(raw json.RawMessage, noteID, title string) (json.RawMessage, bool, error) {

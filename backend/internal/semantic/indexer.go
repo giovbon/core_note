@@ -24,6 +24,8 @@ const (
 	retryDelay                = 20 * time.Second
 	idlePollInterval          = 30 * time.Second
 	workerIdleTimeout         = 5 * time.Minute
+	indexingDebounceWindow    = 1500 * time.Millisecond
+	pendingScanLimit          = batchSize * 4
 
 	maxWorkerResponseBytes = 4 * 1024 * 1024
 	maxWorkerStderrBytes   = 64 * 1024
@@ -38,6 +40,8 @@ type Indexer struct {
 	closeOnce      sync.Once
 	workerPath     string
 	wake           chan struct{}
+	debounceMu     sync.Mutex
+	debouncedNotes map[string]time.Time
 	errorMu        sync.RWMutex
 	lastError      string
 	worker         *workerSession
@@ -60,6 +64,7 @@ type noteSnapshot struct {
 	Content    string
 	Attributes []NoteAttribute
 	UpdatedAt  string
+	DebounceAt time.Time
 }
 
 type workerRequest struct {
@@ -139,6 +144,90 @@ func (i *Indexer) Wake() {
 	}
 }
 
+// WakeNote marks a saved note as recently changed. Repeated saves reset its
+// quiet period so only the final version is embedded.
+func (i *Indexer) WakeNote(noteID string) {
+	if i == nil {
+		return
+	}
+	i.markNoteChangedAt(noteID, time.Now())
+	i.Wake()
+}
+
+func (i *Indexer) markNoteChangedAt(noteID string, changedAt time.Time) {
+	if i == nil {
+		return
+	}
+	noteID = strings.TrimSpace(noteID)
+	if noteID == "" {
+		return
+	}
+	i.debounceMu.Lock()
+	if i.debouncedNotes == nil {
+		i.debouncedNotes = make(map[string]time.Time)
+	}
+	i.debouncedNotes[noteID] = changedAt
+	i.debounceMu.Unlock()
+}
+
+// ForgetNotes removes debounce state for notes that have been deleted.
+func (i *Indexer) ForgetNotes(noteIDs []string) {
+	if i == nil || len(noteIDs) == 0 {
+		return
+	}
+	i.debounceMu.Lock()
+	for _, noteID := range noteIDs {
+		delete(i.debouncedNotes, noteID)
+	}
+	i.debounceMu.Unlock()
+}
+
+// debouncedBatch keeps first-time indexing immediate while delaying updates
+// until each edited note has remained unchanged for the full quiet window.
+func (i *Indexer) debouncedBatch(notes []noteSnapshot, now time.Time) ([]noteSnapshot, time.Duration) {
+	ready := make([]noteSnapshot, 0, len(notes))
+	var nextWait time.Duration
+
+	i.debounceMu.Lock()
+	defer i.debounceMu.Unlock()
+	for _, note := range notes {
+		changedAt, isDebounced := i.debouncedNotes[note.ID]
+		if !isDebounced {
+			ready = append(ready, note)
+			continue
+		}
+
+		remaining := indexingDebounceWindow - now.Sub(changedAt)
+		if remaining <= 0 {
+			note.DebounceAt = changedAt
+			ready = append(ready, note)
+			continue
+		}
+		if nextWait == 0 || remaining < nextWait {
+			nextWait = remaining
+		}
+	}
+	if len(ready) > batchSize {
+		ready = ready[:batchSize]
+	}
+	return ready, nextWait
+}
+
+// finishDebouncedBatch clears only the debounce generation that was actually
+// processed. A concurrent save installs a newer timestamp and remains pending.
+func (i *Indexer) finishDebouncedBatch(notes []noteSnapshot) {
+	i.debounceMu.Lock()
+	defer i.debounceMu.Unlock()
+	for _, note := range notes {
+		if note.DebounceAt.IsZero() {
+			continue
+		}
+		if changedAt, ok := i.debouncedNotes[note.ID]; ok && changedAt.Equal(note.DebounceAt) {
+			delete(i.debouncedNotes, note.ID)
+		}
+	}
+}
+
 func (i *Indexer) LastError() string {
 	if i == nil {
 		return ""
@@ -182,8 +271,13 @@ func (i *Indexer) run(ctx context.Context) {
 			}
 			continue
 		}
+		now := time.Now()
+		notes, debounceWait := i.debouncedBatch(notes, now)
 		if len(notes) == 0 {
-			wait := i.nextIdleWait(time.Now())
+			wait := i.nextIdleWait(now)
+			if debounceWait > 0 && debounceWait < wait {
+				wait = debounceWait
+			}
 			timer := time.NewTimer(wait)
 			select {
 			case <-ctx.Done():
@@ -216,6 +310,7 @@ func (i *Indexer) run(ctx context.Context) {
 			}
 			continue
 		}
+		i.finishDebouncedBatch(notes)
 		i.setError(nil)
 	}
 }
@@ -275,7 +370,7 @@ func (i *Indexer) pendingBatchContext(ctx context.Context) ([]noteSnapshot, erro
 		  AND (s.note_id IS NULL OR s.note_updated_at <> n.updated_at)
 		ORDER BY n.updated_at ASC, n.id
 		LIMIT ?
-	`, ModelID, batchSize)
+	`, ModelID, pendingScanLimit)
 	if err != nil {
 		return nil, err
 	}
@@ -541,6 +636,9 @@ func (i *Indexer) processBatchContext(ctx context.Context, notes []noteSnapshot)
 			return fmt.Errorf("check note %s before storing embedding: %w", note.ID, err)
 		}
 		if currentUpdatedAt != note.UpdatedAt {
+			// The snapshot became stale while the worker was embedding it. Start
+			// a fresh quiet period so the latest version is generated only once.
+			i.markNoteChangedAt(note.ID, time.Now())
 			continue
 		}
 		if !HasMeaningfulContent(note.Type, note.Content, note.Attributes) {

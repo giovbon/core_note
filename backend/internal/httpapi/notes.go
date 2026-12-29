@@ -319,8 +319,11 @@ func (s *Server) updateNote(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
+		var linkedNoteIDs []string
 		if hasTitle {
-			if err := s.updateLinksToNote(r.Context(), tx, id, updatedTitle); err != nil {
+			var linkErr error
+			linkedNoteIDs, linkErr = s.updateLinksToNote(r.Context(), tx, id, updatedTitle)
+			if linkErr != nil {
 				writeError(w, http.StatusInternalServerError, "database_error", "Could not update links to the renamed note")
 				return
 			}
@@ -329,7 +332,10 @@ func (s *Server) updateNote(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusInternalServerError, "database_error", "Could not save note update")
 			return
 		}
-		s.indexer.Wake()
+		s.indexer.WakeNote(id)
+		for _, linkedNoteID := range linkedNoteIDs {
+			s.indexer.WakeNote(linkedNoteID)
+		}
 		s.getNote(w, r)
 		return
 	}
@@ -410,6 +416,7 @@ func (s *Server) deleteNote(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if s.indexer != nil {
+		s.indexer.ForgetNotes(ids)
 		s.indexer.Wake()
 	}
 	w.WriteHeader(http.StatusNoContent)
