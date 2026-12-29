@@ -1,9 +1,9 @@
 package semantic
 
 import (
+	"bytes"
 	"bufio"
 	"context"
-	"bytes"
 	"database/sql"
 	"encoding/binary"
 	"encoding/json"
@@ -463,7 +463,10 @@ func (i *Indexer) workerRequestContext(parent context.Context, payload []byte) (
 	ctx, cancel := context.WithCancel(parent)
 	stop := func() {}
 	if i.ctx != nil {
-		stop = context.AfterFunc(i.ctx, cancel)
+		stopAfter := context.AfterFunc(i.ctx, cancel)
+		stop = func() {
+			_ = stopAfter()
+		}
 	}
 	defer func() {
 		stop()
