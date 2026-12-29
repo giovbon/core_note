@@ -48,14 +48,6 @@ type rankedHybridResult struct {
 type semanticSearchCandidate struct {
 	result HybridSearchResult
 	score  float64
-	body   string
-}
-
-type semanticToken struct {
-	noteID string
-	word   string
-	start  int
-	end    int
 }
 
 func (s *Server) hybridSearch(w http.ResponseWriter, r *http.Request) {
@@ -113,7 +105,7 @@ func (s *Server) hybridSearch(w http.ResponseWriter, r *http.Request) {
 	}
 
 	total := len(results)
-	start = page.Offset
+	start := page.Offset
 	if start > total {
 		start = total
 	}
