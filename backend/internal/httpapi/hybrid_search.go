@@ -296,7 +296,8 @@ func (s *Server) hybridSemanticCandidates(r *http.Request, filters []string, fil
 	}
 	defer rows.Close()
 
-	// Keep only the best semantic candidates while scanning. RawBytes avoids
+	// Keep the search exhaustive while retaining only the best semantic results.
+// RawBytes avoids
 	// database/sql making another copy of each BLOB; the bytes are consumed
 	// before rows.Next invalidates them.
 	candidates := make([]semanticSearchCandidate, 0, hybridCandidateLimit)
