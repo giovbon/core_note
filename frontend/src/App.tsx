@@ -2307,6 +2307,7 @@ export default function App(props: { onLogout?: () => void } = {}) {
                 getSnippetParts={searchSnippetParts}
                 onOpenNote={(id) => void openNote(id)}
               />
+            </Show>
             <Show when={mainView() === "note" && note() && !selectedAttachment() && showFloatingDetails()}>
               <button
                 class={inspectorOpen() ? "button button-ghost floating-details-button active" : "button button-ghost floating-details-button"}
