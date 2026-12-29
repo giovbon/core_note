@@ -283,7 +283,7 @@ func (s *Server) hybridSemanticCandidates(r *http.Request, filters []string, fil
 	args := append([]any{}, filterArgs...)
 	args = append(args, semantic.ModelID, semantic.Dimensions)
 	rows, err := s.db.QueryContext(r.Context(), `
-		SELECT n.id, n.title, n.type, n.updated_at, n.content,
+		SELECT n.id, n.title, n.type, n.updated_at, CAST(n.content AS BLOB),
 		       EXISTS(SELECT 1 FROM attributes a WHERE a.note_id = n.id AND a.kind = 'label'
 		              AND (trim(a.name) <> '' OR trim(a.value) <> '')),
 		       e.vector
@@ -328,6 +328,9 @@ func (s *Server) hybridSemanticCandidates(r *http.Request, filters []string, fil
 		pushSemanticCandidate(&candidates, candidate)
 	}
 	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if err := rows.Close(); err != nil {
 		return nil, err
 	}
 	if len(candidates) == 0 {
@@ -428,7 +431,7 @@ func (s *Server) hydrateHybridSemanticSnippets(r *http.Request, candidates []sem
 		}
 
 		rows, err := s.db.QueryContext(r.Context(), `
-			SELECT n.id, n.content
+			SELECT n.id, CAST(n.content AS BLOB)
 			FROM notes n
 			JOIN note_embeddings e ON e.note_id = n.id
 			WHERE n.is_deleted = 0
