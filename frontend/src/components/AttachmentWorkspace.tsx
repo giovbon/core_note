@@ -1,7 +1,7 @@
 import type { Accessor, Setter } from "solid-js";
 import { Show } from "solid-js";
 import { api, type Attachment } from "../api";
-import { Icon } from "./Icons";
+import { Icon, type IconName } from "./Icons";
 
 interface AttachmentWorkspaceProps {
   attachment: Accessor<Attachment>;
@@ -14,7 +14,7 @@ interface AttachmentWorkspaceProps {
   isPdf: (attachment: Attachment) => boolean;
   kindLabel: (attachment: Attachment) => string;
   formatSize: (size: number) => string;
-  attachmentIcon: (attachment: Attachment) => string;
+  attachmentIcon: (attachment: Attachment) => IconName;
   noteTitleById: (id: string) => string;
   onStartRename: (attachment: Attachment) => void;
   onSaveRename: () => void;
