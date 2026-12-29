@@ -219,17 +219,25 @@ func (s *Server) restoreNote(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"restored": restored})
 }
 
-func (s *Server) runLimboCleanupLoop() {
+func (s *Server) runLimboCleanupLoop(ctx context.Context) {
 	run := func() {
-		if _, err := s.purgeExpiredLimbo(context.Background()); err != nil {
+		if ctx.Err() != nil {
+			return
+		}
+		if _, err := s.purgeExpiredLimbo(ctx); err != nil && ctx.Err() == nil {
 			slog.Error("limbo cleanup failed", "error", err)
 		}
 	}
 	run()
 	ticker := time.NewTicker(limboCleanupInterval)
 	defer ticker.Stop()
-	for range ticker.C {
-		run()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			run()
+		}
 	}
 }
 
