@@ -126,6 +126,15 @@ func (s *Server) Close(ctx context.Context) error {
 	if ctx == nil {
 		ctx = context.Background()
 	}
+	if s.closeDone == nil {
+		if s.cancel != nil {
+			s.cancel()
+		}
+		if s.indexer != nil {
+			return s.indexer.Close(ctx)
+		}
+		return nil
+	}
 	s.closeOnce.Do(func() {
 		if s.cancel != nil {
 			s.cancel()
