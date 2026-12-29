@@ -107,6 +107,25 @@ function initialStoredBoolean(key: string): boolean {
   }
 }
 
+function isMobileViewport(): boolean {
+  return typeof window !== "undefined" && window.matchMedia("(max-width: 760px)").matches;
+}
+
+function initialSidebarCollapsed(): boolean {
+  if (!isMobileViewport()) return initialStoredBoolean(SIDEBAR_COLLAPSED_STORAGE_KEY);
+  try {
+    const stored = window.localStorage.getItem(`${SIDEBAR_COLLAPSED_STORAGE_KEY}.mobile`);
+    return stored === null ? true : stored === "1";
+  } catch {
+    return true;
+  }
+}
+
+function persistSidebarCollapsed(value: boolean) {
+  const key = isMobileViewport() ? `${SIDEBAR_COLLAPSED_STORAGE_KEY}.mobile` : SIDEBAR_COLLAPSED_STORAGE_KEY;
+  persistStoredBoolean(key, value);
+}
+
 function persistStoredBoolean(key: string, value: boolean) {
   try {
     window.localStorage.setItem(key, value ? "1" : "0");
@@ -155,7 +174,7 @@ export default function App(props: { onLogout?: () => void } = {}) {
   const treeReloadPending = new Set<string>();
   const pendingExpandedAttachments = new Set<string>();
   const [sidebarWidth, setSidebarWidth] = createSignal(initialSidebarWidth());
-  const [sidebarCollapsed, setSidebarCollapsed] = createSignal(initialStoredBoolean(SIDEBAR_COLLAPSED_STORAGE_KEY));
+  const [sidebarCollapsed, setSidebarCollapsed] = createSignal(initialSidebarCollapsed());
   const [pdfHeaderCollapsed, setPdfHeaderCollapsed] = createSignal(initialStoredBoolean(PDF_HEADER_COLLAPSED_STORAGE_KEY));
   const [inspectorOpen, setInspectorOpen] = createSignal(false);
   const [selectedId, setSelectedId] = createSignal<string | null>(null);
@@ -586,7 +605,30 @@ export default function App(props: { onLogout?: () => void } = {}) {
   function toggleSidebar() {
     const collapsed = !sidebarCollapsed();
     setSidebarCollapsed(collapsed);
-    persistStoredBoolean(SIDEBAR_COLLAPSED_STORAGE_KEY, collapsed);
+    persistSidebarCollapsed(collapsed);
+  }
+
+  function closeMobileSidebar() {
+    if (!isMobileViewport()) return;
+    setSidebarCollapsed(true);
+    persistSidebarCollapsed(true);
+  }
+
+  function mobileNavigate(mode: "notes" | "search" | "tasks" | "limbo") {
+    setSidebarMode(mode);
+    if (mode === "search") {
+      if (activeSearchId()) {
+        setMainView("search");
+        setSidebarCollapsed(false);
+      } else {
+        setSidebarCollapsed(true);
+        searchInput?.focus();
+      }
+      return;
+    }
+    if (mainView() === "search") setMainView("note");
+    setSidebarCollapsed(false);
+    if (mode === "tasks") void loadTasks();
   }
 
   function togglePdfHeader() {
@@ -855,6 +897,7 @@ export default function App(props: { onLogout?: () => void } = {}) {
       const request = ++openRequest;
       setTaskReveal(options?.preserveSidebar ? options.reveal ?? null : null);
       await revealNote(id, request, branchId);
+      closeMobileSidebar();
       return;
     }
     const request = ++openRequest;
@@ -898,6 +941,7 @@ export default function App(props: { onLogout?: () => void } = {}) {
       setSaveState("saved");
       setTaskReveal(options?.preserveSidebar ? options.reveal ?? null : null);
       await revealNote(id, request);
+      closeMobileSidebar();
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "Não foi possível abrir a nota");
     }
@@ -933,6 +977,7 @@ export default function App(props: { onLogout?: () => void } = {}) {
     setRenamingAttachment(false);
     setImageViewerOpen(false);
     setSelectedAttachment(item);
+    closeMobileSidebar();
   }
 
   async function createNote(parentId: string | null, type: NoteType = "text", branchId?: string) {
@@ -1476,6 +1521,7 @@ export default function App(props: { onLogout?: () => void } = {}) {
     setActiveSearchId(id);
     setSidebarMode("search");
     setMainView("search");
+    closeMobileSidebar();
     const session = searchSessions().find(item => item.id === id);
     if (session && !session.response && !session.loading) void loadSearchSession(id, session.query);
   }
@@ -1699,6 +1745,22 @@ export default function App(props: { onLogout?: () => void } = {}) {
             </button>
           </Show>
         </div>
+        <div class="mobile-topbar-actions" aria-label="Ações rápidas">
+          <button class="mobile-action-button" type="button" aria-label="Nova nota" title="Nova nota" disabled={busy()} onClick={() => setNewNoteTarget({ parentId: null })}>
+            <Icon name="plus" size={16} /><span>Nova</span>
+          </button>
+          <button class="mobile-action-button" type="button" aria-label="Capturar web" title="Capturar web" onClick={() => setCaptureOpen(true)}>
+            <Icon name="external" size={15} /><span>Capturar</span>
+          </button>
+          <button class="mobile-action-button" type="button" aria-label="Configurações" title="Configurações" onClick={() => setSettingsOpen(true)}>
+            <Icon name="more" size={16} /><span>Ajustes</span>
+          </button>
+          <Show when={props.onLogout}>
+            <button class="mobile-action-button mobile-logout" type="button" aria-label="Sair" title="Encerrar sessão" onClick={() => void props.onLogout?.()}>
+              <Icon name="log-out" size={15} />
+            </button>
+          </Show>
+        </div>
       </header>
       <Show when={captureOpen()}>
         <WebCaptureDialog onClose={() => setCaptureOpen(false)} onCaptured={async (created) => {
@@ -1723,6 +1785,9 @@ export default function App(props: { onLogout?: () => void } = {}) {
 
 
       <div class="workspace">
+        <Show when={!sidebarCollapsed()}>
+          <button class="mobile-sidebar-backdrop" type="button" aria-label="Fechar navegação" onClick={toggleSidebar} />
+        </Show>
         <Show when={!sidebarCollapsed()}>
         <aside id="workspace-sidebar" class="sidebar" style={{ width: `${sidebarWidth()}px`, flex: `0 0 ${sidebarWidth()}px` }}>
           <div class="sidebar-head">
@@ -2504,6 +2569,21 @@ export default function App(props: { onLogout?: () => void } = {}) {
           </Show>
         </div>
       </div>
+
+      <nav class="mobile-bottom-nav" aria-label="Navegação principal">
+        <button type="button" aria-current={sidebarMode() === "notes" ? "page" : undefined} onClick={() => mobileNavigate("notes")}>
+          <Icon name="file-text" size={18} /><span>Notas</span>
+        </button>
+        <button type="button" aria-current={sidebarMode() === "search" ? "page" : undefined} onClick={() => mobileNavigate("search")}>
+          <Icon name="search" size={18} /><span>Pesquisar</span>
+        </button>
+        <button type="button" aria-current={sidebarMode() === "tasks" ? "page" : undefined} onClick={() => mobileNavigate("tasks")}>
+          <Icon name="check" size={18} /><span>Tarefas</span>
+        </button>
+        <button type="button" aria-current={sidebarMode() === "limbo" ? "page" : undefined} onClick={() => mobileNavigate("limbo")}>
+          <Icon name="archive" size={18} /><span>Limbo</span>
+        </button>
+      </nav>
 
       <Show when={newNoteTarget()}>
         {(target) => <NoteTypeDialog onClose={() => setNewNoteTarget(null)} onChoose={(type) => {
