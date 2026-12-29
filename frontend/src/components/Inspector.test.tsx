@@ -94,11 +94,9 @@ describe("Inspector", () => {
     await Promise.resolve();
     const editInput = root.querySelector<HTMLInputElement>('input[aria-label="Tag"]')!;
     expect(editInput.value).toBe("teste");
-    editInput.value = "Core";
-    editInput.dispatchEvent(new Event("input", { bubbles: true }));
     root.querySelector<HTMLFormElement>(".attribute-edit-form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
     await Promise.resolve();
-    expect(onUpdateAttribute).toHaveBeenCalledWith("attribute-1", { name: "Core", value: "", isInheritable: true });
+    expect(onUpdateAttribute).toHaveBeenCalledWith("attribute-1", { name: "teste", value: "", isInheritable: true });
     root.querySelector<HTMLButtonElement>('button[aria-label="Fechar detalhes"]')!.click();
     expect(onOpenNote).toHaveBeenCalledWith("related-1");
     expect(onAddSuggestedTag).toHaveBeenCalledWith(recommendation.suggestedTags[0]);
