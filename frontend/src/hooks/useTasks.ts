@@ -2,6 +2,40 @@ import { createSignal } from "solid-js";
 import { api, type TaskItem } from "../api";
 import type { TaskRevealTarget } from "../taskMarkers";
 
+function taskIdentity(task: TaskItem): string {
+  return JSON.stringify([task.noteId, task.marker, task.occurrence]);
+}
+
+function sameTaskPresentation(left: TaskItem, right: TaskItem): boolean {
+  // updatedAt changes whenever the containing note is saved, but it is not
+  // displayed by the task panel. Reuse the old object unless visible content
+  // changes, so Solid's <For> can keep unchanged rows mounted.
+  return left.noteTitle === right.noteTitle
+    && left.marker === right.marker
+    && left.excerpt === right.excerpt;
+}
+
+export function reconcileTasks(current: TaskItem[], incoming: TaskItem[]): TaskItem[] {
+  if (current.length === 0 || incoming.length === 0) {
+    return current.length === incoming.length ? current : incoming;
+  }
+
+  const previousByIdentity = new Map(current.map(task => [taskIdentity(task), task]));
+  let sameOrderAndContent = current.length === incoming.length;
+
+  const reconciled = incoming.map((task, index) => {
+    const previous = previousByIdentity.get(taskIdentity(task));
+    if (!previous || !sameTaskPresentation(previous, task)) {
+      sameOrderAndContent = false;
+      return task;
+    }
+    if (current[index] !== previous) sameOrderAndContent = false;
+    return previous;
+  });
+
+  return sameOrderAndContent ? current : reconciled;
+}
+
 export function createTasks() {
   const [tasks, setTasks] = createSignal<TaskItem[]>([]);
   const [tasksLoading, setTasksLoading] = createSignal(false);
@@ -17,7 +51,7 @@ export function createTasks() {
     try {
       const result = await api.tasks();
       if (request !== taskRequest) return;
-      setTasks(result);
+      setTasks(current => reconcileTasks(current, result));
     } catch (error) {
       if (request !== taskRequest) return;
       setTasksError(error instanceof Error ? error.message : "Falha ao carregar tarefas");
