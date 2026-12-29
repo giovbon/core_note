@@ -16,6 +16,7 @@ import NoteEditorHeader from "./components/NoteEditorHeader";
 import NoteEditorBody from "./components/NoteEditorBody";
 import TaskPanel from "./components/TaskPanel";
 import MobileBottomNav from "./components/MobileBottomNav";
+import TreeContextMenu from "./components/TreeContextMenu";
 import AutoGrowTextarea from "./ui/AutoGrowTextarea";
 
 const ROOT_TREE_KEY = "__root__";
@@ -2290,66 +2291,17 @@ export default function App(props: { onLogout?: () => void } = {}) {
         {(attachment) => <ImageViewerDialog attachment={attachment()} onClose={() => setImageViewerOpen(false)} />}
       </Show>
 
-      <Show when={treeMenu()}>
-        {(menu) => (
-          <div class="menu-layer" onPointerDown={() => setTreeMenu(null)}>
-            <div
-              class="context-menu"
-              role="menu"
-              aria-label={`Ações de ${menu().node.title}`}
-              style={{
-                left: `${Math.max(8, Math.min(menu().x - 212, window.innerWidth - 224))}px`,
-                top: `${Math.max(8, Math.min(menu().y, window.innerHeight - 292))}px`,
-              }}
-              onPointerDown={(event) => event.stopPropagation()}
-            >
-              <div class="context-menu-title">{menu().node.title}</div>
-              <button class="context-menu-item" type="button" role="menuitem" onClick={() => void runMenuAction(() => createTreeChild(menu().node.noteId, menu().node.branchId))}>
-                <Icon name="plus" size={14} /><span>Nova subnota</span>
-              </button>
-              <button
-                class="context-menu-item"
-                type="button"
-                role="menuitem"
-                title="Anexar um arquivo a esta nota"
-                disabled={attachmentBusy()}
-                onClick={() => requestUploadToNote(menu().node.noteId)}
-              >
-                <Icon name="upload" size={14} /><span>Anexar arquivo</span>
-              </button>
-              <Show when={selectedId() && selectedId() !== menu().node.noteId}>
-                <div class="context-menu-divider" />
-                <button
-                  class="context-menu-item"
-                  type="button"
-                  role="menuitem"
-                  title="Cria outra localização para a nota selecionada sem duplicar o conteúdo"
-                  onClick={() => void runMenuAction(() => linkSelectedNote(menu().node.noteId, menu().node.title))}
-                >
-                  <Icon name="link" size={14} /><span>Clonar nota selecionada aqui</span>
-                </button>
-              </Show>
-              <Show when={menu().node.isCloned}>
-                <div class="context-menu-divider" />
-                <button class="context-menu-item" type="button" role="menuitem" onClick={() => void runMenuAction(() => unlinkBranch(menu().node.branchId))}>
-                  <Icon name="unlink" size={14} /><span>Desvincular desta localização</span>
-                </button>
-              </Show>
-              <div class="context-menu-divider" />
-              <button
-                class="context-menu-item danger"
-                type="button"
-                role="menuitem"
-                title="Mover a nota e suas subnotas para o Limbo"
-                onClick={() => void runMenuAction(() => requestDeleteNote(menu().node.noteId, menu().node.title))}
-              >
-                <Icon name="trash" size={14} /><span>Excluir nota e subnotas</span>
-              </button>
-            </div>
-          </div>
-        )}
-      </Show>
-
+      <TreeContextMenu
+        menu={treeMenu}
+        selectedId={selectedId}
+        attachmentBusy={attachmentBusy}
+        onClose={() => setTreeMenu(null)}
+        onCreateChild={(noteId, branchId) => { void runMenuAction(() => createTreeChild(noteId, branchId)); }}
+        onUpload={requestUploadToNote}
+        onCloneSelected={(noteId, title) => { void runMenuAction(() => linkSelectedNote(noteId, title)); }}
+        onUnlink={(branchId) => { void runMenuAction(() => unlinkBranch(branchId)); }}
+        onDelete={(noteId, title) => { void runMenuAction(() => requestDeleteNote(noteId, title)); }}
+      />
       <input
         ref={contextAttachmentInput}
         class="visually-hidden-input"
