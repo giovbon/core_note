@@ -1,7 +1,7 @@
 APP=notes-core
 DB?=./data/notes.db
 
-.PHONY: dev build test test-backend test-frontend test-rust test-e2e bench bench-embeddings tidy check-deps
+.PHONY: dev build test test-backend test-frontend test-rust test-e2e bench bench-hybrid-search bench-embeddings tidy check-deps
 
 dev:
 	./run.sh
@@ -37,6 +37,9 @@ test-e2e:
 bench:
 	cd backend && go test -run '^$$' -bench '^BenchmarkSQLiteReadPaths$$' -benchmem -benchtime=2s ./internal/database
 
+bench-hybrid-search:
+	cd backend && go test -run '^$' -bench '^BenchmarkHybridSearchCandidates$' -benchmem -benchtime=1s ./internal/httpapi
+
 bench-embeddings:
 	cd embedding-worker && cargo build --locked --release
-	cd backend && go test -run '^$$' -bench '^BenchmarkEmbeddingPipeline$$' -benchmem -benchtime=1s ./internal/semantic
+	cd backend && go test -run '^$' -bench '^BenchmarkEmbeddingPipeline$' -benchmem -benchtime=1s ./internal/semantic
