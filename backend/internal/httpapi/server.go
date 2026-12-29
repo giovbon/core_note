@@ -21,29 +21,48 @@ import (
 
 const maxRequestBodyBytes = 8 << 20
 
-type Server struct {
-	db      *sql.DB
-	static  fs.FS
-	mux     *http.ServeMux
-	blobDir string
-	blobMu  sync.Mutex
-	auth    *authManager
-	indexer *semantic.Indexer
+type Handler struct {
+	http.Handler
+	server *Server
 }
 
-func New(db *sql.DB, static fs.FS) http.Handler {
+// Close stops application background services. Call it after http.Server.Shutdown
+// and before closing the SQLite database.
+func (h *Handler) Close(ctx context.Context) error {
+	if h == nil || h.server == nil {
+		return nil
+	}
+	return h.server.Close(ctx)
+}
+
+type Server struct {
+	db        *sql.DB
+	static    fs.FS
+	mux       *http.ServeMux
+	blobDir   string
+	blobMu    sync.Mutex
+	auth      *authManager
+	indexer   *semantic.Indexer
+	ctx       context.Context
+	cancel    context.CancelFunc
+	maintenance sync.WaitGroup
+	closeOnce sync.Once
+	closeDone chan struct{}
+}
+
+func New(db *sql.DB, static fs.FS) *Handler {
 	return NewWithBlobDir(db, static, filepath.Join("data", "blobs"))
 }
 
 // NewWithBlobDir configures the filesystem directory used for content-addressed
 // attachment data. Keep this directory together with the SQLite database in backups.
-func NewWithBlobDir(db *sql.DB, static fs.FS, blobDir string) http.Handler {
+func NewWithBlobDir(db *sql.DB, static fs.FS, blobDir string) *Handler {
 	return newServerHandler(db, static, blobDir, nil, "")
 }
 
 // NewWithBlobDirAndAuth enables single-password sessions when password is not
 // empty. An empty password keeps the local-only development mode unauthenticated.
-func NewWithBlobDirAndAuth(db *sql.DB, static fs.FS, blobDir, password string) (http.Handler, error) {
+func NewWithBlobDirAndAuth(db *sql.DB, static fs.FS, blobDir, password string) (*Handler, error) {
 	var auth *authManager
 	if password != "" {
 		var err error
@@ -57,7 +76,7 @@ func NewWithBlobDirAndAuth(db *sql.DB, static fs.FS, blobDir, password string) (
 
 // NewWithBlobDirAndAuthAndEmbeddingWorker enables semantic recommendations when
 // workerPath points to the optional Rust Model2Vec executable.
-func NewWithBlobDirAndAuthAndEmbeddingWorker(db *sql.DB, static fs.FS, blobDir, password, workerPath string) (http.Handler, error) {
+func NewWithBlobDirAndAuthAndEmbeddingWorker(db *sql.DB, static fs.FS, blobDir, password, workerPath string) (*Handler, error) {
 	var auth *authManager
 	if password != "" {
 		var err error
@@ -69,19 +88,64 @@ func NewWithBlobDirAndAuthAndEmbeddingWorker(db *sql.DB, static fs.FS, blobDir, 
 	return newServerHandler(db, static, blobDir, auth, workerPath), nil
 }
 
-func newServerHandler(db *sql.DB, static fs.FS, blobDir string, auth *authManager, workerPath string) http.Handler {
+func newServerHandler(db *sql.DB, static fs.FS, blobDir string, auth *authManager, workerPath string) *Handler {
 	if strings.TrimSpace(blobDir) == "" {
 		blobDir = filepath.Join("data", "blobs")
 	}
-	s := &Server{db: db, static: static, mux: http.NewServeMux(), blobDir: blobDir, auth: auth, indexer: semantic.NewIndexer(db, workerPath)}
-	s.routes()
-	go s.runInlineImageCleanupLoop()
-	go s.runLimboCleanupLoop()
-	var handler http.Handler = s.mux
-	if auth != nil {
-		handler = auth.middleware(handler)
+	ctx, cancel := context.WithCancel(context.Background())
+	s := &Server{
+		db: db, static: static, mux: http.NewServeMux(), blobDir: blobDir,
+		auth: auth, indexer: semantic.NewIndexer(db, workerPath),
+		ctx: ctx, cancel: cancel, closeDone: make(chan struct{}),
 	}
-	return observability(securityHeaders(handler))
+	s.routes()
+	var next http.Handler = s.mux
+	if auth != nil {
+		next = auth.middleware(next)
+	}
+	handler := observability(securityHeaders(next))
+	s.maintenance.Add(2)
+	go func() {
+		defer s.maintenance.Done()
+		s.runInlineImageCleanupLoop(ctx)
+	}()
+	go func() {
+		defer s.maintenance.Done()
+		s.runLimboCleanupLoop(ctx)
+	}()
+	return &Handler{Handler: handler, server: s}
+}
+
+// Close cancels maintenance and semantic indexing before the caller closes the
+// shared SQLite connection pool.
+func (s *Server) Close(ctx context.Context) error {
+	if s == nil {
+		return nil
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	s.closeOnce.Do(func() {
+		if s.cancel != nil {
+			s.cancel()
+		}
+		go func() {
+			if s.indexer != nil {
+				_ = s.indexer.Close(context.Background())
+			}
+			s.maintenance.Wait()
+			close(s.closeDone)
+		}()
+	})
+	if s.closeDone == nil {
+		return nil
+	}
+	select {
+	case <-s.closeDone:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
 }
 
 func (s *Server) routes() {
