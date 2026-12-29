@@ -8,28 +8,30 @@ import (
 	"strings"
 )
 
-// Export one file per note. IDs avoid collisions and unsafe title-derived paths.
-// Attachments are stored in the archive's content-addressed blobs directory.
 func writeMarkdownExport(dir string, data portableExport) ([]archiveSource, error) {
-	entries := make([]archiveSource, 0, len(data.Notes))
-	for i, note := range data.Notes {
+	notePaths := make(map[string]string, len(data.Notes))
+	next := 0
+	for _, note := range data.Notes {
 		if note.IsDeleted {
 			continue
 		}
-		name := fmt.Sprintf("notes/note-%06d.md", i+1)
+		next++
+		notePaths[note.ID] = fmt.Sprintf("note-%06d.md", next)
+	}
+
+	entries := make([]archiveSource, 0, len(notePaths))
+	for _, note := range data.Notes {
+		if note.IsDeleted {
+			continue
+		}
+		fileName := notePaths[note.ID]
+		archiveName := filepath.ToSlash(filepath.Join("notes", fileName))
 		var body strings.Builder
-		title := strings.ReplaceAll(strings.ReplaceAll(note.Title, "\n", " "), "\r", " ")
-		fmt.Fprintf(&body, "# %s\n\n", title)
-		if note.Type == "code" {
-			fence := "```"
-			for strings.Contains(note.Content, fence) {
-				fence += "`"
-			}
-			fmt.Fprintf(&body, "%s\n%s\n%s\n", fence, note.Content, fence)
-		} else {
-			var doc map[string]any
-			if len(note.Document) > 0 && json.Unmarshal(note.Document, &doc) == nil && doc != nil {
-				if children, ok := doc["content"].([]any); ok && len(children) > 0 {
+		title := strings.NewReplacer("\n", " ", "\r", " ").Replace(note.Title)
+		if note.Type != "code" && len(note.Document) > 0 {
+			var document map[string]any
+			if json.Unmarshal(note.Document, &document) == nil && document != nil {
+				if children, ok := document["content"].([]any); ok && len(children) > 0 {
 					if first, ok := children[0].(map[string]any); ok && first["type"] == "codeBlock" {
 						attrs, _ := first["attrs"].(map[string]any)
 						nodes, _ := first["content"].([]any)
@@ -40,31 +42,51 @@ func writeMarkdownExport(dir string, data portableExport) ([]archiveSource, erro
 									if strings.HasPrefix(trimmed, "---") && strings.HasSuffix(trimmed, "---") {
 										body.WriteString(trimmed)
 										body.WriteString("\n\n")
-										doc["content"] = children[1:]
+										document["content"] = children[1:]
+										updated, marshalErr := json.Marshal(document)
+										if marshalErr == nil {
+											note.Document = updated
+										}
 									}
 								}
 							}
 						}
 					}
 				}
-				body.WriteString(markdownNode(doc, data.Attachments))
+			}
+		}
+		fmt.Fprintf(&body, "# %s\n\n", title)
+
+		if note.Type == "code" {
+			fence := strings.Repeat("\x60", 3)
+			for strings.Contains(note.Content, fence) {
+				fence += "\x60"
+			}
+			fmt.Fprintf(&body, "%s\n%s\n%s\n", fence, note.Content, fence)
+		} else {
+			var document map[string]any
+			if len(note.Document) > 0 && json.Unmarshal(note.Document, &document) == nil && document != nil {
+				body.WriteString(markdownNodeWithContext(document, data.Attachments, notePaths))
 			} else {
 				body.WriteString(note.Content)
 			}
 		}
 		body.WriteString("\n")
+
 		for _, attachment := range data.Attachments {
-			if attachment.NoteID != note.ID {
+			if attachment.NoteID != note.ID || attachment.IsInline || len(attachment.BlobSHA256) != 64 {
 				continue
 			}
-			label := strings.NewReplacer("\\", "\\\\", "[", "\\[", "]", "\\]", "\n", " ", "\r", " ").Replace(attachment.FileName)
-			fmt.Fprintf(&body, "\n[%s](../blobs/%s/%s)\n", label, attachment.BlobSHA256[:2], attachment.BlobSHA256)
+			label := escapeMarkdownText(strings.NewReplacer("\n", " ", "\r", " ").Replace(attachment.FileName))
+			destination := fmt.Sprintf("../blobs/%s/%s", attachment.BlobSHA256[:2], attachment.BlobSHA256)
+			fmt.Fprintf(&body, "\n[%s](<%s>)\n", label, destination)
 		}
-		source := filepath.Join(dir, fmt.Sprintf("note-%06d.md", i+1))
-		if err := os.WriteFile(source, []byte(body.String()), 0600); err != nil {
+
+		source := filepath.Join(dir, fileName)
+		if err := os.WriteFile(source, []byte(body.String()), 0o600); err != nil {
 			return nil, err
 		}
-		entry, err := describeArchiveFile(source, name)
+		entry, err := describeArchiveFile(source, archiveName)
 		if err != nil {
 			return nil, err
 		}
@@ -74,78 +96,234 @@ func writeMarkdownExport(dir string, data portableExport) ([]archiveSource, erro
 }
 
 func markdownNode(node map[string]any, attachments []portableAttachment) string {
-	typ, _ := node["type"].(string)
-	if typ == "text" {
-		text, _ := node["text"].(string)
+	return markdownNodeWithContext(node, attachments, nil)
+}
+
+func markdownNodeWithContext(node map[string]any, attachments []portableAttachment, notePaths map[string]string) string {
+	kind, _ := node["type"].(string)
+	attrs, _ := node["attrs"].(map[string]any)
+
+	switch kind {
+	case "text", "hardBreak", "image":
+		return markdownInlineNode(node, attachments, notePaths)
+	case "doc":
+		return markdownBlockChildren(node, attachments, notePaths)
+	case "paragraph":
+		return markdownInlineChildren(node["content"], attachments, notePaths) + "\n\n"
+	case "heading":
+		level := 1
+		if value, ok := attrs["level"].(float64); ok && value >= 1 && value <= 6 {
+			level = int(value)
+		}
+		return strings.Repeat("#", level) + " " + markdownInlineChildren(node["content"], attachments, notePaths) + "\n\n"
+	case "bulletList", "orderedList":
+		return markdownList(node, attachments, notePaths, 0) + "\n"
+	case "table":
+		return markdownTable(node, attachments, notePaths)
+	case "blockquote":
+		text := strings.TrimSpace(markdownBlockChildren(node, attachments, notePaths))
+		if text == "" {
+			return ""
+		}
+		return "> " + strings.ReplaceAll(text, "\n", "\n> ") + "\n\n"
+	case "codeBlock":
+		code := strings.TrimRight(markdownInlineChildren(node["content"], attachments, notePaths), "\n")
+		fence := strings.Repeat("\x60", 3)
+		for strings.Contains(code, fence) {
+			fence += "\x60"
+		}
+		language, _ := attrs["language"].(string)
+		return fence + language + "\n" + code + "\n" + fence + "\n\n"
+	case "horizontalRule":
+		return "---\n\n"
+	default:
+		return markdownBlockChildren(node, attachments, notePaths)
+	}
+}
+
+func markdownBlockChildren(node map[string]any, attachments []portableAttachment, notePaths map[string]string) string {
+	children, _ := node["content"].([]any)
+	var builder strings.Builder
+	for _, raw := range children {
+		child, ok := raw.(map[string]any)
+		if ok {
+			builder.WriteString(markdownNodeWithContext(child, attachments, notePaths))
+		}
+	}
+	return builder.String()
+}
+
+func markdownInlineChildren(raw any, attachments []portableAttachment, notePaths map[string]string) string {
+	children, _ := raw.([]any)
+	var builder strings.Builder
+	for _, rawChild := range children {
+		child, ok := rawChild.(map[string]any)
+		if ok {
+			builder.WriteString(markdownInlineNode(child, attachments, notePaths))
+		}
+	}
+	return builder.String()
+}
+
+func markdownInlineNode(node map[string]any, attachments []portableAttachment, notePaths map[string]string) string {
+	kind, _ := node["type"].(string)
+	attrs, _ := node["attrs"].(map[string]any)
+	switch kind {
+	case "text":
+		value, _ := node["text"].(string)
+		value = escapeMarkdownText(value)
+		var externalURL, internalPath string
 		if marks, ok := node["marks"].([]any); ok {
 			for _, raw := range marks {
 				mark, ok := raw.(map[string]any)
 				if !ok {
 					continue
 				}
-				kind, _ := mark["type"].(string)
-				switch kind {
+				markType, _ := mark["type"].(string)
+				markAttrs, _ := mark["attrs"].(map[string]any)
+				switch markType {
 				case "bold":
-					text = "**" + text + "**"
+					value = "**" + value + "**"
 				case "italic":
-					text = "*" + text + "*"
+					value = "*" + value + "*"
 				case "strike":
-					text = "~~" + text + "~~"
+					value = "~~" + value + "~~"
 				case "code":
-					text = "`" + text + "`"
+					value = "\x60" + strings.ReplaceAll(value, "\x60", "\\\x60") + "\x60"
 				case "link":
-					attrs, _ := mark["attrs"].(map[string]any)
-					href, _ := attrs["href"].(string)
-					if href != "" {
-						text = "[" + text + "](" + href + ")"
-					}
+					externalURL, _ = markAttrs["href"].(string)
+				case "internalLink":
+					noteID, _ := markAttrs["noteId"].(string)
+					internalPath = notePaths[noteID]
 				}
 			}
 		}
-		return text
-	}
-	attrs, _ := node["attrs"].(map[string]any)
-	if typ == "image" {
+		if externalURL != "" {
+			return "[" + value + "](<" + escapeMarkdownDestination(externalURL) + ">)"
+		}
+		if internalPath != "" {
+			return "[" + value + "](<" + escapeMarkdownDestination(internalPath) + ">)"
+		}
+		return value
+	case "hardBreak":
+		return "  \n"
+	case "image":
 		id, _ := attrs["attachmentId"].(string)
-		for _, a := range attachments {
-			if a.ID == id && len(a.BlobSHA256) >= 2 {
-				return fmt.Sprintf("![%s](../blobs/%s/%s)", strings.ReplaceAll(a.FileName, "]", ""), a.BlobSHA256[:2], a.BlobSHA256)
+		for _, attachment := range attachments {
+			if attachment.ID != id || len(attachment.BlobSHA256) != 64 {
+				continue
 			}
+			alt, _ := attrs["alt"].(string)
+			if strings.TrimSpace(alt) == "" {
+				alt = attachment.FileName
+			}
+			alt = escapeMarkdownText(alt)
+			destination := fmt.Sprintf("../blobs/%s/%s", attachment.BlobSHA256[:2], attachment.BlobSHA256)
+			return fmt.Sprintf("![%s](<%s>)", alt, destination)
 		}
 		return ""
-	}
-	if typ == "hardBreak" {
-		return "  \n"
-	}
-	var b strings.Builder
-	if children, ok := node["content"].([]any); ok {
-		for _, raw := range children {
-			if child, ok := raw.(map[string]any); ok {
-				b.WriteString(markdownNode(child, attachments))
-			}
-		}
-	}
-	text := b.String()
-	switch typ {
-	case "paragraph":
-		return text + "\n\n"
-	case "heading":
-		level := 1
-		if n, ok := attrs["level"].(float64); ok && n >= 1 && n <= 6 {
-			level = int(n)
-		}
-		return strings.Repeat("#", level) + " " + text + "\n\n"
-	case "listItem":
-		return "- " + strings.TrimSpace(text) + "\n"
-	case "bulletList", "orderedList":
-		return text + "\n"
-	case "blockquote":
-		return "> " + strings.ReplaceAll(strings.TrimSpace(text), "\n", "\n> ") + "\n\n"
-	case "codeBlock":
-		return "```\n" + text + "\n```\n\n"
-	case "horizontalRule":
-		return "---\n\n"
 	default:
-		return text
+		return markdownInlineChildren(node["content"], attachments, notePaths)
 	}
+}
+
+func markdownList(node map[string]any, attachments []portableAttachment, notePaths map[string]string, depth int) string {
+	kind, _ := node["type"].(string)
+	ordered := kind == "orderedList"
+	start := 1
+	if attrs, ok := node["attrs"].(map[string]any); ok {
+		if value, ok := attrs["start"].(float64); ok && value >= 1 {
+			start = int(value)
+		}
+	}
+	children, _ := node["content"].([]any)
+	var builder strings.Builder
+	itemIndex := 0
+	for _, raw := range children {
+		item, ok := raw.(map[string]any)
+		if !ok {
+			continue
+		}
+		itemType, _ := item["type"].(string)
+		if itemType != "listItem" {
+			continue
+		}
+		marker := "- "
+		if ordered {
+			marker = fmt.Sprintf("%d. ", start+itemIndex)
+		}
+		itemIndex++
+		indent := strings.Repeat("  ", depth)
+		firstLine := true
+		itemChildren, _ := item["content"].([]any)
+		for _, childRaw := range itemChildren {
+			child, ok := childRaw.(map[string]any)
+			if !ok {
+				continue
+			}
+			childType, _ := child["type"].(string)
+			if childType == "bulletList" || childType == "orderedList" {
+				builder.WriteString(markdownList(child, attachments, notePaths, depth+1))
+				continue
+			}
+			line := strings.TrimSpace(markdownInlineNode(child, attachments, notePaths))
+			if line == "" {
+				continue
+			}
+			prefix := marker
+			if !firstLine {
+				prefix = strings.Repeat(" ", len(marker))
+			}
+			builder.WriteString(indent + prefix + line + "\n")
+			firstLine = false
+		}
+		if firstLine {
+			builder.WriteString(indent + marker + "\n")
+		}
+	}
+	return builder.String()
+}
+
+func markdownTable(node map[string]any, attachments []portableAttachment, notePaths map[string]string) string {
+	rows, _ := node["content"].([]any)
+	if len(rows) == 0 {
+		return ""
+	}
+	var builder strings.Builder
+	for rowIndex, rawRow := range rows {
+		row, ok := rawRow.(map[string]any)
+		if !ok {
+			continue
+		}
+		cells, _ := row["content"].([]any)
+		values := make([]string, 0, len(cells))
+		for _, rawCell := range cells {
+			cell, ok := rawCell.(map[string]any)
+			if !ok {
+				continue
+			}
+			value := strings.TrimSpace(markdownInlineChildren(cell["content"], attachments, notePaths))
+			value = strings.ReplaceAll(value, "\n", " ")
+			value = strings.ReplaceAll(value, "|", "\\|")
+			values = append(values, value)
+		}
+		builder.WriteString("| " + strings.Join(values, " | ") + " |\n")
+		if rowIndex == 0 {
+			separators := make([]string, len(values))
+			for index := range separators {
+				separators[index] = "---"
+			}
+			builder.WriteString("| " + strings.Join(separators, " | ") + " |\n")
+		}
+	}
+	builder.WriteString("\n")
+	return builder.String()
+}
+
+func escapeMarkdownText(value string) string {
+	return strings.NewReplacer("\\", "\\\\", "[", "\\[", "]", "\\]").Replace(value)
+}
+
+func escapeMarkdownDestination(value string) string {
+	return strings.NewReplacer(" ", "%20", "<", "%3C", ">", "%3E", "\r", "", "\n", "").Replace(value)
 }

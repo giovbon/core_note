@@ -1,10 +1,10 @@
 import type { Accessor, Setter } from "solid-js";
-import { Show } from "solid-js";
+import { lazy, Show, Suspense } from "solid-js";
 import type { Note, NoteSuggestion, ProseMirrorDocument } from "../api";
 import type { TaskRevealTarget } from "../taskMarkers";
 import RichTextEditor from "./RichTextEditor";
 import CodeMirrorEditor from "./CodeMirrorEditor";
-import DrawingEditor from "./DrawingEditor";
+const DrawingEditor = lazy(() => import("./DrawingEditor"));
 import SpreadsheetEditor from "./SpreadsheetEditor";
 import MindMapEditor from "./MindMapEditor";
 import ChildNotes from "./ChildNotes";
@@ -76,7 +76,9 @@ export default function NoteEditorBody(props: NoteEditorBodyProps) {
                           </Show>
                         }>
                           <Show when={note()?.id ? `${note()!.id}:${drawingRevision()}` : undefined} keyed>{(key) => (
-                            <DrawingEditor noteId={key.slice(0, key.lastIndexOf(":"))} value={content()} onChange={(value) => { setContent(value); markDirty(); }} onError={setMessage} />
+                            <Suspense fallback={<div class="editor-loading" role="status">Carregando editor de desenho…</div>}>
+                              <DrawingEditor noteId={key.slice(0, key.lastIndexOf(":"))} value={content()} onChange={(value) => { setContent(value); markDirty(); }} onError={setMessage} />
+                            </Suspense>
                           )}</Show>
                         </Show>
                         }>

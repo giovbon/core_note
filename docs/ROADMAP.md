@@ -33,7 +33,7 @@
 
 - [x] Herança de atributos calculada pelos ancestrais ativos, deduplicada em DAGs e coberta por testes.
 - [x] Anexos com blobs SHA-256, deduplicação entre notas e remoção após a última referência.
-- [x] Exportação portátil versionada (JSON + blobs) e backup ZIP restaurável (snapshot SQLite + blobs), com verificação SHA-256.
+- [x] Exportação portátil versionada (Markdown por nota + blobs referenciados) e backup ZIP restaurável (snapshot SQLite + blobs), com verificação SHA-256.
 - [x] Filtros de pesquisa por operadores (`title:`, `label:nome=valor`, `parent:`, `in:`), combináveis com a busca FTS5.
 
 ## Fora do escopo (decisão explícita)

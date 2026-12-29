@@ -353,3 +353,65 @@ func TestArchiveSnapshotReleasesBlobLockAndIgnoresLaterChanges(t *testing.T) {
 		}
 	}
 }
+
+
+func TestPortableExportOmitsLimboAttachmentsAndTheirBlobs(t *testing.T) {
+	root := t.TempDir()
+	db, err := database.Open(filepath.Join(root, "notes.db"))
+	if err != nil {
+		t.Fatalf("open database: %v", err)
+	}
+	defer db.Close()
+	handler := NewWithBlobDir(db, nil, filepath.Join(root, "blobs"))
+
+	active := createTestNote(t, handler, "Active note", nil)
+	limbo := createTestNote(t, handler, "Limbo note", nil)
+	activeUpload := uploadAttachmentForTest(t, handler, active.ID, "active.txt", []byte("active attachment"))
+	limboUpload := uploadAttachmentForTest(t, handler, limbo.ID, "limbo.txt", []byte("limbo-only attachment"))
+	if activeUpload.Code != http.StatusCreated || limboUpload.Code != http.StatusCreated {
+		t.Fatalf("upload status active=%d limbo=%d", activeUpload.Code, limboUpload.Code)
+	}
+	var activeAttachment, limboAttachment Attachment
+	if err := json.Unmarshal(activeUpload.Body.Bytes(), &activeAttachment); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(limboUpload.Body.Bytes(), &limboAttachment); err != nil {
+		t.Fatal(err)
+	}
+	deleteRequest := httptest.NewRequest(http.MethodDelete, "/api/notes/"+limbo.ID, nil)
+	deleteResponse := httptest.NewRecorder()
+	handler.ServeHTTP(deleteResponse, deleteRequest)
+	if deleteResponse.Code != http.StatusNoContent {
+		t.Fatalf("move note to Limbo status = %d; body = %s", deleteResponse.Code, deleteResponse.Body.String())
+	}
+
+	archive, _ := getArchiveForTest(t, handler, "/api/export")
+	var manifest archiveManifest
+	if err := json.Unmarshal(readArchiveEntry(t, archive, "manifest.json"), &manifest); err != nil {
+		t.Fatal(err)
+	}
+	activeBlobPath := "blobs/" + activeAttachment.SHA256[:2] + "/" + activeAttachment.SHA256
+	limboBlobPath := "blobs/" + limboAttachment.SHA256[:2] + "/" + limboAttachment.SHA256
+	foundActive, foundLimbo := false, false
+	for _, file := range manifest.Files {
+		if file.Path == activeBlobPath {
+			foundActive = true
+		}
+		if file.Path == limboBlobPath {
+			foundLimbo = true
+		}
+	}
+	if !foundActive {
+		t.Fatal("portable export omitted an active note's attachment")
+	}
+	if foundLimbo {
+		t.Fatal("portable export included a blob belonging only to a Limbo note")
+	}
+
+	// The restorable backup is intentionally complete: unlike the portable
+	// Markdown export, it must keep deleted/Limbo notes and their blob data.
+	backup, _ := getArchiveForTest(t, handler, "/api/backup")
+	if got := readArchiveEntry(t, backup, limboBlobPath); len(got) == 0 {
+		t.Fatal("complete backup omitted the Limbo note's blob")
+	}
+}

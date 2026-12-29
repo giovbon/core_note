@@ -134,9 +134,9 @@ Defina a variável no ambiente do serviço (por exemplo, em um arquivo de ambien
 - Desvincular uma localização de uma nota clonada sem apagar a nota; a API impede remover a última localização e a interface só oferece a ação quando a nota tem mais de uma localização.
 - Impedir ciclos na hierarquia.
 - Criar, listar e remover atributos `label`; aplicar herança dos ancestrais ativos e exibir os herdados como somente leitura, com indicação da nota de origem em um painel de detalhes.
-- Anexar, baixar e remover arquivos de até 16 MiB; cada anexo comum aparece na árvore como uma nota de arquivo independente, com visualização própria (imagens e PDFs são exibidos dentro da interface) e pode ser arrastado para qualquer outra nota ou para a raiz; conteúdos idênticos compartilham blobs SHA-256 entre notas. Em PDFs, o cabeçalho com título e metadados pode ser recolhido para ampliar o conteúdo, e o estado escolhido é lembrado no navegador.
+- Anexar, baixar e remover arquivos; o limite padrão é 16 MiB e pode ser configurado entre 1 e 1.024 MiB; cada anexo comum aparece na árvore como uma nota de arquivo independente, com visualização própria (imagens e PDFs são exibidos dentro da interface) e pode ser arrastado para qualquer outra nota ou para a raiz; conteúdos idênticos compartilham blobs SHA-256 entre notas. Em PDFs, o cabeçalho com título e metadados pode ser recolhido para ampliar o conteúdo, e o estado escolhido é lembrado no navegador.
 - Links internos no editor rico: digite `[[` para abrir a lista de notas e filtrar pelo título enquanto escreve; setas navegam, Enter insere e Esc fecha. Quando o título digitado ainda não existe, o popup oferece **Criar nota** e insere o vínculo com a nova nota. Também é possível aplicar o link ao texto selecionado, e o painel de detalhes lista os **links de saída** da nota. Ao renomear uma nota, o texto dos links internos que apontam para ela é atualizado nos documentos salvos.
-- Baixar backup ZIP consistente com snapshot SQLite e blobs ou exportação portátil JSON com notas, ramificações, atributos, anexos e blobs.
+- Baixar backup ZIP consistente com snapshot SQLite e blobs ou exportação portátil Markdown com um arquivo por nota ativa, links internos, tabelas, listas e anexos.
 - Excluir uma nota move a nota e todas as suas subnotas para o **Limbo**, preservando a hierarquia, atributos e anexos. O Limbo aparece como uma aba na barra lateral, com árvore expansível e restauração da nota sozinha ou da nota com toda a hierarquia. Em **Configurações → Limbo** define-se por quantos dias as notas ficam retidas antes da exclusão definitiva (padrão: 7 dias); ao expirar, a exclusão física remove os dados relacionados, o índice FTS e os blobs sem outras referências.
 - Pesquisa textual FTS5 por título e conteúdo, combinável com filtros por operador: `title:termo`, `label:nome=valor` (ou `label:nome` para presença), `parent:<id>` (filhos diretos), `in:<id>` (nota e descendentes) e valores entre aspas (`title:"termo exato"`). Documentos ricos mantêm uma projeção textual para indexação.
 - Editor rico para notas de texto com parágrafos, títulos, negrito, itálico, tachado, imagens inline (botão, colagem ou arrastar e soltar), código em linha/bloco, listas, citações e linha horizontal; a barra de formatação é inline e aparece só com texto selecionado; autossalvamento e controle de conflito preservados.
@@ -168,12 +168,12 @@ Defina a variável no ambiente do serviço (por exemplo, em um arquivo de ambien
 | GET | `/api/notes/{id}/attributes` | Listar atributos locais |
 | GET | `/api/notes/{id}/inherited-attributes` | Listar atributos herdados dos ancestrais ativos |
 | GET | `/api/notes/{id}/attachments` | Listar anexos posicionados sob a nota |
-| POST | `/api/notes/{id}/attachments` | Enviar um anexo multipart no campo `file` (máx. 16 MiB); `usage=inline` armazena imagem PNG/JPEG/GIF/WebP inline |
+| POST | `/api/notes/{id}/attachments` | Enviar um anexo multipart no campo `file` (limite configurável; padrão 16 MiB, máximo 1.024 MiB); `usage=inline` armazena imagem PNG/JPEG/GIF/WebP inline |
 | GET | `/api/attachments?parentId=<id>` | Listar anexos sob uma nota; sem `parentId`, listar os da raiz |
 | PATCH | `/api/attachments/{id}` | Mover o anexo para outra nota ou para a raiz (`parentId: null`) |
 | GET | `/api/attachments/{id}/download` | Baixar o conteúdo; `?inline=1` exibe PDFs e imagens inline autorizadas |
 | GET | `/api/backup` | Baixar ZIP completo com snapshot SQLite, blobs e manifest |
-| GET | `/api/export` | Baixar ZIP portátil com dados JSON e blobs |
+| GET | `/api/export` | Baixar ZIP portátil com notas Markdown e blobs referenciados |
 | DELETE | `/api/attachments/{id}` | Remover a referência e apagar o blob se não houver outras notas usando-o |
 | POST | `/api/notes/{id}/attributes` | Criar atributo |
 | DELETE | `/api/attributes/{id}` | Remover atributo |
@@ -192,7 +192,7 @@ As listagens de árvore, atributos locais e herdados, backlinks, links de saída
 
 Os padrões são 100 itens por página (50 na pesquisa); o máximo é 500 itens por página e o offset máximo é 1.000.000. Exemplo: `/api/tree?parentId=<id>&limit=100&offset=100`.
 
-Limites de entrada: corpo JSON de até 8 MiB, conteúdo individual de nota de até 4 MiB, upload individual de até 16 MiB (multipart com limite total de 17 MiB), consulta de pesquisa de até 256 bytes, título de até 500 bytes, tipo de nota de até 40 bytes, nome de atributo de até 200 bytes e valor de atributo de até 4.000 bytes. JSON malformado, com campos desconhecidos ou com mais de um valor é rejeitado.
+Limites de entrada: corpo JSON de até 8 MiB, conteúdo individual de nota de até 4 MiB, upload de acordo com o limite configurado (padrão 16 MiB, máximo 1.024 MiB, com 1 MiB adicional para multipart), consulta de pesquisa de até 256 bytes, título de até 500 bytes, tipo de nota de até 40 bytes, nome de atributo de até 200 bytes e valor de atributo de até 4.000 bytes. O servidor aplica timeout de cabeçalho e prazo móvel de 60 segundos sem dados durante a leitura do corpo, sem impor duração total ao upload. JSON malformado, com campos desconhecidos ou com mais de um valor é rejeitado.
 
 Erros seguem o envelope `{"error":{"code":"...","message":"...","requestId":"..."}}`. O mesmo identificador é enviado no cabeçalho `X-Request-ID`, facilitando relacionar a resposta com os logs. O backend emite logs estruturados em JSON no stdout, com método, caminho (sem query string), status HTTP, bytes, duração e identificador da requisição.
 
@@ -201,7 +201,7 @@ Erros seguem o envelope `{"error":{"code":"...","message":"...","requestId":"...
 A interface oferece **Exportar** e **Backup** no menu superior. As duas operações geram arquivos ZIP sob demanda:
 
 - **Backup (/api/backup)**: contém manifest.json, um snapshot consistente em database.sqlite e todos os blobs em blobs/<prefixo>/<sha256>. O snapshot é criado com VACUUM INTO; não é uma cópia ingênua do arquivo SQLite ativo nem depende de copiar arquivos WAL.
-- **Exportação (/api/export)**: contém manifest.json, export.json e os mesmos blobs. O JSON preserva notas, documentos ricos, ramificações, atributos, referências dos anexos e metadados dos blobs. É um formato portátil para leitura e conversão; ainda não existe importador desse formato.
+- **Exportação (/api/export)**: contém manifest.json, um arquivo Markdown por nota ativa e os blobs referenciados. O conversor preserva parágrafos, títulos, formatação inline, links externos e internos, listas ordenadas e com marcadores, citações, blocos de código, tabelas e imagens. Anexos comuns aparecem como links relativos; imagens inline ficam no ponto em que foram inseridas. Notas e anexos pertencentes exclusivamente ao Limbo não entram nessa exportação. Não existe importador automático desse formato.
 
 O manifest informa a versão do formato, data, caminhos, tamanhos e SHA-256 de cada arquivo incluído. A geração verifica os hashes dos blobs antes de entregar o arquivo.
 
@@ -214,7 +214,7 @@ O manifest informa a versão do formato, data, caminhos, tamanhos e SHA-256 de c
 5. Substitua o diretório configurado em -blobs (ou blob_directory no log de inicialização) pela pasta blobs/ extraída, mantendo os subdiretórios e nomes por hash.
 6. Inicie a aplicação novamente.
 
-Use os caminhos efetivos exibidos no log de inicialização: database e blob_directory. Ao usar o binário integrado, eles também podem ser definidos com -db e -blobs. Não restaure arquivos SQLite enquanto o servidor estiver aberto. A exportação JSON não substitui o backup restaurável.
+Use os caminhos efetivos exibidos no log de inicialização: database e blob_directory. Ao usar o binário integrado, eles também podem ser definidos com -db e -blobs. Não restaure arquivos SQLite enquanto o servidor estiver aberto. A exportação Markdown facilita leitura e conversão, mas não substitui o backup restaurável.
 
 ### Exemplo: criar nota
 
@@ -268,7 +268,7 @@ docs/
 
 ## Limitações deliberadas desta primeira fundação
 
-Ainda não há histórico de versões, importador do Trilium, importador da exportação JSON, sincronização, criptografia em repouso, scripts, templates ou colaboração. Essas funcionalidades devem ser adicionadas depois de estabilizar o modelo de dados e os testes.
+Ainda não há histórico de versões, importador do Trilium, importador da exportação Markdown, sincronização, criptografia em repouso, scripts, templates ou colaboração. Essas funcionalidades devem ser adicionadas depois de estabilizar o modelo de dados e os testes.
 
 
 ## Imagens em notas

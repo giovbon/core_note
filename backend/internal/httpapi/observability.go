@@ -1,7 +1,9 @@
 package httpapi
 
 import (
+	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"runtime/debug"
@@ -13,6 +15,38 @@ type statusRecorder struct {
 	http.ResponseWriter
 	status int
 	bytes  int
+}
+
+func (w *statusRecorder) Unwrap() http.ResponseWriter {
+	return w.ResponseWriter
+}
+
+type requestBodyIdleTimeout struct {
+	body       io.ReadCloser
+	controller *http.ResponseController
+	timeout    time.Duration
+}
+
+func (body *requestBodyIdleTimeout) Read(p []byte) (int, error) {
+	if body.controller != nil {
+		err := body.controller.SetReadDeadline(time.Now().Add(body.timeout))
+		if err != nil && !errors.Is(err, http.ErrNotSupported) {
+			return 0, err
+		}
+	}
+	n, err := body.body.Read(p)
+	if err != nil && body.controller != nil {
+		_ = body.controller.SetReadDeadline(time.Time{})
+	}
+	return n, err
+}
+
+func (body *requestBodyIdleTimeout) Close() error {
+	err := body.body.Close()
+	if body.controller != nil {
+		_ = body.controller.SetReadDeadline(time.Time{})
+	}
+	return err
 }
 
 func (w *statusRecorder) WriteHeader(status int) {
@@ -41,6 +75,11 @@ func observability(next http.Handler) http.Handler {
 		w.Header().Set("X-Request-ID", requestID)
 
 		recorder := &statusRecorder{ResponseWriter: w}
+		if r.Body != nil && r.Body != http.NoBody {
+			r.Body = &requestBodyIdleTimeout{
+				body: r.Body, controller: http.NewResponseController(recorder), timeout: 60 * time.Second,
+			}
+		}
 		started := time.Now()
 		defer func() {
 			if recovered := recover(); recovered != nil {

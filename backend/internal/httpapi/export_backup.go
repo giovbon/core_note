@@ -60,14 +60,6 @@ type portableNote struct {
 	UpdatedAt       string          `json:"updatedAt"`
 }
 
-type portableBranch struct {
-	ID        string  `json:"id"`
-	ParentID  *string `json:"parentId"`
-	ChildID   string  `json:"childId"`
-	Position  int64   `json:"position"`
-	CreatedAt string  `json:"createdAt"`
-}
-
 type portableAttachment struct {
 	ID         string  `json:"id"`
 	NoteID     string  `json:"noteId"`
@@ -75,17 +67,13 @@ type portableAttachment struct {
 	BlobSHA256 string  `json:"blobSha256"`
 	FileName   string  `json:"fileName"`
 	CreatedAt  string  `json:"createdAt"`
+	IsInline   bool
 }
 
 type portableExport struct {
-	Format      string               `json:"format"`
-	Version     int                  `json:"version"`
-	ExportedAt  string               `json:"exportedAt"`
-	Notes       []portableNote       `json:"notes"`
-	Branches    []portableBranch     `json:"branches"`
-	Attributes  []Attribute          `json:"attributes"`
-	Attachments []portableAttachment `json:"attachments"`
-	Blobs       []archiveBlob        `json:"blobs"`
+	Notes       []portableNote
+	Attachments []portableAttachment
+	Blobs       []archiveBlob
 }
 
 type archiveSource struct {
@@ -208,7 +196,7 @@ func (s *Server) createArchiveSnapshot(ctx context.Context, mode archiveMode) (*
 		}
 		snapshot.blobs = blobs
 	case archiveExport:
-		exported, err := s.loadPortableExport(ctx, snapshot.createdAt.Format(time.RFC3339Nano))
+		exported, err := s.loadPortableExport(ctx)
 		if err != nil {
 			return nil, fmt.Errorf("read portable export: %w", err)
 		}
@@ -413,7 +401,7 @@ func (s *Server) listArchiveBlobs(ctx context.Context) ([]archiveBlob, error) {
 	return items, rows.Err()
 }
 
-func (s *Server) loadPortableExport(ctx context.Context, exportedAt string) (portableExport, error) {
+func (s *Server) loadPortableExport(ctx context.Context) (portableExport, error) {
 	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return portableExport{}, err
@@ -421,12 +409,7 @@ func (s *Server) loadPortableExport(ctx context.Context, exportedAt string) (por
 	defer tx.Rollback()
 
 	result := portableExport{
-		Format:      "notes-core-export",
-		Version:     1,
-		ExportedAt:  exportedAt,
 		Notes:       make([]portableNote, 0),
-		Branches:    make([]portableBranch, 0),
-		Attributes:  make([]Attribute, 0),
 		Attachments: make([]portableAttachment, 0),
 		Blobs:       make([]archiveBlob, 0),
 	}
@@ -465,67 +448,12 @@ func (s *Server) loadPortableExport(ctx context.Context, exportedAt string) (por
 		return portableExport{}, err
 	}
 
-	branchRows, err := tx.QueryContext(ctx, `
-		SELECT id, parent_id, child_id, position, created_at
-		FROM branches
-		ORDER BY COALESCE(parent_id, ''), position, child_id
-	`)
-	if err != nil {
-		return portableExport{}, err
-	}
-	for branchRows.Next() {
-		var item portableBranch
-		var parentID sql.NullString
-		if err := branchRows.Scan(&item.ID, &parentID, &item.ChildID, &item.Position, &item.CreatedAt); err != nil {
-			branchRows.Close()
-			return portableExport{}, err
-		}
-		if parentID.Valid {
-			item.ParentID = &parentID.String
-		}
-		result.Branches = append(result.Branches, item)
-	}
-	if err := branchRows.Err(); err != nil {
-		branchRows.Close()
-		return portableExport{}, err
-	}
-	if err := branchRows.Close(); err != nil {
-		return portableExport{}, err
-	}
-
-	attributeRows, err := tx.QueryContext(ctx, `
-		SELECT id, note_id, kind, name, value, is_inheritable, position, created_at, updated_at
-		FROM attributes
-		ORDER BY note_id, position, id
-	`)
-	if err != nil {
-		return portableExport{}, err
-	}
-	for attributeRows.Next() {
-		var item Attribute
-		var inheritable int
-		if err := attributeRows.Scan(
-			&item.ID, &item.NoteID, &item.Kind, &item.Name, &item.Value,
-			&inheritable, &item.Position, &item.CreatedAt, &item.UpdatedAt,
-		); err != nil {
-			attributeRows.Close()
-			return portableExport{}, err
-		}
-		item.IsInheritable = inheritable != 0
-		result.Attributes = append(result.Attributes, item)
-	}
-	if err := attributeRows.Err(); err != nil {
-		attributeRows.Close()
-		return portableExport{}, err
-	}
-	if err := attributeRows.Close(); err != nil {
-		return portableExport{}, err
-	}
-
 	attachmentRows, err := tx.QueryContext(ctx, `
-		SELECT id, note_id, parent_id, blob_sha256, file_name, created_at
-		FROM note_attachments
-		ORDER BY note_id, created_at, id
+		SELECT a.id, a.note_id, a.parent_id, a.blob_sha256, a.file_name, a.created_at, a.is_inline
+		FROM note_attachments a
+		JOIN notes n ON n.id = a.note_id
+		WHERE n.is_deleted = 0
+		ORDER BY a.note_id, a.created_at, a.id
 	`)
 	if err != nil {
 		return portableExport{}, err
@@ -533,7 +461,8 @@ func (s *Server) loadPortableExport(ctx context.Context, exportedAt string) (por
 	for attachmentRows.Next() {
 		var item portableAttachment
 		var parentID sql.NullString
-		if err := attachmentRows.Scan(&item.ID, &item.NoteID, &parentID, &item.BlobSHA256, &item.FileName, &item.CreatedAt); err != nil {
+		var isInline int
+		if err := attachmentRows.Scan(&item.ID, &item.NoteID, &parentID, &item.BlobSHA256, &item.FileName, &item.CreatedAt, &isInline); err != nil {
 			attachmentRows.Close()
 			return portableExport{}, err
 		}
@@ -541,6 +470,7 @@ func (s *Server) loadPortableExport(ctx context.Context, exportedAt string) (por
 			value := parentID.String
 			item.ParentID = &value
 		}
+		item.IsInline = isInline != 0
 		result.Attachments = append(result.Attachments, item)
 	}
 	if err := attachmentRows.Err(); err != nil {
@@ -552,9 +482,15 @@ func (s *Server) loadPortableExport(ctx context.Context, exportedAt string) (por
 	}
 
 	blobRows, err := tx.QueryContext(ctx, `
-		SELECT sha256, size, media_type, created_at
-		FROM blobs
-		ORDER BY sha256
+		SELECT b.sha256, b.size, b.media_type, b.created_at
+		FROM blobs b
+		WHERE EXISTS (
+			SELECT 1
+			FROM note_attachments a
+			JOIN notes n ON n.id = a.note_id
+			WHERE a.blob_sha256 = b.sha256 AND n.is_deleted = 0
+		)
+		ORDER BY b.sha256
 	`)
 	if err != nil {
 		return portableExport{}, err

@@ -106,3 +106,8 @@ Os testes Go usam um worker falso para verificar reutilização do processo, rec
 A árvore usa uma lista plana dos ramos atualmente expandidos, mas mantém carregamento hierárquico sob demanda. Cada endpoint de filhos retorna uma página de até 200 itens; a interface busca a próxima página quando o último item carregado daquele conjunto se aproxima da região visível. O DOM contém somente a janela de linhas na posição de rolagem atual, mais dez linhas de margem em cada direção. A altura de linha é fixa em 32 px para que a posição virtual seja calculada sem medir cada elemento.
 
 A virtualização limita a quantidade de componentes Solid montados mesmo quando a coleção carregada possui milhares de itens. O benchmark Go não mede layout, pintura ou tempo de interação no navegador; esses valores ainda devem ser observados no equipamento de uso. Não há dependência adicional de virtualização no frontend.
+
+
+## Limites de leitura HTTP
+
+O servidor aplica timeout de cinco segundos para receber cabeçalhos e um prazo móvel de 60 segundos de inatividade durante a leitura do corpo. O prazo é renovado a cada leitura recebida; não há limite total de duração do corpo. Isso permite uploads de até 1.024 MiB em conexões lentas sem deixar uma conexão completamente ociosa aberta indefinidamente. O tamanho máximo continua limitado por `http.MaxBytesReader` em cada endpoint.
