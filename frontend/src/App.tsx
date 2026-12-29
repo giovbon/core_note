@@ -1622,7 +1622,12 @@ export default function App(props: { onLogout?: () => void } = {}) {
   const closeMenuOnEscape = (event: KeyboardEvent) => {
     if (event.key === "Escape") setTreeMenu(null);
   };
-  const closeMenuOnResize = () => setTreeMenu(null);
+  const closeMenuOnResize = () => {
+    setTreeMenu(null);
+    // Crossing the mobile breakpoint restores the preference for that layout
+    // without overwriting the desktop sidebar state.
+    setSidebarCollapsed(initialSidebarCollapsed());
+  };
   onSettled(() => {
     window.addEventListener("beforeunload", warnBeforeUnload);
     window.addEventListener("keydown", closeMenuOnEscape);
