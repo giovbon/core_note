@@ -1,6 +1,6 @@
 import type { Accessor, Setter } from "solid-js";
 import { Show } from "solid-js";
-import type { Note, ProseMirrorDocument } from "../api";
+import type { Note, NoteSuggestion, ProseMirrorDocument } from "../api";
 import type { TaskRevealTarget } from "../taskMarkers";
 import RichTextEditor from "./RichTextEditor";
 import CodeMirrorEditor from "./CodeMirrorEditor";
@@ -22,7 +22,7 @@ interface NoteEditorBodyProps {
   titleOverrides: Accessor<Record<string, string>>;
   onMarkDirty: () => void;
   onOpenNote: (id: string) => void;
-  onCreateNote: (title: string) => void;
+  onCreateNote: (title: string) => Promise<NoteSuggestion | null>;
   onError: (message: string) => void;
 }
 
