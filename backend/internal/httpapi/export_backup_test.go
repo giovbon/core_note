@@ -173,7 +173,7 @@ func TestPortableExportIncludesMarkdownNotesAndAttachments(t *testing.T) {
 		t.Fatalf("exported markdown notes = %d, want 2", len(markdownByPath))
 	}
 	blobPath := "blobs/" + attachment.SHA256[:2] + "/" + attachment.SHA256
-	noteLink := "[data.txt](../" + blobPath + ")"
+	noteLink := "[data.txt](<../" + blobPath + ">)"
 	foundParent, foundChild := false, false
 	for _, content := range markdownByPath {
 		if strings.HasPrefix(content, "# Parent\n") {
@@ -362,6 +362,11 @@ func TestPortableExportOmitsLimboAttachmentsAndTheirBlobs(t *testing.T) {
 	}
 	defer db.Close()
 	handler := NewWithBlobDir(db, nil, filepath.Join(root, "blobs"))
+	defer func() {
+		if err := handler.Close(context.Background()); err != nil {
+			t.Errorf("close handler: %v", err)
+		}
+	}()
 
 	active := createTestNote(t, handler, "Active note", nil)
 	limbo := createTestNote(t, handler, "Limbo note", nil)
