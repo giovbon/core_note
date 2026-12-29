@@ -1,5 +1,6 @@
 import { createSignal, type Accessor, type Setter } from "solid-js";
 import { api, type Attribute, type AttributeUpdate, type InheritedAttribute, type Note, type SuggestedTag } from "../api";
+import { tagText } from "../tagText";
 
 interface NoteAttributesDependencies {
   note: Accessor<Note | null>;
@@ -21,7 +22,7 @@ export function createNoteAttributes(deps: NoteAttributesDependencies) {
     event.preventDefault();
     const current = note();
     const name = attributeName().trim();
-    const value = attributeValue().trim();
+    const value = "";
     if (!current || !name) return;
 
     try {
@@ -75,13 +76,15 @@ export function createNoteAttributes(deps: NoteAttributesDependencies) {
   async function addSuggestedTag(tag: SuggestedTag) {
     const current = note();
     if (!current) return;
+    const suggestedTag = tagText(tag.name, tag.value);
+    if (!suggestedTag) return;
+    const normalizedTag = suggestedTag.toLocaleLowerCase();
     const alreadyExists = attributes().some((item) =>
-      item.name.trim().toLocaleLowerCase() === tag.name.trim().toLocaleLowerCase() &&
-      item.value.trim().toLocaleLowerCase() === tag.value.trim().toLocaleLowerCase(),
+      tagText(item.name, item.value).toLocaleLowerCase() === normalizedTag,
     );
     if (alreadyExists) return;
     try {
-      const created = await api.createAttribute(current.id, { name: tag.name, value: tag.value, isInheritable: false });
+      const created = await api.createAttribute(current.id, { name: suggestedTag, value: "", isInheritable: false });
       if (selectedId() !== current.id) return;
       setAttributes((items) => [...items, created]);
       loadNoteRecommendations(current.id);
