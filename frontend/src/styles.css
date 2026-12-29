@@ -2032,7 +2032,14 @@ kbd {
     justify-content: flex-end;
     gap: 5px;
   }
-  .mobile-action-button { width: 35px; min-width: 35px; padding: 0; }
+  .mobile-action-button {
+    width: 38px;
+    min-width: 38px;
+    height: 38px;
+    padding: 0;
+  }
+  /* Keep the quick actions icon-only at every phone width, not just tiny screens. */
+  .mobile-action-button span { display: none; }
   .search-form {
     grid-column: 1 / -1;
     grid-row: 2;
@@ -2225,8 +2232,7 @@ kbd {
 @media (max-width: 390px) {
   .topbar { grid-template-columns: 34px minmax(0, 1fr) auto; column-gap: 7px; padding-right: 8px; padding-left: 8px; }
   .mobile-topbar-actions { gap: 4px; }
-  .mobile-action-button { width: 32px; min-width: 32px; height: 33px; }
-  .mobile-action-button span { display: none; }
+  .mobile-action-button { width: 36px; min-width: 36px; height: 36px; }
   .brand-wordmark { height: 14px; max-width: 54px; }
   .note-editor { padding-right: 12px; padding-left: 12px; }
 }
