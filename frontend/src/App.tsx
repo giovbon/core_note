@@ -16,6 +16,7 @@ import LimboPanel from "./components/LimboPanel";
 import ImageViewerDialog from "./components/ImageViewerDialog";
 import ConfirmDialog from "./components/ConfirmDialog";
 import NoteTitleBar from "./components/NoteTitleBar";
+import Inspector from "./components/Inspector";
 import AutoGrowTextarea from "./ui/AutoGrowTextarea";
 
 const ROOT_TREE_KEY = "__root__";
@@ -2384,195 +2385,39 @@ export default function App(props: { onLogout?: () => void } = {}) {
             </Show>
           </main>
 
-          <Show when={mainView() === "note" && inspectorOpen() && note()}>
-            <aside class="inspector" aria-label="Detalhes da nota">
-              <div class="inspector-head">
-                <div class="inspector-title">
-                  <span class="inspector-eyebrow">Detalhes</span>
-                  <h2>{title() || "Sem título"}</h2>
-                </div>
-                <button class="icon-button" type="button" title="Fechar detalhes" aria-label="Fechar detalhes" onClick={() => {
-                  setInspectorOpen(false);
-                  const id = selectedId();
-                  if (id) persistStoredBoolean(`notes-core.inspector-open.${id}`, false);
-                }}>
-                  <Icon name="x" size={15} />
-                </button>
-              </div>
-              <div class="inspector-scroll">
-                <section class="inspector-section attributes-panel">
-                  <div class="attributes-heading">
-                    <span>Atributos</span>
-                    <span class="attribute-count">{attributes().length}</span>
-                  </div>
-                  <Show when={attributes().length > 0} fallback={<p class="attributes-empty">Nenhum atributo nesta nota.</p>}>
-                    <div class="attribute-list">
-                      <For each={attributes()}>
-                        {(attribute) => (
-                          <div class="attribute-chip">
-                            <strong>{attribute.name}</strong>
-                            <Show when={attribute.value}><span class="attribute-value">{attribute.value}</span></Show>
-                            <Show when={attribute.isInheritable}><span class="attribute-inheritable" title="Herdável">↳</span></Show>
-                            <button type="button" class="attribute-remove" title="Remover atributo" aria-label="Remover atributo" onClick={() => removeAttribute(attribute.id)}>
-                              <Icon name="x" size={12} />
-                            </button>
-                          </div>
-                        )}
-                      </For>
-                    </div>
-                  </Show>
-                  <form class="attribute-form" onSubmit={addAttribute}>
-                    <div class="attribute-form-row">
-                      <input class="ds-input" aria-label="Nome do atributo" placeholder="Nome" value={attributeName()} onInput={(event) => setAttributeName(event.currentTarget.value)} />
-                    </div>
-                    <div class="attribute-form-row">
-                      <input class="ds-input" aria-label="Valor do atributo" placeholder="Valor (opcional)" value={attributeValue()} onInput={(event) => setAttributeValue(event.currentTarget.value)} />
-                      <button class="button button-ghost" type="submit" disabled={!attributeName().trim()}>Adicionar</button>
-                    </div>
-                    <label class="attribute-inherit-option">
-                      <input type="checkbox" checked={attributeInheritable()} onChange={(event) => setAttributeInheritable(event.currentTarget.checked)} />
-                      Herdável para descendentes
-                    </label>
-                  </form>
-                </section>
+          <Inspector
+            mainView={mainView}
+            inspectorOpen={inspectorOpen}
+            note={note}
+            title={title}
+            attributes={attributes}
+            attributeName={attributeName}
+            setAttributeName={setAttributeName}
+            attributeValue={attributeValue}
+            setAttributeValue={setAttributeValue}
+            attributeInheritable={attributeInheritable}
+            setAttributeInheritable={setAttributeInheritable}
+            onAddAttribute={addAttribute}
+            onRemoveAttribute={removeAttribute}
+            recommendations={noteRecommendations}
+            recommendationError={recommendationError}
+            onOpenNote={(id) => void openNote(id)}
+            onAddSuggestedTag={(tag) => void addSuggestedTag(tag)}
+            inheritedAttributes={inheritedAttributes}
+            inheritedAttributeError={inheritedAttributeError}
+            backlinks={backlinks}
+            backlinkError={backlinkError}
+            onRefreshBacklinks={() => { const id = selectedId(); if (id) void loadBacklinks(id); }}
+            outgoingLinks={outgoingLinks}
+            outgoingLinkError={outgoingLinkError}
+            onRefreshLinks={() => { const id = selectedId(); if (id) void loadLinks(id); }}
+            onClose={() => {
+              setInspectorOpen(false);
+              const id = selectedId();
+              if (id) persistStoredBoolean(`notes-core.inspector-open.${id}`, false);
+            }}
+          />
 
-                <section class="inspector-section semantic-section">
-                  <div class="attributes-heading">
-                    <span>Notas relacionadas</span>
-                    <span class="attribute-count">{noteRecommendations()?.relatedNotes.length ?? 0}</span>
-                  </div>
-                  <Show when={recommendationError()}>
-                    <p class="attributes-empty">{recommendationError()}</p>
-                  </Show>
-                  <Show when={noteRecommendations()?.status === "indexing"}>
-                    <p class="attributes-empty">Preparando relações entre notas…</p>
-                  </Show>
-                  <Show when={noteRecommendations()?.status === "unavailable"}>
-                    <p class="attributes-empty">Indexação semântica indisponível. Verifique se o worker está instalado.</p>
-                  </Show>
-                  <Show when={noteRecommendations()?.status === "error"}>
-                    <p class="attributes-empty">Não foi possível indexar as notas. Consulte o log do servidor.</p>
-                  </Show>
-                  <Show when={noteRecommendations()?.status === "ready"}>
-                    <Show when={(noteRecommendations()?.relatedNotes.length ?? 0) > 0} fallback={<p class="attributes-empty">Ainda não há notas semelhantes.</p>}>
-                      <div class="semantic-note-list">
-                        <For each={noteRecommendations()?.relatedNotes ?? []}>
-                          {(item) => (
-                            <button type="button" class="semantic-note" onClick={() => void openNote(item.noteId)}>
-                              <Icon name={item.type === "code" ? "code" : item.type === "drawing" ? "image" : item.type === "spreadsheet" ? "table" : "file-text"} size={13} />
-                              <span>{item.title}</span>
-                            </button>
-                          )}
-                        </For>
-                      </div>
-                    </Show>
-                  </Show>
-                  <div class="semantic-tags-heading">
-                    <span>Tags sugeridas</span>
-                    <span class="attribute-count">{noteRecommendations()?.suggestedTags.length ?? 0}</span>
-                  </div>
-                  <Show when={noteRecommendations()?.status === "ready" && (noteRecommendations()?.suggestedTags.length ?? 0) > 0}>
-                    <div class="semantic-tag-list">
-                      <For each={noteRecommendations()?.suggestedTags ?? []}>
-                        {(tag) => (
-                          <div class="semantic-tag">
-                            <span class="semantic-tag-name">{tag.name}{tag.value ? `: ${tag.value}` : ""}</span>
-                            <span class="semantic-tag-count" title={`Usada em ${tag.noteCount} notas semelhantes`}>{tag.noteCount}</span>
-                            <button type="button" class="semantic-tag-add" title="Adicionar esta tag" aria-label={`Adicionar tag ${tag.name}`} onClick={() => void addSuggestedTag(tag)}>
-                              <Icon name="plus" size={12} />
-                            </button>
-                          </div>
-                        )}
-                      </For>
-                    </div>
-                  </Show>
-                  <Show when={noteRecommendations()?.status === "ready" && (noteRecommendations()?.suggestedTags.length ?? 0) === 0}>
-                    <p class="attributes-empty">Nenhuma tag para sugerir.</p>
-                  </Show>
-                </section>
-                <section class="inspector-section">
-                  <div class="attributes-heading">
-                    <span>Herdados dos ancestrais</span>
-                    <span class="attribute-count">{inheritedAttributes().length}</span>
-                  </div>
-                  <Show when={inheritedAttributeError()}>
-                    <p class="attributes-empty">{inheritedAttributeError()}</p>
-                  </Show>
-                  <Show when={inheritedAttributes().length > 0} fallback={<p class="attributes-empty">Nenhum atributo herdável nos ancestrais.</p>}>
-                    <div class="attribute-list">
-                      <For each={inheritedAttributes()}>
-                        {(attribute) => (
-                          <div class="attribute-chip inherited" title={`Herdado de ${attribute.sourceNoteTitle}`}>
-                            <strong>{attribute.name}</strong>
-                            <Show when={attribute.value}><span class="attribute-value">{attribute.value}</span></Show>
-                            <span class="attribute-source">de {attribute.sourceNoteTitle}</span>
-                          </div>
-                        )}
-                      </For>
-                    </div>
-                  </Show>
-                </section>
-
-                <section class="inspector-section backlinks-panel">
-                  <div class="attributes-heading">
-                    <span>Backlinks</span>
-                    <span class="attribute-count">{backlinks().length}</span>
-                    <button
-                      type="button"
-                      class="icon-button small"
-                      title="Atualizar backlinks"
-                      aria-label="Atualizar backlinks"
-                      onClick={() => { const id = selectedId(); if (id) void loadBacklinks(id); }}
-                    >
-                      <Icon name="restore" size={13} />
-                    </button>
-                  </div>
-                  <Show when={backlinkError()}><p class="attributes-empty">{backlinkError()}</p></Show>
-                  <Show when={backlinks().length > 0} fallback={<p class="attributes-empty">Nenhuma nota aponta para esta nota.</p>}>
-                    <div class="backlink-list">
-                      <For each={backlinks()}>
-                        {(item) => (
-                          <button type="button" class="backlink-item" onClick={() => void openNote(item.noteId)}>
-                            <Icon name={item.type === "code" ? "code" : item.type === "drawing" ? "image" : item.type === "spreadsheet" ? "table" : item.type === "mindmap" ? "link" : "file-text"} size={13} />
-                            <span>{item.title}</span>
-                          </button>
-                        )}
-                      </For>
-                    </div>
-                  </Show>
-                </section>
-
-                <section class="inspector-section backlinks-panel links-panel">
-                  <div class="attributes-heading">
-                    <span>Links de saída</span>
-                    <span class="attribute-count">{outgoingLinks().length}</span>
-                    <button
-                      type="button"
-                      class="icon-button small"
-                      title="Atualizar links de saída"
-                      aria-label="Atualizar links de saída"
-                      onClick={() => { const id = selectedId(); if (id) void loadLinks(id); }}
-                    >
-                      <Icon name="restore" size={13} />
-                    </button>
-                  </div>
-                  <Show when={outgoingLinkError()}><p class="attributes-empty">{outgoingLinkError()}</p></Show>
-                  <Show when={outgoingLinks().length > 0} fallback={<p class="attributes-empty">Nenhum link de saída nesta nota.</p>}>
-                    <div class="backlink-list">
-                      <For each={outgoingLinks()}>
-                        {(item) => (
-                          <button type="button" class="backlink-item" onClick={() => void openNote(item.noteId)}>
-                            <Icon name={item.type === "code" ? "code" : item.type === "drawing" ? "image" : "file-text"} size={13} />
-                            <span>{item.title}</span>
-                          </button>
-                        )}
-                      </For>
-                    </div>
-                  </Show>
-                </section>
-              </div>
-            </aside>
-          </Show>
         </div>
       </div>
 
