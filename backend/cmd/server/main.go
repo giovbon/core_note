@@ -85,6 +85,12 @@ func main() {
 	if err := server.Shutdown(shutdownCtx); err != nil {
 		slog.Error("HTTP server shutdown", "error", err)
 	}
+
+	closeCtx, closeCancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer closeCancel()
+	if err := handler.Close(closeCtx); err != nil {
+		slog.Error("application background shutdown", "error", err)
+	}
 }
 
 func defaultDBPath() string {
