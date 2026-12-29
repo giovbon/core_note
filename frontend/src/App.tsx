@@ -108,7 +108,8 @@ function initialStoredBoolean(key: string): boolean {
 }
 
 function isMobileViewport(): boolean {
-  return typeof window !== "undefined" && window.matchMedia("(max-width: 760px)").matches;
+  if (typeof window === "undefined") return false;
+  return window.matchMedia?.("(max-width: 760px)").matches ?? window.innerWidth <= 760;
 }
 
 function initialSidebarCollapsed(): boolean {
