@@ -265,7 +265,7 @@ func TestDebouncedBatchKeepsInitialIndexingImmediate(t *testing.T) {
 		t.Fatalf("debounce wait = %s, want 1s", wait)
 	}
 
-	ready, wait = indexer.debouncedBatch(notes, now.Add(time.Second))
+	ready, wait = indexer.debouncedBatch([]noteSnapshot{{ID: "edited", Title: "Nota alterada"}}, now.Add(time.Second))
 	if len(ready) != 1 || ready[0].ID != "edited" {
 		t.Fatalf("ready notes after quiet window = %#v, want the edited note", ready)
 	}
