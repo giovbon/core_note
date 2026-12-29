@@ -887,3 +887,31 @@ func CosineSimilarity(left, right []float32) float64 {
 	}
 	return dot / (math.Sqrt(leftNorm) * math.Sqrt(rightNorm))
 }
+
+// CosineSimilarityEncoded calculates cosine similarity directly from the
+// persisted little-endian float32 representation. It avoids allocating a
+// decoded []float32 for every candidate scanned by semantic search.
+func CosineSimilarityEncoded(query []float32, encoded []byte) (float64, bool) {
+	if len(query) == 0 || len(encoded) != len(query)*4 {
+		return 0, false
+	}
+	var dot, queryNorm, vectorNorm float64
+	for index, queryValue := range query {
+		if math.IsNaN(float64(queryValue)) || math.IsInf(float64(queryValue), 0) {
+			return 0, false
+		}
+		value := math.Float32frombits(binary.LittleEndian.Uint32(encoded[index*4:]))
+		if math.IsNaN(float64(value)) || math.IsInf(float64(value), 0) {
+			return 0, false
+		}
+		left, right := float64(queryValue), float64(value)
+		dot += left * right
+		queryNorm += left * left
+		vectorNorm += right * right
+	}
+	if queryNorm == 0 || vectorNorm == 0 {
+		return 0, true
+	}
+	return dot / (math.Sqrt(queryNorm) * math.Sqrt(vectorNorm)), true
+}
+
