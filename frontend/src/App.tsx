@@ -18,6 +18,7 @@ import ConfirmDialog from "./components/ConfirmDialog";
 import NoteTitleBar from "./components/NoteTitleBar";
 import Inspector from "./components/Inspector";
 import SearchWorkspace, { type SearchSession } from "./components/SearchWorkspace";
+import NoteEditorHeader from "./components/NoteEditorHeader";
 import AutoGrowTextarea from "./ui/AutoGrowTextarea";
 
 const ROOT_TREE_KEY = "__root__";
@@ -2044,51 +2045,21 @@ export default function App(props: { onLogout?: () => void } = {}) {
                 </div>
               }>
                 <article onScroll={handleNoteScroll} class={note()?.type === "drawing" ? `note-editor drawing-note${drawingExpanded() ? " drawing-expanded" : ""}` : note()?.type === "mindmap" ? `note-editor mindmap-note${drawingExpanded() ? " mindmap-expanded" : ""}` : note()?.type === "spreadsheet" ? "note-editor spreadsheet-note" : note()?.type === "code" ? "note-editor code-note" : "note-editor"}>
-                  <Show when={note()?.type === "drawing"}>
-                    <NoteTitleBar
-                      title={title()}
-                      updatedAt={noteUpdatedAt()}
-                      collapsed={drawingTitleCollapsed()}
-                      onToggleCollapsed={toggleDrawingTitle}
-                      onTitleInput={updateTitle}
-                      actions={renderNoteActions()}
-                      showExpand
-                      expanded={drawingExpanded()}
-                      onToggleExpanded={() => setDrawingExpanded(!drawingExpanded())}
-                    />
-                  </Show>
-                  <Show when={note()?.type === "mindmap"}>
-                    <NoteTitleBar
-                      title={title()}
-                      updatedAt={noteUpdatedAt()}
-                      collapsed={mapTitleCollapsed()}
-                      onToggleCollapsed={toggleMapTitle}
-                      onTitleInput={updateTitle}
-                      actions={renderNoteActions()}
-                      showExpand
-                      expanded={drawingExpanded()}
-                      onToggleExpanded={() => setDrawingExpanded(!drawingExpanded())}
-                    />
-                  </Show>
-                  <Show when={note()?.type === "spreadsheet"}>
-                    <NoteTitleBar
-                      title={title()}
-                      updatedAt={noteUpdatedAt()}
-                      collapsed={sheetTitleCollapsed()}
-                      onToggleCollapsed={toggleSheetTitle}
-                      onTitleInput={updateTitle}
-                      actions={renderNoteActions()}
-                    />
-                  </Show>
-                  <Show when={note()?.type !== "drawing" && note()?.type !== "spreadsheet" && note()?.type !== "mindmap"}>
-                  <div class="note-header">
-                    <div class="note-header-info">
-                      <AutoGrowTextarea class="title-input" ariaLabel="Título da nota" placeholder="Sem título" value={title()} onValueInput={updateTitle} />
-                      <div class="note-meta">{noteUpdatedAt() ? `Atualizada em ${new Date(noteUpdatedAt()!).toLocaleString("pt-BR")}` : ""}</div>
-                    </div>
-                    {renderNoteActions()}
-                  </div>
-                  </Show>
+                  <NoteEditorHeader
+                    noteType={note()?.type ?? "text"}
+                    title={title()}
+                    updatedAt={noteUpdatedAt()}
+                    drawingTitleCollapsed={drawingTitleCollapsed()}
+                    mapTitleCollapsed={mapTitleCollapsed()}
+                    sheetTitleCollapsed={sheetTitleCollapsed()}
+                    expanded={drawingExpanded()}
+                    actions={renderNoteActions()}
+                    onTitleInput={updateTitle}
+                    onToggleDrawingTitle={toggleDrawingTitle}
+                    onToggleMapTitle={toggleMapTitle}
+                    onToggleSheetTitle={toggleSheetTitle}
+                    onToggleExpanded={() => setDrawingExpanded(!drawingExpanded())}
+                  />
                   <Show when={note()?.type === "mindmap"} fallback={
                   <Show when={note()?.type === "spreadsheet"} fallback={
                   <Show when={note()?.type === "drawing"} fallback={
