@@ -2,15 +2,9 @@ import { createMemo, createSignal, createEffect, flush, onCleanup, For, onSettle
 import { APIError, api, DEFAULT_TEXT_NOTE_FONT_SIZE, TEXT_NOTE_FONT_SIZE_MAX, TEXT_NOTE_FONT_SIZE_MIN, type Attachment, type Attribute, type HybridSearchResponse, type HybridSearchResult, type Note, type NoteRecommendations, type SuggestedTag, type NoteSuggestion, type SearchResult, type TaskItem, type TreeItem as TreeNodeData } from "./api";
 import type { TaskRevealTarget } from "./taskMarkers";
 import TreeItem, { ATTACHMENT_DRAG_MIME, type TreeMenuAnchor } from "./components/TreeItem";
-import RichTextEditor from "./components/RichTextEditor";
-import CodeMirrorEditor from "./components/CodeMirrorEditor";
 import { Icon } from "./components/Icons";
-import ChildNotes from "./components/ChildNotes";
 import SettingsDialog from "./components/SettingsDialog";
 import NoteTypeDialog, { type NoteType } from "./components/NoteTypeDialog";
-import DrawingEditor from "./components/DrawingEditor";
-import SpreadsheetEditor from "./components/SpreadsheetEditor";
-import MindMapEditor from "./components/MindMapEditor";
 import WebCaptureDialog from "./components/WebCaptureDialog";
 import LimboPanel from "./components/LimboPanel";
 import ImageViewerDialog from "./components/ImageViewerDialog";
@@ -19,6 +13,7 @@ import NoteTitleBar from "./components/NoteTitleBar";
 import Inspector from "./components/Inspector";
 import SearchWorkspace, { type SearchSession } from "./components/SearchWorkspace";
 import NoteEditorHeader from "./components/NoteEditorHeader";
+import NoteEditorBody from "./components/NoteEditorBody";
 import AutoGrowTextarea from "./ui/AutoGrowTextarea";
 
 const ROOT_TREE_KEY = "__root__";
@@ -2060,58 +2055,22 @@ export default function App(props: { onLogout?: () => void } = {}) {
                     onToggleSheetTitle={toggleSheetTitle}
                     onToggleExpanded={() => setDrawingExpanded(!drawingExpanded())}
                   />
-                  <Show when={note()?.type === "mindmap"} fallback={
-                  <Show when={note()?.type === "spreadsheet"} fallback={
-                  <Show when={note()?.type === "drawing"} fallback={
-                    <Show when={note()?.type === "text"} fallback={
-                    <Show when={note()?.type === "code"} fallback={
-                      <textarea
-                        class="content-input"
-                        aria-label="Conteúdo da nota"
-                        placeholder="Comece a escrever..."
-                        value={content()}
-                        onInput={(event) => { setContent(event.currentTarget.value); markDirty(); }}
-                        spellcheck={true}
-                      />
-                    }>
-                      <CodeMirrorEditor
-                        noteId={note()?.id ?? ""}
-                        title={title()}
-                        value={content()}
-                        onChange={(value) => { setContent(value); markDirty(); }}
-                        revealTarget={taskReveal()}
-                      />
-                    </Show>
-                  }>
-                    <>
-                    <RichTextEditor
-                      onOpenNote={(id) => void openNote(id)}
-                      onCreateNote={createNoteFromLink}
-                      noteId={note()?.id ?? ""}
-                      document={richDocument()}
-                      text={content()}
-                      onChange={(document) => { setRichDocument(document); markDirty(); }}
-                      onError={(error) => setMessage(error)}
-                      revealTarget={taskReveal()}
-                    />
-                    </>
-                    </Show>
-                  }>
-                    <Show when={note()?.id ? `${note()!.id}:${drawingRevision()}` : undefined} keyed>{(key) => (
-                      <DrawingEditor noteId={key.slice(0, key.lastIndexOf(":"))} value={content()} onChange={(value) => { setContent(value); markDirty(); }} onError={setMessage} />
-                    )}</Show>
-                  </Show>
-                  }>
-                    <Show when={note()?.id ? `${note()!.id}:${drawingRevision()}` : undefined} keyed>{(key) => (
-                      <SpreadsheetEditor value={content()} onChange={(value) => { setContent(value); markDirty(); }} />
-                    )}</Show>
-                  </Show>
-                  }>
-                    <Show when={note()?.id ? `${note()!.id}:${drawingRevision()}` : undefined} keyed>{(key) => (
-                      <MindMapEditor value={content()} title={title()} onChange={(value) => { setContent(value); markDirty(); }} onError={setMessage} />
-                    )}</Show>
-                  </Show>
-                  <Show when={note()?.id ? `${note()!.id}:${childOrderRevision()}` : undefined} keyed>{(key) => <ChildNotes id={key.slice(0, key.lastIndexOf(":"))} titleOverrides={titleOverrides} onOpen={(child) => void openNote(child)} />}</Show>
+                  <NoteEditorBody
+                    note={note}
+                    title={title}
+                    content={content}
+                    setContent={setContent}
+                    richDocument={richDocument}
+                    setRichDocument={setRichDocument}
+                    taskReveal={taskReveal}
+                    drawingRevision={drawingRevision}
+                    childOrderRevision={childOrderRevision}
+                    titleOverrides={titleOverrides}
+                    onMarkDirty={markDirty}
+                    onOpenNote={(id) => void openNote(id)}
+                    onCreateNote={createNoteFromLink}
+                    onError={setMessage}
+                  />
                 </article>
               </Show>
             }>
