@@ -9,7 +9,7 @@ const note: Note = {
   content: "", documentVersion: 1, createdAt: "2026-12-29T00:00:00Z", updatedAt: "2026-12-29T00:00:00Z",
 };
 const attribute: Attribute = {
-  id: "attribute-1", noteId: note.id, name: "projeto", value: "Core",
+  id: "attribute-1", noteId: note.id, name: "Tags", value: "teste",
   isInheritable: true, position: 0, createdAt: note.createdAt, updatedAt: note.updatedAt,
 };
 const recommendation: NoteRecommendations = {
@@ -74,7 +74,10 @@ describe("Inspector", () => {
   it("renderiza atributos, relações, tags sugeridas e backlinks", () => {
     const { root } = renderInspector();
     expect(root.querySelector(".inspector")?.textContent).toContain("Nota de teste");
-    expect(root.querySelector(".attribute-chip")?.textContent).toContain("projeto");
+    expect(root.querySelector(".attribute-chip")?.textContent).toContain("teste");
+    expect(root.querySelector(".attribute-chip")?.textContent).not.toContain("Tags");
+    expect(root.querySelector<HTMLInputElement>(".attribute-form input")?.placeholder).toBe("Adicionar tag");
+    expect(root.querySelector<HTMLInputElement>('input[placeholder="Valor (opcional)"]')).toBeNull();
     expect(root.querySelector(".semantic-note")?.textContent).toContain("Nota relacionada");
     expect(root.querySelector(".semantic-tag")?.textContent).toContain("área");
     expect(root.querySelector(".backlink-item")?.textContent).toContain("Nota que aponta aqui");
@@ -89,7 +92,13 @@ describe("Inspector", () => {
     root.querySelector<HTMLButtonElement>(".attribute-remove")!.click();
     root.querySelector<HTMLButtonElement>(".attribute-edit")!.click();
     await Promise.resolve();
-    expect(root.querySelector<HTMLInputElement>('input[aria-label="Nome da tag"]')?.value).toBe("projeto");
+    const editInput = root.querySelector<HTMLInputElement>('input[aria-label="Tag"]')!;
+    expect(editInput.value).toBe("teste");
+    editInput.value = "Core";
+    editInput.dispatchEvent(new Event("input", { bubbles: true }));
+    root.querySelector<HTMLFormElement>(".attribute-edit-form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    await Promise.resolve();
+    expect(onUpdateAttribute).toHaveBeenCalledWith("attribute-1", { name: "Core", value: "", isInheritable: true });
     root.querySelector<HTMLButtonElement>('button[aria-label="Fechar detalhes"]')!.click();
     expect(onOpenNote).toHaveBeenCalledWith("related-1");
     expect(onAddSuggestedTag).toHaveBeenCalledWith(recommendation.suggestedTags[0]);
