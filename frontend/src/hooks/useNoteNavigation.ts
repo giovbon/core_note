@@ -178,7 +178,7 @@ export function createNoteNavigation(deps: NoteNavigationDependencies) {
       ]);
       if (request !== openRequest) return;
       beginNoteSession();
-      setInspectorOpen(initialStoredBoolean(`notes-core.inspector-open.${id}`));
+      setInspectorOpen(initialInspectorOpen(id));
       setSelectedAttachment(null);
       setRenamingAttachment(false);
       setImageViewerOpen(false);
