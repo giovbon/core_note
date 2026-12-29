@@ -17,6 +17,7 @@ import NoteEditorBody from "./components/NoteEditorBody";
 import TaskPanel from "./components/TaskPanel";
 import MobileBottomNav from "./components/MobileBottomNav";
 import TreeContextMenu from "./components/TreeContextMenu";
+import AttachmentWorkspace from "./components/AttachmentWorkspace";
 import AutoGrowTextarea from "./ui/AutoGrowTextarea";
 
 const ROOT_TREE_KEY = "__root__";
@@ -2032,157 +2033,27 @@ export default function App(props: { onLogout?: () => void } = {}) {
             }>
               {(attachment) => (
                 <>
-                  <article class={isPdfAttachment(attachment()) ? "note-editor file-note pdf-note" : "note-editor file-note"}>
-                    <header
-                      class={
-                        isPdfAttachment(attachment())
-                          ? pdfHeaderCollapsed()
-                            ? "file-note-header pdf-header collapsed"
-                            : "file-note-header pdf-header"
-                          : "file-note-header"
-                      }
-                    >
-                      <div class="file-note-header-info">
-                        <Show
-                          when={renamingAttachment()}
-                          fallback={
-                            <h1 class="file-note-title">
-                              <button
-                                class="file-note-title-button"
-                                type="button"
-                                title="Clique para renomear"
-                                onClick={() => startRenamingAttachment(attachment())}
-                              >
-                                {attachment().fileName}
-                              </button>
-                            </h1>
-                          }
-                        >
-                          <input
-                            ref={(element) => {
-                              queueMicrotask(() => {
-                                if (document.activeElement === element) return;
-                                element.focus();
-                                element.select();
-                              });
-                            }}
-                            class="ds-input file-note-rename-input"
-                            aria-label="Nome do anexo"
-                            value={attachmentNameDraft()}
-                            disabled={attachmentRenameBusy()}
-                            autofocus
-                            onInput={(event) => setAttachmentNameDraft(event.currentTarget.value)}
-                            onKeyDown={(event) => {
-                              if (event.key === "Enter") {
-                                event.preventDefault();
-                                void saveAttachmentName();
-                              } else if (event.key === "Escape") {
-                                event.preventDefault();
-                                cancelRenamingAttachment();
-                              }
-                            }}
-                          />
-                        </Show>
-                        <p class="note-meta">
-                          {attachmentKindLabel(attachment())} · {formatAttachmentSize(attachment().size)} · {new Date(attachment().createdAt).toLocaleString("pt-BR")}
-                        </p>
-                        <p class="file-note-origin">
-                          <Show
-                            when={attachment().parentId}
-                            fallback={
-                              <>
-                                Na raiz · origem{" "}
-                                <button class="link-button" type="button" onClick={() => void openNote(attachment().noteId)}>
-                                  {noteTitleById(attachment().noteId)}
-                                </button>
-                              </>
-                            }
-                          >
-                            {(parentId) => (
-                              <>
-                                Anexo da nota{" "}
-                                <button class="link-button" type="button" onClick={() => void openNote(parentId())}>
-                                  {noteTitleById(parentId())}
-                                </button>
-                              </>
-                            )}
-                          </Show>
-                        </p>
-                      </div>
-                      <div class="file-note-actions">
-                        <Show when={message()}><span class="save-message">{message()}</span></Show>
-                        <Show when={renamingAttachment()}>
-                          <button class="button button-primary" type="button" disabled={attachmentRenameBusy()} onClick={() => void saveAttachmentName()}>
-                            <Icon name="check" size={14} /><span>Salvar nome</span>
-                          </button>
-                          <button class="button button-ghost" type="button" disabled={attachmentRenameBusy()} onClick={cancelRenamingAttachment}>
-                            Cancelar
-                          </button>
-                        </Show>
-                        <Show when={attachment().mediaType.startsWith("image/")}>
-                          <button
-                            class="button button-ghost"
-                            type="button"
-                            title="Ver imagem ampliada em tela cheia"
-                            onClick={() => setImageViewerOpen(true)}
-                          >
-                            <Icon name="maximize" size={14} /><span>Ampliar</span>
-                          </button>
-                        </Show>
-                        <button class="button button-ghost danger" type="button" disabled={attachmentRenameBusy()} onClick={() => requestDeleteAttachment(attachment())}>
-                          <Icon name="trash" size={14} /><span>Excluir anexo</span>
-                        </button>
-                        <a
-                          class="button button-ghost"
-                          href={isPdfAttachment(attachment()) ? api.attachmentPreviewUrl(attachment().id) : api.attachmentDownloadUrl(attachment().id)}
-                          target="_blank"
-                          rel="noreferrer"
-                        >
-                          <Icon name="external" size={14} /><span>Abrir</span>
-                        </a>
-                        <a class="button button-primary" href={api.attachmentDownloadUrl(attachment().id)} download={attachment().fileName}>
-                          <Icon name="download" size={14} /><span>Baixar</span>
-                        </a>
-                        <Show when={isPdfAttachment(attachment())}>
-                          <button
-                            class="pdf-header-toggle"
-                            type="button"
-                            title={pdfHeaderCollapsed() ? "Mostrar informações do PDF" : "Recolher informações do PDF"}
-                            aria-label={pdfHeaderCollapsed() ? "Mostrar informações do PDF" : "Recolher informações do PDF"}
-                            aria-expanded={pdfHeaderCollapsed() ? "false" : "true"}
-                            aria-controls="pdf-preview-content"
-                            onClick={togglePdfHeader}
-                          >
-                            <Icon name={pdfHeaderCollapsed() ? "chevron-down" : "chevron-up"} size={14} />
-                          </button>
-                        </Show>
-                      </div>
-                    </header>
-                    <Show when={attachment().mediaType.startsWith("image/")}>
-                      <div class="file-preview">
-                        <img
-                          src={api.attachmentDownloadUrl(attachment().id)}
-                          alt={attachment().fileName}
-                          title="Clique para ampliar"
-                          onClick={() => setImageViewerOpen(true)}
-                        />
-                      </div>
-                    </Show>
-                    <Show when={isPdfAttachment(attachment())}>
-                      <div class="pdf-preview" id="pdf-preview-content">
-                        <iframe
-                          src={api.attachmentPreviewUrl(attachment().id)}
-                          title={attachment().fileName}
-                        />
-                      </div>
-                    </Show>
-                    <Show when={!attachment().mediaType.startsWith("image/") && !isPdfAttachment(attachment())}>
-                      <div class="file-preview file-generic-preview">
-                        <div class="file-note-icon"><Icon name={attachmentIcon(attachment())} size={24} /></div>
-                        <p>Pré-visualização não disponível para este tipo de arquivo.</p>
-                      </div>
-                    </Show>
-                  </article>
+                  <AttachmentWorkspace
+                    attachment={attachment}
+                    message={message}
+                    renaming={renamingAttachment}
+                    nameDraft={attachmentNameDraft}
+                    setNameDraft={setAttachmentNameDraft}
+                    renameBusy={attachmentRenameBusy}
+                    pdfHeaderCollapsed={pdfHeaderCollapsed}
+                    isPdf={isPdfAttachment}
+                    kindLabel={attachmentKindLabel}
+                    formatSize={formatAttachmentSize}
+                    attachmentIcon={attachmentIcon}
+                    noteTitleById={noteTitleById}
+                    onStartRename={startRenamingAttachment}
+                    onSaveRename={() => void saveAttachmentName()}
+                    onCancelRename={cancelRenamingAttachment}
+                    onDelete={requestDeleteAttachment}
+                    onOpenImage={() => setImageViewerOpen(true)}
+                    onOpenNote={(id) => void openNote(id)}
+                    onTogglePdfHeader={togglePdfHeader}
+                  />
                 </>
               )}
             </Show>
