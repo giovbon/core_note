@@ -273,17 +273,7 @@ func (s *Server) hybridTextCandidates(r *http.Request, filters []string, filterA
 	}
 	rows, err := s.db.QueryContext(r.Context(), `
 		SELECT n.id, n.title, n.type, n.updated_at, `+snippetExpr+from+`
-		WHERE (
-			CASE WHEN n.type IN ('text', 'code')
-				THEN length(trim(n.content))
-				ELSE length(trim(COALESCE(n.search_content, '')))
-			END > 0
-			OR EXISTS (
-				SELECT 1 FROM attributes a
-				WHERE a.note_id = n.id AND a.kind = 'label'
-				  AND (trim(a.name) <> '' OR trim(a.value) <> '')
-			)
-		) AND `+strings.Join(clauses, " AND ")+`
+		WHERE `+strings.Join(clauses, " AND ")+`
 		ORDER BY `+orderBy+`
 		LIMIT ?
 	`, append(args, candidateLimit)...)
@@ -324,7 +314,17 @@ func (s *Server) hybridSemanticCandidates(r *http.Request, filters []string, fil
 		       e.vector
 		FROM notes n
 		JOIN note_embeddings e ON e.note_id = n.id
-		WHERE `+strings.Join(clauses, " AND ")+`
+		WHERE (
+			CASE WHEN n.type IN ('text', 'code')
+				THEN length(trim(n.content))
+				ELSE length(trim(COALESCE(n.search_content, '')))
+			END > 0
+			OR EXISTS (
+				SELECT 1 FROM attributes a
+				WHERE a.note_id = n.id AND a.kind = 'label'
+				  AND (trim(a.name) <> '' OR trim(a.value) <> '')
+			)
+		) AND `+strings.Join(clauses, " AND ")+`
 	`, args...)
 	if err != nil {
 		return nil, err
