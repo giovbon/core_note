@@ -81,16 +81,25 @@ func seedDatabaseAtVersion(t *testing.T, db *sql.DB, version int) {
 		t.Fatalf("seed legacy drawing: %v", err)
 	}
 
-	attributeKind := "label"
-	if version < 5 {
-		// Migration 005 must normalize legacy relation attributes to labels.
-		attributeKind = "relation"
-	}
-	if _, err := db.Exec(`
-		INSERT INTO attributes(id, note_id, kind, name, value, is_inheritable, position, created_at, updated_at)
-		VALUES('attr-legacy', 'legacy-note', ?, 'status', 'draft', 1, 0, ?, ?)
-	`, attributeKind, now, now); err != nil {
-		t.Fatalf("seed attribute: %v", err)
+	if version < 21 {
+		attributeKind := "label"
+		if version < 5 {
+			// Migration 005 must normalize legacy relation attributes to labels.
+			attributeKind = "relation"
+		}
+		if _, err := db.Exec(`
+			INSERT INTO attributes(id, note_id, kind, name, value, is_inheritable, position, created_at, updated_at)
+			VALUES('attr-legacy', 'legacy-note', ?, 'status', 'draft', 1, 0, ?, ?)
+		`, attributeKind, now, now); err != nil {
+			t.Fatalf("seed attribute: %v", err)
+		}
+	} else {
+		if _, err := db.Exec(`
+			INSERT INTO attributes(id, note_id, name, value, is_inheritable, position, created_at, updated_at)
+			VALUES('attr-legacy', 'legacy-note', 'status', 'draft', 1, 0, ?, ?)
+		`, now, now); err != nil {
+			t.Fatalf("seed attribute: %v", err)
+		}
 	}
 
 	if version >= 2 {
@@ -214,13 +223,20 @@ func TestMigrationMatrixUpgradesEveryHistoricalVersion(t *testing.T) {
 				t.Fatalf("branches = %d, want %d", branches, wantBranches)
 			}
 
-			var kind, attrValue string
+			var attrName, attrValue string
 			var inheritable int
-			if err := db.QueryRow(`SELECT kind, value, is_inheritable FROM attributes WHERE id = 'attr-legacy'`).Scan(&kind, &attrValue, &inheritable); err != nil {
+			if err := db.QueryRow(`SELECT name, value, is_inheritable FROM attributes WHERE id = 'attr-legacy'`).Scan(&attrName, &attrValue, &inheritable); err != nil {
 				t.Fatalf("read attribute: %v", err)
 			}
-			if kind != "label" || attrValue != "draft" || inheritable != 1 {
-				t.Fatalf("attribute = %q/%q/%d, want label/draft/1", kind, attrValue, inheritable)
+			if attrName != "status" || attrValue != "draft" || inheritable != 1 {
+				t.Fatalf("attribute = %q/%q/%d, want status/draft/1", attrName, attrValue, inheritable)
+			}
+			var kindColumns int
+			if err := db.QueryRow(`SELECT COUNT(*) FROM pragma_table_info('attributes') WHERE name = 'kind'`).Scan(&kindColumns); err != nil {
+				t.Fatalf("inspect attributes schema: %v", err)
+			}
+			if kindColumns != 0 {
+				t.Fatalf("attributes still has kind column")
 			}
 
 			if version >= 3 {

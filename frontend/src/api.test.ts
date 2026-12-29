@@ -217,4 +217,20 @@ describe("api", () => {
 
     expect(fetchMock.mock.calls[0][0]).toBe("/api/search?q=label%3Astatus%3Ddraft");
   });
+
+  it("updateAttribute envia PATCH parcial", async () => {
+    const updated = {
+      id: "tag-1", noteId: "note-1", name: "status", value: "done",
+      isInheritable: true, position: 0, createdAt: "now", updatedAt: "later",
+    };
+    fetchMock.mockResolvedValueOnce(jsonResponse(updated));
+
+    await api.updateAttribute("tag-1", { value: "done", isInheritable: true });
+
+    expect(fetchMock.mock.calls[0][0]).toBe("/api/attributes/tag-1");
+    expect(fetchMock.mock.calls[0][1]).toMatchObject({
+      method: "PATCH",
+      body: JSON.stringify({ value: "done", isInheritable: true }),
+    });
+  });
 });

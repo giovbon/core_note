@@ -297,9 +297,9 @@ func (i *Indexer) pendingBatchContext(ctx context.Context) ([]noteSnapshot, erro
 		return notes, nil
 	}
 
-	// Load local labels in a second bounded query. Attributes are deliberately
-	// local to the note: inherited labels describe its parent context, not its
-	// own content, and would require descendant-wide invalidation.
+	// Load local tags in a second bounded query. Tags are deliberately local to
+	// the note: inherited tags describe its parent context, not its own content,
+	// and would require descendant-wide invalidation.
 	args := make([]any, 0, len(notes))
 	placeholders := make([]string, 0, len(notes))
 	byID := make(map[string]int, len(notes))
@@ -311,7 +311,7 @@ func (i *Indexer) pendingBatchContext(ctx context.Context) ([]noteSnapshot, erro
 	attributeRows, err := i.db.QueryContext(ctx,
 		`SELECT note_id, name, value
 		 FROM attributes
-		 WHERE kind = 'label' AND note_id IN (`+strings.Join(placeholders, ",")+`)
+		 WHERE note_id IN (`+strings.Join(placeholders, ",")+`)
 		 ORDER BY note_id, position, name`,
 		args...,
 	)

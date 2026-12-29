@@ -1,17 +1,24 @@
 package httpapi
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"net/http"
 	"strings"
 	"time"
+
+	sqlite "modernc.org/sqlite"
+)
+
+const (
+	maxAttributeNameBytes  = 200
+	maxAttributeValueBytes = 4000
 )
 
 type Attribute struct {
 	ID            string `json:"id"`
 	NoteID        string `json:"noteId"`
-	Kind          string `json:"kind"`
 	Name          string `json:"name"`
 	Value         string `json:"value"`
 	IsInheritable bool   `json:"isInheritable"`
@@ -26,10 +33,16 @@ type InheritedAttribute struct {
 }
 
 type createAttributeRequest struct {
-	Kind          string `json:"kind"`
 	Name          string `json:"name"`
 	Value         string `json:"value"`
 	IsInheritable bool   `json:"isInheritable"`
+}
+
+type updateAttributeRequest struct {
+	Name          *string `json:"name"`
+	Value         *string `json:"value"`
+	IsInheritable *bool   `json:"isInheritable"`
+	Position      *int64  `json:"position"`
 }
 
 func (s *Server) listAttributes(w http.ResponseWriter, r *http.Request) {
@@ -45,7 +58,7 @@ func (s *Server) listAttributes(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	rows, err := s.db.QueryContext(r.Context(), `
-		SELECT id, note_id, kind, name, value, is_inheritable, position, created_at, updated_at
+		SELECT id, note_id, name, value, is_inheritable, position, created_at, updated_at
 		FROM attributes
 		WHERE note_id = ?
 		ORDER BY position, name
@@ -60,7 +73,7 @@ func (s *Server) listAttributes(w http.ResponseWriter, r *http.Request) {
 	for rows.Next() {
 		var item Attribute
 		var inheritable int
-		if err := rows.Scan(&item.ID, &item.NoteID, &item.Kind, &item.Name, &item.Value, &inheritable, &item.Position, &item.CreatedAt, &item.UpdatedAt); err != nil {
+		if err := rows.Scan(&item.ID, &item.NoteID, &item.Name, &item.Value, &inheritable, &item.Position, &item.CreatedAt, &item.UpdatedAt); err != nil {
 			writeError(w, http.StatusInternalServerError, "database_error", "Could not read attributes")
 			return
 		}
@@ -123,7 +136,7 @@ func (s *Server) listInheritedAttributes(w http.ResponseWriter, r *http.Request)
 	}
 
 	listQuery := inheritedAttributesCTE + `
-		SELECT a.id, a.note_id, a.kind, a.name, a.value, a.is_inheritable,
+		SELECT a.id, a.note_id, a.name, a.value, a.is_inheritable,
 		       a.position, a.created_at, a.updated_at, source.title
 		FROM attributes a
 		JOIN ancestors ancestor ON ancestor.note_id = a.note_id
@@ -144,7 +157,7 @@ func (s *Server) listInheritedAttributes(w http.ResponseWriter, r *http.Request)
 		var item InheritedAttribute
 		var inheritable int
 		if err := rows.Scan(
-			&item.ID, &item.NoteID, &item.Kind, &item.Name, &item.Value,
+			&item.ID, &item.NoteID, &item.Name, &item.Value,
 			&inheritable, &item.Position, &item.CreatedAt, &item.UpdatedAt,
 			&item.SourceNoteTitle,
 		); err != nil {
@@ -168,13 +181,10 @@ func (s *Server) createAttribute(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSON(w, r, &req) {
 		return
 	}
-	req.Kind = strings.TrimSpace(req.Kind)
-	if req.Kind == "" {
-		req.Kind = "label"
-	}
 	req.Name = strings.TrimSpace(req.Name)
-	if req.Kind != "label" || req.Name == "" || len(req.Name) > 200 || len(req.Value) > 4000 {
-		writeError(w, http.StatusBadRequest, "invalid_attribute", "Attribute kind, name or value is invalid")
+	req.Value = strings.TrimSpace(req.Value)
+	if !validAttributeValues(req.Name, req.Value) {
+		writeError(w, http.StatusBadRequest, "invalid_attribute", "Attribute name or value is invalid")
 		return
 	}
 
@@ -195,6 +205,22 @@ func (s *Server) createAttribute(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
+	duplicate, err := duplicateTagExists(r.Context(), tx, noteID, req.Name, req.Value, "")
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "database_error", "Could not validate attribute")
+		return
+	}
+	if duplicate {
+		writeError(w, http.StatusConflict, "attribute_exists", "Esta tag já existe nesta nota.")
+		return
+	}
+	var position int64
+	if err := tx.QueryRowContext(r.Context(),
+		`SELECT COALESCE(MAX(position) + 1, 0) FROM attributes WHERE note_id = ?`, noteID,
+	).Scan(&position); err != nil {
+		writeError(w, http.StatusInternalServerError, "database_error", "Could not order attribute")
+		return
+	}
 	id, err := newID()
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "id_error", "Could not generate attribute ID")
@@ -202,15 +228,19 @@ func (s *Server) createAttribute(w http.ResponseWriter, r *http.Request) {
 	}
 	now := time.Now().UTC().Format(time.RFC3339Nano)
 	_, err = tx.ExecContext(r.Context(), `
-		INSERT INTO attributes(id, note_id, kind, name, value, is_inheritable, position, created_at, updated_at)
-		VALUES(?, ?, ?, ?, ?, ?, COALESCE((SELECT MAX(position) + 1 FROM attributes WHERE note_id = ?), 0), ?, ?)`,
-		id, noteID, req.Kind, req.Name, req.Value, boolInt(req.IsInheritable), noteID, now, now)
+		INSERT INTO attributes(id, note_id, name, value, is_inheritable, position, created_at, updated_at)
+		VALUES(?, ?, ?, ?, ?, ?, ?, ?)`,
+		id, noteID, req.Name, req.Value, boolInt(req.IsInheritable), position, now, now)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "database_error", "Could not create attribute")
+		if isUniqueConstraintError(err) {
+			writeError(w, http.StatusConflict, "attribute_exists", "Esta tag já existe nesta nota.")
+		} else {
+			writeError(w, http.StatusInternalServerError, "database_error", "Could not create attribute")
+		}
 		return
 	}
 	// updated_at is also the semantic-index version. Touch it whenever a
-	// label changes so the note's embedding is rebuilt with its new metadata.
+	// local tag changes so the note's embedding is rebuilt with its new metadata.
 	if _, err := tx.ExecContext(r.Context(), `UPDATE notes SET updated_at = ? WHERE id = ?`, now, noteID); err != nil {
 		writeError(w, http.StatusInternalServerError, "database_error", "Could not update note metadata timestamp")
 		return
@@ -220,7 +250,112 @@ func (s *Server) createAttribute(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.indexer.Wake()
-	writeJSON(w, http.StatusCreated, Attribute{ID: id, NoteID: noteID, Kind: req.Kind, Name: req.Name, Value: req.Value, IsInheritable: req.IsInheritable, CreatedAt: now, UpdatedAt: now})
+	writeJSON(w, http.StatusCreated, Attribute{
+		ID: id, NoteID: noteID, Name: req.Name, Value: req.Value,
+		IsInheritable: req.IsInheritable, Position: position, CreatedAt: now, UpdatedAt: now,
+	})
+}
+
+func (s *Server) updateAttribute(w http.ResponseWriter, r *http.Request) {
+	var req updateAttributeRequest
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+	if req.Name == nil && req.Value == nil && req.IsInheritable == nil && req.Position == nil {
+		writeError(w, http.StatusBadRequest, "invalid_attribute", "At least one of name, value, isInheritable or position is required")
+		return
+	}
+	if req.Position != nil && *req.Position < 0 {
+		writeError(w, http.StatusBadRequest, "invalid_attribute", "position must be zero or greater")
+		return
+	}
+
+	tx, err := s.db.BeginTx(r.Context(), nil)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "database_error", "Could not start attribute transaction")
+		return
+	}
+	defer tx.Rollback()
+
+	attributeID := r.PathValue("id")
+	var item Attribute
+	var inheritable int
+	if err := tx.QueryRowContext(r.Context(), `
+		SELECT id, note_id, name, value, is_inheritable, position, created_at, updated_at
+		FROM attributes
+		WHERE id = ?
+	`, attributeID).Scan(
+		&item.ID, &item.NoteID, &item.Name, &item.Value, &inheritable,
+		&item.Position, &item.CreatedAt, &item.UpdatedAt,
+	); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			writeError(w, http.StatusNotFound, "attribute_not_found", "Attribute not found")
+		} else {
+			writeError(w, http.StatusInternalServerError, "database_error", "Could not load attribute")
+		}
+		return
+	}
+	item.IsInheritable = inheritable != 0
+
+	oldName, oldValue := item.Name, item.Value
+	if req.Name != nil {
+		item.Name = strings.TrimSpace(*req.Name)
+	}
+	if req.Value != nil {
+		item.Value = strings.TrimSpace(*req.Value)
+	}
+	if !validAttributeValues(item.Name, item.Value) {
+		writeError(w, http.StatusBadRequest, "invalid_attribute", "Attribute name or value is invalid")
+		return
+	}
+	if req.IsInheritable != nil {
+		item.IsInheritable = *req.IsInheritable
+	}
+	if req.Position != nil {
+		item.Position = *req.Position
+	}
+
+	duplicate, err := duplicateTagExists(r.Context(), tx, item.NoteID, item.Name, item.Value, item.ID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "database_error", "Could not validate attribute")
+		return
+	}
+	if duplicate {
+		writeError(w, http.StatusConflict, "attribute_exists", "Esta tag já existe nesta nota.")
+		return
+	}
+
+	now := time.Now().UTC().Format(time.RFC3339Nano)
+	_, err = tx.ExecContext(r.Context(), `
+		UPDATE attributes
+		SET name = ?, value = ?, is_inheritable = ?, position = ?, updated_at = ?
+		WHERE id = ?
+	`, item.Name, item.Value, boolInt(item.IsInheritable), item.Position, now, attributeID)
+	if err != nil {
+		if isUniqueConstraintError(err) {
+			writeError(w, http.StatusConflict, "attribute_exists", "Esta tag já existe nesta nota.")
+		} else {
+			writeError(w, http.StatusInternalServerError, "database_error", "Could not update attribute")
+		}
+		return
+	}
+	item.UpdatedAt = now
+
+	contentChanged := item.Name != oldName || item.Value != oldValue
+	if contentChanged {
+		if _, err := tx.ExecContext(r.Context(), `UPDATE notes SET updated_at = ? WHERE id = ?`, now, item.NoteID); err != nil {
+			writeError(w, http.StatusInternalServerError, "database_error", "Could not update note metadata timestamp")
+			return
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		writeError(w, http.StatusInternalServerError, "database_error", "Could not save attribute")
+		return
+	}
+	if contentChanged {
+		s.indexer.Wake()
+	}
+	writeJSON(w, http.StatusOK, item)
 }
 
 func (s *Server) deleteAttribute(w http.ResponseWriter, r *http.Request) {
@@ -255,6 +390,43 @@ func (s *Server) deleteAttribute(w http.ResponseWriter, r *http.Request) {
 	}
 	s.indexer.Wake()
 	w.WriteHeader(http.StatusNoContent)
+}
+
+func validAttributeValues(name, value string) bool {
+	return name != "" && len(name) <= maxAttributeNameBytes && len(value) <= maxAttributeValueBytes
+}
+
+func normalizeTagPart(value string) string {
+	return strings.ToLower(strings.TrimSpace(value))
+}
+
+func duplicateTagExists(ctx context.Context, tx *sql.Tx, noteID, name, value, excludeID string) (bool, error) {
+	rows, err := tx.QueryContext(ctx, `SELECT id, name, value FROM attributes WHERE note_id = ?`, noteID)
+	if err != nil {
+		return false, err
+	}
+	defer rows.Close()
+	wantName := normalizeTagPart(name)
+	wantValue := normalizeTagPart(value)
+	for rows.Next() {
+		var id, existingName, existingValue string
+		if err := rows.Scan(&id, &existingName, &existingValue); err != nil {
+			return false, err
+		}
+		if id == excludeID {
+			continue
+		}
+		if normalizeTagPart(existingName) == wantName && normalizeTagPart(existingValue) == wantValue {
+			return true, nil
+		}
+	}
+	return false, rows.Err()
+}
+
+func isUniqueConstraintError(err error) bool {
+	const sqliteConstraintUnique = 2067
+	var sqliteErr *sqlite.Error
+	return errors.As(err, &sqliteErr) && sqliteErr.Code() == sqliteConstraintUnique
 }
 
 func boolInt(value bool) int {

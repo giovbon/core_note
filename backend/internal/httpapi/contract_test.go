@@ -65,7 +65,7 @@ func TestAPIContractResponseShapes(t *testing.T) {
 	noteKeys := []string{"id", "title", "type", "mime", "content", "documentVersion", "createdAt", "updatedAt"}
 	richNoteKeys := append(slices.Clone(noteKeys), "document")
 	attachmentKeys := []string{"id", "noteId", "parentId", "sha256", "fileName", "mediaType", "size", "createdAt"}
-	attributeKeys := []string{"id", "noteId", "kind", "name", "value", "isInheritable", "position", "createdAt", "updatedAt"}
+	attributeKeys := []string{"id", "noteId", "name", "value", "isInheritable", "position", "createdAt", "updatedAt"}
 	treeItemKeys := []string{"branchId", "noteId", "title", "type", "updatedAt", "hasChildren", "hasAttachments", "isCloned"}
 	searchResultKeys := []string{"noteId", "title", "type", "updatedAt", "snippet"}
 
@@ -178,7 +178,28 @@ func TestAPIContractResponseShapes(t *testing.T) {
 	if response.Code != http.StatusCreated {
 		t.Fatalf("create attribute status = %d; body = %s", response.Code, response.Body.String())
 	}
-	assertJSONKeys(t, "create attribute", decodeJSONObject(t, response), attributeKeys...)
+	createdAttribute := decodeJSONObject(t, response)
+	assertJSONKeys(t, "create attribute", createdAttribute, attributeKeys...)
+	attributeID := createdAttribute["id"].(string)
+
+	response = doJSONRequest(t, handler, http.MethodPatch, "/api/attributes/"+attributeID, map[string]any{
+		"value": "v2", "isInheritable": false,
+	})
+	if response.Code != http.StatusOK {
+		t.Fatalf("update attribute status = %d; body = %s", response.Code, response.Body.String())
+	}
+	updatedAttribute := decodeJSONObject(t, response)
+	assertJSONKeys(t, "update attribute", updatedAttribute, attributeKeys...)
+	if updatedAttribute["value"] != "v2" || updatedAttribute["isInheritable"] != false {
+		t.Fatalf("updated attribute = %#v", updatedAttribute)
+	}
+	// Restore the original shape expected by the inherited attribute check below.
+	response = doJSONRequest(t, handler, http.MethodPatch, "/api/attributes/"+attributeID, map[string]any{
+		"value": "v", "isInheritable": true,
+	})
+	if response.Code != http.StatusOK {
+		t.Fatalf("restore attribute status = %d; body = %s", response.Code, response.Body.String())
+	}
 
 	response = doJSONRequest(t, handler, http.MethodGet, "/api/notes/"+parentID+"/attributes", nil)
 	if response.Code != http.StatusOK {

@@ -157,17 +157,17 @@ func (s *Server) hybridSearchCandidatesWithLimit(r *http.Request, parsed parsedS
 	if candidateLimit > hybridMaxCandidateLimit {
 		candidateLimit = hybridMaxCandidateLimit
 	}
-	filterClauses, filterArgs := hybridSearchFilters(parsed)
+	withPrefix, filterClauses, filterArgs := buildSearchFilterClauses(parsed)
 	match := ftsMatchTerms(parsed.Terms)
 
-	textResults, err := s.hybridTextCandidates(r, filterClauses, filterArgs, match, candidateLimit)
+	textResults, err := s.hybridTextCandidates(r, withPrefix, filterClauses, filterArgs, match, candidateLimit)
 	if err != nil {
 		return nil, err
 	}
 
 	semanticResults := make([]semanticSearchCandidate, 0)
 	if semanticReady {
-		semanticResults, err = s.hybridSemanticCandidates(r, filterClauses, filterArgs, queryVector, candidateLimit)
+		semanticResults, err = s.hybridSemanticCandidates(r, withPrefix, filterClauses, filterArgs, queryVector, candidateLimit)
 		if err != nil {
 			return nil, err
 		}
@@ -228,37 +228,7 @@ func (s *Server) hybridSearchCandidatesWithLimit(r *http.Request, parsed parsedS
 	return results, nil
 }
 
-func hybridSearchFilters(parsed parsedSearchQuery) ([]string, []any) {
-	clauses := []string{"n.is_deleted = 0"}
-	args := make([]any, 0, len(parsed.Titles)+len(parsed.Labels)*2+len(parsed.ParentIDs)+len(parsed.InIDs))
-	for _, title := range parsed.Titles {
-		clauses = append(clauses, `LOWER(n.title) LIKE ? ESCAPE '\'`)
-		args = append(args, "%"+escapeLike(strings.ToLower(title))+"%")
-	}
-	for _, label := range parsed.Labels {
-		if label.HasValue {
-			clauses = append(clauses, `EXISTS (SELECT 1 FROM attributes a WHERE a.note_id = n.id AND a.kind = 'label' AND a.name = ? AND a.value = ?)`)
-			args = append(args, label.Name, label.Value)
-		} else {
-			clauses = append(clauses, `EXISTS (SELECT 1 FROM attributes a WHERE a.note_id = n.id AND a.kind = 'label' AND a.name = ?)`)
-			args = append(args, label.Name)
-		}
-	}
-	for _, parentID := range parsed.ParentIDs {
-		clauses = append(clauses, `EXISTS (SELECT 1 FROM branches b WHERE b.child_id = n.id AND b.parent_id = ?)`)
-		args = append(args, parentID)
-	}
-	for _, inID := range parsed.InIDs {
-		clauses = append(clauses, `n.id IN (WITH RECURSIVE subtree(id) AS (
-			SELECT ? UNION
-			SELECT b.child_id FROM branches b JOIN subtree s ON b.parent_id = s.id
-		) SELECT id FROM subtree)`)
-		args = append(args, inID)
-	}
-	return clauses, args
-}
-
-func (s *Server) hybridTextCandidates(r *http.Request, filters []string, filterArgs []any, match string, candidateLimit int) ([]HybridSearchResult, error) {
+func (s *Server) hybridTextCandidates(r *http.Request, withPrefix string, filters []string, filterArgs []any, match string, candidateLimit int) ([]HybridSearchResult, error) {
 	clauses := append([]string{}, filters...)
 	args := append([]any{}, filterArgs...)
 	from := " FROM notes n"
@@ -271,7 +241,7 @@ func (s *Server) hybridTextCandidates(r *http.Request, filters []string, filterA
 		snippetExpr = "snippet(notes_fts, 2, '<mark>', '</mark>', ' … ', 18)"
 		orderBy = "rank, n.title COLLATE NOCASE, n.id"
 	}
-	rows, err := s.db.QueryContext(r.Context(), `
+	rows, err := s.db.QueryContext(r.Context(), withPrefix+`
 		SELECT n.id, n.title, n.type, n.updated_at, `+snippetExpr+from+`
 		WHERE `+strings.Join(clauses, " AND ")+`
 		ORDER BY `+orderBy+`
@@ -302,14 +272,14 @@ func (s *Server) hybridTextCandidates(r *http.Request, filters []string, filterA
 	return results, nil
 }
 
-func (s *Server) hybridSemanticCandidates(r *http.Request, filters []string, filterArgs []any, queryVector []float32, candidateLimit int) ([]semanticSearchCandidate, error) {
+func (s *Server) hybridSemanticCandidates(r *http.Request, withPrefix string, filters []string, filterArgs []any, queryVector []float32, candidateLimit int) ([]semanticSearchCandidate, error) {
 	clauses := append([]string{}, filters...)
 	clauses = append(clauses, "e.model_id = ?", "e.dimensions = ?", "e.note_updated_at = n.updated_at")
 	args := append([]any{}, filterArgs...)
 	args = append(args, semantic.ModelID, semantic.Dimensions)
-	rows, err := s.db.QueryContext(r.Context(), `
+	rows, err := s.db.QueryContext(r.Context(), withPrefix+`
 		SELECT n.id, n.title, n.type, n.updated_at,
-		       EXISTS(SELECT 1 FROM attributes a WHERE a.note_id = n.id AND a.kind = 'label'
+		       EXISTS(SELECT 1 FROM attributes a WHERE a.note_id = n.id
 		              AND (trim(a.name) <> '' OR trim(a.value) <> '')),
 		       e.vector
 		FROM notes n
@@ -321,7 +291,7 @@ func (s *Server) hybridSemanticCandidates(r *http.Request, filters []string, fil
 			END > 0
 			OR EXISTS (
 				SELECT 1 FROM attributes a
-				WHERE a.note_id = n.id AND a.kind = 'label'
+				WHERE a.note_id = n.id
 				  AND (trim(a.name) <> '' OR trim(a.value) <> '')
 			)
 		) AND `+strings.Join(clauses, " AND ")+`

@@ -162,7 +162,7 @@ func TestProcessBatchSkipsEmptyNotesWithoutCallingWorker(t *testing.T) {
 			note_id TEXT PRIMARY KEY, note_updated_at TEXT NOT NULL
 		)`,
 		`CREATE TABLE attributes (
-			id TEXT PRIMARY KEY, note_id TEXT NOT NULL, kind TEXT NOT NULL,
+			id TEXT PRIMARY KEY, note_id TEXT NOT NULL,
 			name TEXT NOT NULL, value TEXT NOT NULL, position INTEGER NOT NULL DEFAULT 0
 		)`,
 	} {
@@ -230,8 +230,8 @@ func TestProcessBatchSkipsEmptyNotesWithoutCallingWorker(t *testing.T) {
 	}
 
 	// A label change also invalidates the previous semantic snapshot.
-	if _, err := db.Exec(`INSERT INTO attributes(id, note_id, kind, name, value, position)
-		VALUES('label-1', 'empty', 'label', 'assunto', 'infraestrutura', 0)`); err != nil {
+	if _, err := db.Exec(`INSERT INTO attributes(id, note_id, name, value, position)
+		VALUES('label-1', 'empty', 'assunto', 'infraestrutura', 0)`); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := db.Exec(`UPDATE notes SET updated_at = '2025-01-04' WHERE id = 'empty'`); err != nil {

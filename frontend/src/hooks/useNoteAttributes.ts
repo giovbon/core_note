@@ -1,5 +1,5 @@
 import { createSignal, type Accessor, type Setter } from "solid-js";
-import { api, type Attribute, type InheritedAttribute, type Note, type SuggestedTag } from "../api";
+import { api, type Attribute, type AttributeUpdate, type InheritedAttribute, type Note, type SuggestedTag } from "../api";
 
 interface NoteAttributesDependencies {
   note: Accessor<Note | null>;
@@ -21,53 +21,42 @@ export function createNoteAttributes(deps: NoteAttributesDependencies) {
     event.preventDefault();
     const current = note();
     const name = attributeName().trim();
-    const rawValue = attributeValue().trim();
+    const value = attributeValue().trim();
     if (!current || !name) return;
 
-    const isTagsAttribute = name.toLocaleLowerCase() === "tags";
-    const values = isTagsAttribute
-      ? rawValue.split(",").map((value) => value.trim()).filter((value, index, items) =>
-          value !== "" && items.findIndex((item) => item.toLocaleLowerCase() === value.toLocaleLowerCase()) === index,
-        )
-      : [rawValue];
-
-    if (isTagsAttribute && values.length === 0) return;
-
-    const created: Attribute[] = [];
     try {
-      for (const value of values) {
-        const duplicate = isTagsAttribute && attributes().some((item) =>
-          item.name.trim().toLocaleLowerCase() === name.toLocaleLowerCase() &&
-          item.value.trim().toLocaleLowerCase() === value.toLocaleLowerCase(),
-        );
-        if (duplicate) continue;
-        created.push(await api.createAttribute(current.id, {
-          name,
-          value,
-          isInheritable: attributeInheritable(),
-        }));
-      }
-
-      if (selectedId() === current.id && created.length > 0) {
-        setAttributes((items) => [...items, ...created]);
-        loadNoteRecommendations(current.id);
-      }
-      if (created.length === 0 && isTagsAttribute) {
-        setMessage("Todas as tags informadas já existem");
-      } else {
-        setAttributeName("");
-        setAttributeValue("");
-        setAttributeInheritable(false);
-        setMessage(isTagsAttribute
-          ? `${created.length} tag(s) adicionada(s)`
-          : "Atributo adicionado");
-      }
-    } catch (error) {
+      const created = await api.createAttribute(current.id, {
+        name,
+        value,
+        isInheritable: attributeInheritable(),
+      });
       if (selectedId() === current.id) {
-        if (created.length > 0) setAttributes((items) => [...items, ...created]);
+        setAttributes((items) => [...items, created]);
         loadNoteRecommendations(current.id);
       }
-      setMessage(error instanceof Error ? error.message : "Não foi possível adicionar o atributo");
+      setAttributeName("");
+      setAttributeValue("");
+      setAttributeInheritable(false);
+      setMessage("Tag adicionada");
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Não foi possível adicionar a tag");
+    }
+  }
+
+  async function updateAttribute(attributeId: string, input: AttributeUpdate): Promise<boolean> {
+    try {
+      const updated = await api.updateAttribute(attributeId, input);
+      if (selectedId() === updated.noteId) {
+        setAttributes((items) => items.map((item) => item.id === attributeId ? updated : item));
+        if (input.name !== undefined || input.value !== undefined) {
+          loadNoteRecommendations(updated.noteId);
+        }
+      }
+      setMessage("Tag atualizada");
+      return true;
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Não foi possível atualizar a tag");
+      return false;
     }
   }
 
@@ -77,9 +66,9 @@ export function createNoteAttributes(deps: NoteAttributesDependencies) {
       setAttributes((items) => items.filter((item) => item.id !== attributeId));
       const currentId = selectedId();
       if (currentId) loadNoteRecommendations(currentId);
-      setMessage("Atributo removido");
+      setMessage("Tag removida");
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : "Não foi possível remover o atributo");
+      setMessage(error instanceof Error ? error.message : "Não foi possível remover a tag");
     }
   }
 
@@ -116,6 +105,7 @@ export function createNoteAttributes(deps: NoteAttributesDependencies) {
     attributeInheritable,
     setAttributeInheritable,
     addAttribute,
+    updateAttribute,
     removeAttribute,
     addSuggestedTag,
   };

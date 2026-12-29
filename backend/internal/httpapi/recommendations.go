@@ -62,7 +62,7 @@ func (s *Server) noteRecommendations(w http.ResponseWriter, r *http.Request) {
 	var hasLabels bool
 	err := s.db.QueryRowContext(r.Context(),
 		`SELECT n.type, n.content,
-		        EXISTS(SELECT 1 FROM attributes a WHERE a.note_id = n.id AND a.kind = 'label'
+		        EXISTS(SELECT 1 FROM attributes a WHERE a.note_id = n.id
 		               AND (trim(a.name) <> '' OR trim(a.value) <> ''))
 		 FROM notes n WHERE n.id = ? AND n.is_deleted = 0`, noteID,
 	).Scan(&noteType, &noteContent, &hasLabels)
@@ -139,7 +139,7 @@ func (s *Server) noteRecommendations(w http.ResponseWriter, r *http.Request) {
 
 	rows, err := s.db.QueryContext(r.Context(), `
 		SELECT n.id, n.title, n.type, n.content,
-		       EXISTS(SELECT 1 FROM attributes a WHERE a.note_id = n.id AND a.kind = 'label'
+		       EXISTS(SELECT 1 FROM attributes a WHERE a.note_id = n.id
 		              AND (trim(a.name) <> '' OR trim(a.value) <> '')),
 		       e.vector
 		FROM notes n
@@ -229,7 +229,7 @@ func sourceSimilarity(related []scoredRelatedNote, noteID string, limit int) flo
 func (s *Server) countIndexedNotes(r *http.Request) int {
 	rows, err := s.db.QueryContext(r.Context(), `
 		SELECT n.type, n.content,
-		       EXISTS(SELECT 1 FROM attributes a WHERE a.note_id = n.id AND a.kind = 'label'
+		       EXISTS(SELECT 1 FROM attributes a WHERE a.note_id = n.id
 		              AND (trim(a.name) <> '' OR trim(a.value) <> ''))
 		FROM note_embeddings e
 		JOIN notes n ON n.id = e.note_id
@@ -271,7 +271,7 @@ func (s *Server) suggestTagsFromRelated(r *http.Request, noteID string, related 
 	}
 
 	currentRows, err := s.db.QueryContext(r.Context(),
-		`SELECT name, value FROM attributes WHERE note_id = ? AND kind = 'label'`, noteID)
+		`SELECT name, value FROM attributes WHERE note_id = ?`, noteID)
 	if err != nil {
 		return nil, err
 	}
@@ -300,7 +300,7 @@ func (s *Server) suggestTagsFromRelated(r *http.Request, noteID string, related 
 		args = append(args, id)
 	}
 	rows, err := s.db.QueryContext(r.Context(),
-		`SELECT note_id, name, value FROM attributes WHERE kind = 'label' AND note_id IN (`+placeholders+`)`,
+		`SELECT note_id, name, value FROM attributes WHERE note_id IN (`+placeholders+`)`,
 		args...)
 	if err != nil {
 		return nil, err

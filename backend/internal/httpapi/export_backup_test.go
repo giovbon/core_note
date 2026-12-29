@@ -138,7 +138,7 @@ func TestPortableExportIncludesMarkdownNotesAndAttachments(t *testing.T) {
 	handler := NewWithBlobDir(db, nil, blobDir)
 	parent := createTestNote(t, handler, "Parent", nil)
 	child := createTestNote(t, handler, "Exported child", &parent.ID)
-	createInheritedTestAttribute(t, handler, parent.ID, "label", "project", "export", true)
+	createInheritedTestAttribute(t, handler, parent.ID, "project", "export", true)
 
 	uploaded := uploadAttachmentForTest(t, handler, child.ID, "data.txt", []byte("portable data"))
 	if uploaded.Code != http.StatusCreated {

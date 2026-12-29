@@ -216,7 +216,7 @@ func TestDeleteNoteMovesToLimboKeepingRelatedData(t *testing.T) {
 
 	parent := createTestNote(t, handler, "Excluir para o Limbo", nil)
 	child := createTestNote(t, handler, "Filha excluída junto", &parent.ID)
-	createInheritedTestAttribute(t, handler, parent.ID, "label", "status", "draft", false)
+	createInheritedTestAttribute(t, handler, parent.ID, "status", "draft", false)
 	if response := doJSONRequest(t, handler, http.MethodPut, "/api/notes/"+parent.ID+"/view", map[string]string{"view": "list"}); response.Code != http.StatusOK {
 		t.Fatalf("set view status = %d; body = %s", response.Code, response.Body.String())
 	}

@@ -132,9 +132,9 @@ func TestSearchOperatorsFilterByTitleLabelParentAndSubtree(t *testing.T) {
 	child := createTestNote(t, handler, "Rascunho Filho", &root.ID)
 	grandchild := createTestNote(t, handler, "Neto", &child.ID)
 	other := createTestNote(t, handler, "Outro projeto", nil)
-	createInheritedTestAttribute(t, handler, child.ID, "label", "status", "draft", false)
-	createInheritedTestAttribute(t, handler, grandchild.ID, "label", "status", "draft", false)
-	createInheritedTestAttribute(t, handler, other.ID, "label", "status", "done", false)
+	createInheritedTestAttribute(t, handler, child.ID, "status", "draft", false)
+	createInheritedTestAttribute(t, handler, grandchild.ID, "status", "draft", false)
+	createInheritedTestAttribute(t, handler, other.ID, "status", "done", false)
 
 	search := func(query string) []SearchResult {
 		t.Helper()
@@ -186,6 +186,70 @@ func TestSearchOperatorsFilterByTitleLabelParentAndSubtree(t *testing.T) {
 		if errorBody["code"] != "invalid_search" {
 			t.Fatalf("search %q error code = %v, want invalid_search", query, errorBody["code"])
 		}
+	}
+}
+
+func TestSearchLabelFilterIncludesInheritedTagsAndSupportsLocalOnly(t *testing.T) {
+	db, err := database.Open(filepath.Join(t.TempDir(), "search-inherited-labels.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	handler := New(db, fstest.MapFS{})
+
+	root := createTestNote(t, handler, "Project root", nil)
+	child := createTestNote(t, handler, "Project child", &root.ID)
+	grandchild := createTestNote(t, handler, "Project grandchild", &child.ID)
+	other := createTestNote(t, handler, "Other root", nil)
+	createTestNote(t, handler, "Unrelated", nil)
+
+	createInheritedTestAttribute(t, handler, root.ID, "project", "alpha", true)
+	createInheritedTestAttribute(t, handler, root.ID, "private", "no", false)
+	createInheritedTestAttribute(t, handler, other.ID, "project", "alpha", false)
+
+	searchIDs := func(path string, hybrid bool) []string {
+		t.Helper()
+		response := doJSONRequest(t, handler, http.MethodGet, path, nil)
+		if response.Code != http.StatusOK {
+			t.Fatalf("GET %s status = %d; body = %s", path, response.Code, response.Body.String())
+		}
+		var results []SearchResult
+		if hybrid {
+			var payload HybridSearchResponse
+			if err := json.Unmarshal(response.Body.Bytes(), &payload); err != nil {
+				t.Fatalf("decode %s: %v", path, err)
+			}
+			for _, item := range payload.Results {
+				results = append(results, SearchResult{NoteID: item.NoteID})
+			}
+		} else if err := json.Unmarshal(response.Body.Bytes(), &results); err != nil {
+			t.Fatalf("decode %s: %v", path, err)
+		}
+		ids := make([]string, 0, len(results))
+		for _, item := range results {
+			ids = append(ids, item.NoteID)
+		}
+		sort.Strings(ids)
+		return ids
+	}
+	assertIDs := func(query string, want ...string) {
+		t.Helper()
+		sort.Strings(want)
+		if got := searchIDs("/api/search?q="+url.QueryEscape(query), false); !slices.Equal(got, want) {
+			t.Fatalf("search %q returned %v, want %v", query, got, want)
+		}
+		if got := searchIDs("/api/search/hybrid?q="+url.QueryEscape(query), true); !slices.Equal(got, want) {
+			t.Fatalf("hybrid search %q returned %v, want %v", query, got, want)
+		}
+	}
+
+	assertIDs("label:project=alpha", root.ID, child.ID, grandchild.ID, other.ID)
+	assertIDs("local-label:project=alpha", root.ID, other.ID)
+	assertIDs("label:project", root.ID, child.ID, grandchild.ID, other.ID)
+	assertIDs("local-label:project", root.ID, other.ID)
+	assertIDs("label:private=no", root.ID)
+	if got := searchIDs("/api/search?q="+url.QueryEscape("label:project=alpha title:grandchild"), false); !slices.Equal(got, []string{grandchild.ID}) {
+		t.Fatalf("combined inherited filter = %v, want %v", got, []string{grandchild.ID})
 	}
 }
 

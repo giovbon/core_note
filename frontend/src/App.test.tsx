@@ -33,6 +33,7 @@ vi.mock("./api", async (importOriginal) => {
       createBranch: vi.fn(),
       deleteBranch: vi.fn(),
       createAttribute: vi.fn(),
+      updateAttribute: vi.fn(),
       deleteAttribute: vi.fn(),
       search: vi.fn(),
       hybridSearch: vi.fn(),

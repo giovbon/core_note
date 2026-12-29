@@ -22,6 +22,7 @@ type searchLabelFilter struct {
 	Name     string
 	Value    string
 	HasValue bool
+	Local    bool
 }
 
 type parsedSearchQuery struct {
@@ -38,7 +39,7 @@ func (q parsedSearchQuery) empty() bool {
 
 func isSearchOperator(key string) bool {
 	switch strings.ToLower(key) {
-	case "title", "label", "parent", "in":
+	case "title", "label", "local-label", "parent", "in":
 		return true
 	default:
 		return false
@@ -86,12 +87,15 @@ func parseSearchQuery(raw string) (parsedSearchQuery, error) {
 		switch strings.ToLower(key) {
 		case "title":
 			parsed.Titles = append(parsed.Titles, value)
-		case "label":
+		case "label", "local-label":
 			name, labelValue, hasValue := strings.Cut(value, "=")
 			if name == "" {
 				return parsed, fmt.Errorf("label filter requires a label name")
 			}
-			parsed.Labels = append(parsed.Labels, searchLabelFilter{Name: name, Value: labelValue, HasValue: hasValue})
+			parsed.Labels = append(parsed.Labels, searchLabelFilter{
+				Name: name, Value: labelValue, HasValue: hasValue,
+				Local: strings.ToLower(key) == "local-label",
+			})
 		case "parent":
 			if !validNoteID(value) {
 				return parsed, fmt.Errorf("parent filter requires a valid note ID")
@@ -105,6 +109,77 @@ func parseSearchQuery(raw string) (parsedSearchQuery, error) {
 		}
 	}
 	return parsed, nil
+}
+
+// active_ancestors maps every active note to each of its active ancestors,
+// including all paths of notes with multiple parents. It is only included in
+// queries that filter by inherited tags.
+const searchAncestorsCTE = `WITH RECURSIVE active_ancestors(note_id, ancestor_id) AS (
+	SELECT b.child_id, b.parent_id
+	FROM branches b
+	JOIN notes child ON child.id = b.child_id AND child.is_deleted = 0
+	JOIN notes parent ON parent.id = b.parent_id AND parent.is_deleted = 0
+	WHERE b.parent_id IS NOT NULL
+	UNION
+	SELECT aa.note_id, b.parent_id
+	FROM active_ancestors aa
+	JOIN branches b ON b.child_id = aa.ancestor_id
+	JOIN notes child ON child.id = b.child_id AND child.is_deleted = 0
+	JOIN notes parent ON parent.id = b.parent_id AND parent.is_deleted = 0
+	WHERE b.parent_id IS NOT NULL
+) `
+
+// buildSearchFilterClauses builds the structured filters shared by the plain
+// and hybrid search endpoints. Tag filters include inherited tags by default;
+// local-label restricts the match to tags owned by the note itself.
+func buildSearchFilterClauses(parsed parsedSearchQuery) (string, []string, []any) {
+	clauses := []string{"n.is_deleted = 0"}
+	args := make([]any, 0, len(parsed.Titles)+len(parsed.Labels)*4+len(parsed.ParentIDs)+len(parsed.InIDs))
+	usesAncestors := false
+	for _, title := range parsed.Titles {
+		clauses = append(clauses, `LOWER(n.title) LIKE ? ESCAPE '\'`)
+		args = append(args, "%"+escapeLike(strings.ToLower(title))+"%")
+	}
+	for _, label := range parsed.Labels {
+		if label.Local {
+			if label.HasValue {
+				clauses = append(clauses, `EXISTS (SELECT 1 FROM attributes a WHERE a.note_id = n.id AND a.name = ? AND a.value = ?)`)
+				args = append(args, label.Name, label.Value)
+			} else {
+				clauses = append(clauses, `EXISTS (SELECT 1 FROM attributes a WHERE a.note_id = n.id AND a.name = ?)`)
+				args = append(args, label.Name)
+			}
+			continue
+		}
+		usesAncestors = true
+		if label.HasValue {
+			clauses = append(clauses, `(EXISTS (SELECT 1 FROM attributes a WHERE a.note_id = n.id AND a.name = ? AND a.value = ?)
+				OR EXISTS (SELECT 1 FROM active_ancestors aa JOIN attributes a ON a.note_id = aa.ancestor_id AND a.is_inheritable = 1
+				           WHERE aa.note_id = n.id AND a.name = ? AND a.value = ?))`)
+			args = append(args, label.Name, label.Value, label.Name, label.Value)
+		} else {
+			clauses = append(clauses, `(EXISTS (SELECT 1 FROM attributes a WHERE a.note_id = n.id AND a.name = ?)
+				OR EXISTS (SELECT 1 FROM active_ancestors aa JOIN attributes a ON a.note_id = aa.ancestor_id AND a.is_inheritable = 1
+				           WHERE aa.note_id = n.id AND a.name = ?))`)
+			args = append(args, label.Name, label.Name)
+		}
+	}
+	for _, parentID := range parsed.ParentIDs {
+		clauses = append(clauses, `EXISTS (SELECT 1 FROM branches b WHERE b.child_id = n.id AND b.parent_id = ?)`)
+		args = append(args, parentID)
+	}
+	for _, inID := range parsed.InIDs {
+		clauses = append(clauses, `n.id IN (WITH RECURSIVE subtree(id) AS (
+			SELECT ? UNION
+			SELECT b.child_id FROM branches b JOIN subtree s ON b.parent_id = s.id
+		) SELECT id FROM subtree)`)
+		args = append(args, inID)
+	}
+	prefix := ""
+	if usesAncestors {
+		prefix = searchAncestorsCTE
+	}
+	return prefix, clauses, args
 }
 
 func (s *Server) search(w http.ResponseWriter, r *http.Request) {
@@ -130,43 +205,21 @@ func (s *Server) search(w http.ResponseWriter, r *http.Request) {
 	}
 
 	match := ftsMatchTerms(parsed.Terms)
-	clauses := make([]string, 0, 2+len(parsed.Titles)+len(parsed.Labels)+len(parsed.ParentIDs)+len(parsed.InIDs))
-	args := make([]any, 0, len(parsed.Terms)+len(parsed.Titles)+len(parsed.Labels)*2+len(parsed.ParentIDs)+len(parsed.InIDs))
+	withPrefix, filterClauses, filterArgs := buildSearchFilterClauses(parsed)
+	clauses := make([]string, 0, 1+len(filterClauses))
+	args := make([]any, 0, 1+len(filterArgs))
 	from := " FROM notes n"
 	if match != "" {
 		from = " FROM notes_fts JOIN notes n ON n.id = notes_fts.note_id"
 		clauses = append(clauses, "notes_fts MATCH ?")
 		args = append(args, match)
 	}
-	clauses = append(clauses, "n.is_deleted = 0")
-	for _, title := range parsed.Titles {
-		clauses = append(clauses, `LOWER(n.title) LIKE ? ESCAPE '\'`)
-		args = append(args, "%"+escapeLike(strings.ToLower(title))+"%")
-	}
-	for _, label := range parsed.Labels {
-		if label.HasValue {
-			clauses = append(clauses, `EXISTS (SELECT 1 FROM attributes a WHERE a.note_id = n.id AND a.kind = 'label' AND a.name = ? AND a.value = ?)`)
-			args = append(args, label.Name, label.Value)
-		} else {
-			clauses = append(clauses, `EXISTS (SELECT 1 FROM attributes a WHERE a.note_id = n.id AND a.kind = 'label' AND a.name = ?)`)
-			args = append(args, label.Name)
-		}
-	}
-	for _, parentID := range parsed.ParentIDs {
-		clauses = append(clauses, `EXISTS (SELECT 1 FROM branches b WHERE b.child_id = n.id AND b.parent_id = ?)`)
-		args = append(args, parentID)
-	}
-	for _, inID := range parsed.InIDs {
-		clauses = append(clauses, `n.id IN (WITH RECURSIVE subtree(id) AS (
-			SELECT ? UNION
-			SELECT b.child_id FROM branches b JOIN subtree s ON b.parent_id = s.id
-		) SELECT id FROM subtree)`)
-		args = append(args, inID)
-	}
+	clauses = append(clauses, filterClauses...)
+	args = append(args, filterArgs...)
 	where := " WHERE " + strings.Join(clauses, " AND ")
 
 	var total int64
-	if err := s.db.QueryRowContext(r.Context(), "SELECT COUNT(*)"+from+where, args...).Scan(&total); err != nil {
+	if err := s.db.QueryRowContext(r.Context(), withPrefix+"SELECT COUNT(*)"+from+where, args...).Scan(&total); err != nil {
 		slog.Error("search count failed", "error", err)
 		writeError(w, http.StatusInternalServerError, "database_error", "Could not execute search")
 		return
@@ -179,7 +232,7 @@ func (s *Server) search(w http.ResponseWriter, r *http.Request) {
 		orderBy = "rank, n.title COLLATE NOCASE, n.id"
 	}
 	resultArgs := append(append([]any{}, args...), page.Limit, page.Offset)
-	rows, err := s.db.QueryContext(r.Context(), `
+	rows, err := s.db.QueryContext(r.Context(), withPrefix+`
 		SELECT n.id, n.title, n.type, n.updated_at, `+snippetExpr+from+where+`
 		ORDER BY `+orderBy+`
 		LIMIT ? OFFSET ?

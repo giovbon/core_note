@@ -450,7 +450,6 @@ test("banco em schema legado é migrado na inicialização sem perder dados", as
     expect(attributesResponse.body).toEqual([
       expect.objectContaining({
         id: fixture.attributeId,
-        kind: "label",
         name: "status",
         value: "legacy",
         isInheritable: true,

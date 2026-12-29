@@ -144,7 +144,7 @@ func openIndexerTestDB(t testing.TB) *sql.DB {
 			note_id TEXT PRIMARY KEY, note_updated_at TEXT NOT NULL
 		)`,
 		`CREATE TABLE attributes (
-			id TEXT PRIMARY KEY, note_id TEXT NOT NULL, kind TEXT NOT NULL,
+			id TEXT PRIMARY KEY, note_id TEXT NOT NULL,
 			name TEXT NOT NULL, value TEXT NOT NULL, position INTEGER NOT NULL DEFAULT 0
 		)`,
 	} {

@@ -1,6 +1,6 @@
 import type { Accessor } from "solid-js";
-import { For, Show } from "solid-js";
-import type { Attribute, InheritedAttribute, Note, NoteRecommendations, SearchResult, SuggestedTag } from "../api";
+import { createSignal, For, Show } from "solid-js";
+import type { Attribute, AttributeUpdate, InheritedAttribute, Note, NoteRecommendations, SearchResult, SuggestedTag } from "../api";
 import { Icon } from "./Icons";
 
 interface InspectorProps {
@@ -16,6 +16,7 @@ interface InspectorProps {
   attributeInheritable: Accessor<boolean>;
   setAttributeInheritable: (value: boolean) => void;
   onAddAttribute: (event: SubmitEvent) => void;
+  onUpdateAttribute: (id: string, input: AttributeUpdate) => Promise<boolean>;
   onRemoveAttribute: (id: string) => void;
   recommendations: Accessor<NoteRecommendations | null>;
   recommendationError: Accessor<string>;
@@ -33,6 +34,38 @@ interface InspectorProps {
 }
 
 export default function Inspector(props: InspectorProps) {
+  const [editingId, setEditingId] = createSignal<string | null>(null);
+  const [editName, setEditName] = createSignal("");
+  const [editValue, setEditValue] = createSignal("");
+  const [editInheritable, setEditInheritable] = createSignal(false);
+  const [savingEdit, setSavingEdit] = createSignal(false);
+
+  function startEdit(attribute: Attribute) {
+    setEditingId(attribute.id);
+    setEditName(attribute.name);
+    setEditValue(attribute.value);
+    setEditInheritable(attribute.isInheritable);
+  }
+
+  function cancelEdit() {
+    setEditingId(null);
+    setSavingEdit(false);
+  }
+
+  async function saveEdit(event: SubmitEvent, attributeID: string) {
+    event.preventDefault();
+    const name = editName().trim();
+    if (!name) return;
+    setSavingEdit(true);
+    const saved = await props.onUpdateAttribute(attributeID, {
+      name,
+      value: editValue().trim(),
+      isInheritable: editInheritable(),
+    });
+    setSavingEdit(false);
+    if (saved) setEditingId(null);
+  }
+
   return (
     <Show when={props.mainView() === "note" && props.inspectorOpen() && props.note()}>
       <aside class="inspector" aria-label="Detalhes da nota">
@@ -48,36 +81,68 @@ export default function Inspector(props: InspectorProps) {
         <div class="inspector-scroll">
           <section class="inspector-section attributes-panel">
             <div class="attributes-heading">
-              <span>Atributos</span>
+              <span>Tags</span>
               <span class="attribute-count">{props.attributes().length}</span>
             </div>
-            <Show when={props.attributes().length > 0} fallback={<p class="attributes-empty">Nenhum atributo nesta nota.</p>}>
+            <Show when={props.attributes().length > 0} fallback={<p class="attributes-empty">Nenhuma tag nesta nota.</p>}>
               <div class="attribute-list">
                 <For each={props.attributes()}>
                   {(attribute) => (
-                    <div class="attribute-chip">
-                      <strong>{attribute.name}</strong>
-                      <Show when={attribute.value}><span class="attribute-value">{attribute.value}</span></Show>
-                      <Show when={attribute.isInheritable}><span class="attribute-inheritable" title="Herdável">↳</span></Show>
-                      <button type="button" class="attribute-remove" title="Remover atributo" aria-label="Remover atributo" onClick={() => props.onRemoveAttribute(attribute.id)}>
-                        <Icon name="x" size={12} />
-                      </button>
-                    </div>
+                    <Show
+                      when={editingId() === attribute.id}
+                      fallback={(
+                        <div class="attribute-chip">
+                          <strong>{attribute.name}</strong>
+                          <Show when={attribute.value}><span class="attribute-value">{attribute.value}</span></Show>
+                          <button
+                            type="button"
+                            class={attribute.isInheritable ? "attribute-inheritable-toggle active" : "attribute-inheritable-toggle"}
+                            title={attribute.isInheritable ? "Não herdar para descendentes" : "Herdar para descendentes"}
+                            aria-label={attribute.isInheritable ? `Desativar herança de ${attribute.name}` : `Herdar ${attribute.name} para descendentes`}
+                            aria-pressed={attribute.isInheritable ? "true" : "false"}
+                            onClick={() => void props.onUpdateAttribute(attribute.id, { isInheritable: !attribute.isInheritable })}
+                          >
+                            ↳
+                          </button>
+                          <button type="button" class="attribute-edit" title="Editar tag" aria-label="Editar tag" onClick={() => startEdit(attribute)}>
+                            <Icon name="edit" size={12} />
+                          </button>
+                          <button type="button" class="attribute-remove" title="Remover tag" aria-label="Remover tag" onClick={() => props.onRemoveAttribute(attribute.id)}>
+                            <Icon name="x" size={12} />
+                          </button>
+                        </div>
+                      )}
+                    >
+                      <form class="attribute-edit-form" onSubmit={(event) => void saveEdit(event, attribute.id)}>
+                        <div class="attribute-form-row">
+                          <input class="ds-input" aria-label="Nome da tag" placeholder="Nome" value={editName()} onInput={(event) => setEditName(event.currentTarget.value)} />
+                          <input class="ds-input" aria-label="Valor da tag" placeholder="Valor (opcional)" value={editValue()} onInput={(event) => setEditValue(event.currentTarget.value)} />
+                        </div>
+                        <div class="attribute-form-row">
+                          <label class="attribute-inherit-option">
+                            <input type="checkbox" checked={editInheritable()} onChange={(event) => setEditInheritable(event.currentTarget.checked)} />
+                            Herdar para descendentes
+                          </label>
+                          <button class="button button-ghost" type="submit" disabled={savingEdit() || !editName().trim()}>Salvar</button>
+                          <button class="button button-ghost" type="button" onClick={cancelEdit}>Cancelar</button>
+                        </div>
+                      </form>
+                    </Show>
                   )}
                 </For>
               </div>
             </Show>
             <form class="attribute-form" onSubmit={props.onAddAttribute}>
               <div class="attribute-form-row">
-                <input class="ds-input" aria-label="Nome do atributo" placeholder="Nome" value={props.attributeName()} onInput={(event) => props.setAttributeName(event.currentTarget.value)} />
+                <input class="ds-input" aria-label="Nome da tag" placeholder="Nome" value={props.attributeName()} onInput={(event) => props.setAttributeName(event.currentTarget.value)} />
               </div>
               <div class="attribute-form-row">
-                <input class="ds-input" aria-label="Valor do atributo" placeholder="Valor (opcional)" value={props.attributeValue()} onInput={(event) => props.setAttributeValue(event.currentTarget.value)} />
+                <input class="ds-input" aria-label="Valor da tag" placeholder="Valor (opcional)" value={props.attributeValue()} onInput={(event) => props.setAttributeValue(event.currentTarget.value)} />
                 <button class="button button-ghost" type="submit" disabled={!props.attributeName().trim()}>Adicionar</button>
               </div>
               <label class="attribute-inherit-option">
                 <input type="checkbox" checked={props.attributeInheritable()} onChange={(event) => props.setAttributeInheritable(event.currentTarget.checked)} />
-                Herdável para descendentes
+                Herdar para descendentes
               </label>
             </form>
           </section>
@@ -139,13 +204,13 @@ export default function Inspector(props: InspectorProps) {
 
           <section class="inspector-section">
             <div class="attributes-heading">
-              <span>Herdados dos ancestrais</span>
+              <span>Tags herdadas</span>
               <span class="attribute-count">{props.inheritedAttributes().length}</span>
             </div>
             <Show when={props.inheritedAttributeError()}>
               <p class="attributes-empty">{props.inheritedAttributeError()}</p>
             </Show>
-            <Show when={props.inheritedAttributes().length > 0} fallback={<p class="attributes-empty">Nenhum atributo herdável nos ancestrais.</p>}>
+            <Show when={props.inheritedAttributes().length > 0} fallback={<p class="attributes-empty">Nenhuma tag herdável nos ancestrais.</p>}>
               <div class="attribute-list">
                 <For each={props.inheritedAttributes()}>
                   {(attribute) => (

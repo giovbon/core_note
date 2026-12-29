@@ -77,7 +77,7 @@ func TestHybridSemanticCandidatesKeepsOnlyBestThousand(t *testing.T) {
 
 	request := httptest.NewRequest("GET", "/api/search/hybrid?q=needle", nil)
 	server := &Server{db: db}
-	candidates, err := server.hybridSemanticCandidates(request, []string{"n.is_deleted = 0"}, nil, queryVector, hybridCandidateLimit)
+	candidates, err := server.hybridSemanticCandidates(request, "", []string{"n.is_deleted = 0"}, nil, queryVector, hybridCandidateLimit)
 	if err != nil {
 		t.Fatal(err)
 	}

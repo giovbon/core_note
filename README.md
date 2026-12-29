@@ -133,12 +133,12 @@ Defina a variável no ambiente do serviço (por exemplo, em um arquivo de ambien
 - Vincular a nota aberta em outro local (clone por referência, sem duplicar o conteúdo).
 - Desvincular uma localização de uma nota clonada sem apagar a nota; a API impede remover a última localização e a interface só oferece a ação quando a nota tem mais de uma localização.
 - Impedir ciclos na hierarquia.
-- Criar, listar e remover atributos `label`; aplicar herança dos ancestrais ativos e exibir os herdados como somente leitura, com indicação da nota de origem em um painel de detalhes.
+- Criar, listar, editar e remover tags (nome, valor opcional e herança opcional); tags são únicas por nota sem diferenciar maiúsculas/minúsculas, a herança dos ancestrais ativos é calculada na leitura e as herdadas aparecem como somente leitura, com indicação da nota de origem em um painel de detalhes.
 - Anexar, baixar e remover arquivos; o limite padrão é 16 MiB e pode ser configurado entre 1 e 1.024 MiB; cada anexo comum aparece na árvore como uma nota de arquivo independente, com visualização própria (imagens e PDFs são exibidos dentro da interface) e pode ser arrastado para qualquer outra nota ou para a raiz; conteúdos idênticos compartilham blobs SHA-256 entre notas. Em PDFs, o cabeçalho com título e metadados pode ser recolhido para ampliar o conteúdo, e o estado escolhido é lembrado no navegador.
 - Links internos no editor rico: digite `[[` para abrir a lista de notas e filtrar pelo título enquanto escreve; setas navegam, Enter insere e Esc fecha. Quando o título digitado ainda não existe, o popup oferece **Criar nota** e insere o vínculo com a nova nota. Também é possível aplicar o link ao texto selecionado, e o painel de detalhes lista os **links de saída** da nota. Ao renomear uma nota, o texto dos links internos que apontam para ela é atualizado nos documentos salvos.
 - Baixar backup ZIP consistente com snapshot SQLite e blobs ou exportação portátil Markdown com um arquivo por nota ativa, links internos, tabelas, listas e anexos.
 - Excluir uma nota move a nota e todas as suas subnotas para o **Limbo**, preservando a hierarquia, atributos e anexos. O Limbo aparece como uma aba na barra lateral, com árvore expansível e restauração da nota sozinha ou da nota com toda a hierarquia. Em **Configurações → Limbo** define-se por quantos dias as notas ficam retidas antes da exclusão definitiva (padrão: 7 dias); ao expirar, a exclusão física remove os dados relacionados, o índice FTS e os blobs sem outras referências.
-- Pesquisa textual FTS5 por título e conteúdo, combinável com filtros por operador: `title:termo`, `label:nome=valor` (ou `label:nome` para presença), `parent:<id>` (filhos diretos), `in:<id>` (nota e descendentes) e valores entre aspas (`title:"termo exato"`). Documentos ricos mantêm uma projeção textual para indexação.
+- Pesquisa textual FTS5 por título e conteúdo, combinável com filtros por operador: `title:termo`, `label:nome=valor` (ou `label:nome` para presença; inclui tags herdadas), `local-label:nome=valor` (somente tags da própria nota), `parent:<id>` (filhos diretos), `in:<id>` (nota e descendentes) e valores entre aspas (`title:"termo exato"`). Documentos ricos mantêm uma projeção textual para indexação.
 - Editor rico para notas de texto com parágrafos, títulos, negrito, itálico, tachado, imagens inline (botão, colagem ou arrastar e soltar), código em linha/bloco, listas, citações e linha horizontal; a barra de formatação é inline e aparece só com texto selecionado; autossalvamento e controle de conflito preservados.
 - Editor de código com numeração de linhas, destaque de sintaxe para JavaScript, TypeScript, Python, Go, JSON, HTML, CSS, SQL e YAML, além de seleção manual de linguagem; conteúdo continua em texto simples e ocupa toda a área disponível do editor.
 - Schema de documento ProseMirror v1 validado no backend, com armazenamento separado e compatibilidade com notas de texto existentes.
@@ -165,8 +165,8 @@ Defina a variável no ambiente do serviço (por exemplo, em um arquivo de ambien
 | POST | `/api/branches` | Associar nota existente a outro pai (clone por referência) |
 | PATCH | `/api/branches/{id}` | Mover ou reordenar uma ramificação |
 | DELETE | `/api/branches/{id}` | Remover uma localização; a última é protegida com HTTP 409 |
-| GET | `/api/notes/{id}/attributes` | Listar atributos locais |
-| GET | `/api/notes/{id}/inherited-attributes` | Listar atributos herdados dos ancestrais ativos |
+| GET | `/api/notes/{id}/attributes` | Listar tags locais |
+| GET | `/api/notes/{id}/inherited-attributes` | Listar tags herdadas dos ancestrais ativos |
 | GET | `/api/notes/{id}/attachments` | Listar anexos posicionados sob a nota |
 | POST | `/api/notes/{id}/attachments` | Enviar um anexo multipart no campo `file` (limite configurável; padrão 16 MiB, máximo 1.024 MiB); `usage=inline` armazena imagem PNG/JPEG/GIF/WebP inline |
 | GET | `/api/attachments?parentId=<id>` | Listar anexos sob uma nota; sem `parentId`, listar os da raiz |
@@ -175,16 +175,17 @@ Defina a variável no ambiente do serviço (por exemplo, em um arquivo de ambien
 | GET | `/api/backup` | Baixar ZIP completo com snapshot SQLite, blobs e manifest |
 | GET | `/api/export` | Baixar ZIP portátil com notas Markdown e blobs referenciados |
 | DELETE | `/api/attachments/{id}` | Remover a referência e apagar o blob se não houver outras notas usando-o |
-| POST | `/api/notes/{id}/attributes` | Criar atributo |
-| DELETE | `/api/attributes/{id}` | Remover atributo |
+| POST | `/api/notes/{id}/attributes` | Criar tag (`name`, `value`, `isInheritable`) |
+| PATCH | `/api/attributes/{id}` | Atualizar `name`, `value`, `isInheritable` e/ou `position` |
+| DELETE | `/api/attributes/{id}` | Remover tag |
 | GET | `/api/notes/{id}/backlinks` | Listar notas que apontam para esta nota |
 | GET | `/api/notes/{id}/links` | Listar links de saída da nota |
-| GET | `/api/search?q=<termo>` | Pesquisa FTS5 com filtros opcionais (`title:`, `label:`, `parent:`, `in:`) |
+| GET | `/api/search?q=<termo>` | Pesquisa FTS5 com filtros opcionais (`title:`, `label:`, `local-label:`, `parent:`, `in:`) |
 | GET | `/api/notes/suggest?q=<termo>` | Sugestões de notas pelo título para links internos |
 
 ### Paginação, limites e erros
 
-As listagens de árvore, atributos locais e herdados, backlinks, links de saída e pesquisa aceitam os parâmetros `limit` e `offset`. As respostas continuam sendo arrays JSON para manter a compatibilidade com o frontend. A paginação é informada nos cabeçalhos:
+As listagens de árvore, tags locais e herdadas, backlinks, links de saída e pesquisa aceitam os parâmetros `limit` e `offset`. As respostas continuam sendo arrays JSON para manter a compatibilidade com o frontend. A paginação é informada nos cabeçalhos:
 
 - `X-Total-Count`: quantidade total de registros que correspondem à consulta.
 - `X-Limit` e `X-Offset`: tamanho e posição da página retornada.
@@ -192,7 +193,7 @@ As listagens de árvore, atributos locais e herdados, backlinks, links de saída
 
 Os padrões são 100 itens por página (50 na pesquisa); o máximo é 500 itens por página e o offset máximo é 1.000.000. Exemplo: `/api/tree?parentId=<id>&limit=100&offset=100`.
 
-Limites de entrada: corpo JSON de até 8 MiB, conteúdo individual de nota de até 4 MiB, upload de acordo com o limite configurado (padrão 16 MiB, máximo 1.024 MiB, com 1 MiB adicional para multipart), consulta de pesquisa de até 256 bytes, título de até 500 bytes, tipo de nota de até 40 bytes, nome de atributo de até 200 bytes e valor de atributo de até 4.000 bytes. O servidor aplica timeout de cabeçalho e prazo móvel de 60 segundos sem dados durante a leitura do corpo, sem impor duração total ao upload. JSON malformado, com campos desconhecidos ou com mais de um valor é rejeitado.
+Limites de entrada: corpo JSON de até 8 MiB, conteúdo individual de nota de até 4 MiB, upload de acordo com o limite configurado (padrão 16 MiB, máximo 1.024 MiB, com 1 MiB adicional para multipart), consulta de pesquisa de até 256 bytes, título de até 500 bytes, tipo de nota de até 40 bytes, nome de tag de até 200 bytes e valor de tag de até 4.000 bytes. O servidor aplica timeout de cabeçalho e prazo móvel de 60 segundos sem dados durante a leitura do corpo, sem impor duração total ao upload. JSON malformado, com campos desconhecidos ou com mais de um valor é rejeitado.
 
 Erros seguem o envelope `{"error":{"code":"...","message":"...","requestId":"..."}}`. O mesmo identificador é enviado no cabeçalho `X-Request-ID`, facilitando relacionar a resposta com os logs. O backend emite logs estruturados em JSON no stdout, com método, caminho (sem query string), status HTTP, bytes, duração e identificador da requisição.
 

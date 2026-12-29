@@ -147,7 +147,7 @@ export default function App(props: { onLogout?: () => void } = {}) {
     inheritedAttributeError, setInheritedAttributeError,
     attributeName, setAttributeName, attributeValue, setAttributeValue,
     attributeInheritable, setAttributeInheritable,
-    addAttribute, removeAttribute, addSuggestedTag,
+    addAttribute, updateAttribute, removeAttribute, addSuggestedTag,
   } = createNoteAttributes({ note, selectedId, setMessage, loadNoteRecommendations });
 
   const autosave = createNoteAutosave({
@@ -399,8 +399,8 @@ export default function App(props: { onLogout?: () => void } = {}) {
           <input
             ref={searchInput}
             aria-label="Pesquisar notas"
-            placeholder="Pesquisar notas… (title:, label:, parent:, in:)"
-            title="Pesquisa textual ou filtros: title:termo, label:nome=valor, parent:id, in:id"
+            placeholder="Pesquisar notas… label:Tags=programação"
+            title="Pesquisa textual ou filtros: title:termo, label:nome=valor, local-label:nome=valor, parent:id, in:id"
             value={searchQuery()}
             onInput={(event) => setSearchQuery(event.currentTarget.value)}
           />
@@ -618,6 +618,7 @@ export default function App(props: { onLogout?: () => void } = {}) {
             attributeInheritable={attributeInheritable}
             setAttributeInheritable={setAttributeInheritable}
             onAddAttribute={addAttribute}
+            onUpdateAttribute={updateAttribute}
             onRemoveAttribute={removeAttribute}
             recommendations={noteRecommendations}
             recommendationError={recommendationError}

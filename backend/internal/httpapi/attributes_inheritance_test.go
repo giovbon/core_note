@@ -11,10 +11,10 @@ import (
 	"example.com/notes-core/backend/internal/database"
 )
 
-func createInheritedTestAttribute(t *testing.T, handler http.Handler, noteID, kind, name, value string, inheritable bool) Attribute {
+func createInheritedTestAttribute(t *testing.T, handler http.Handler, noteID, name, value string, inheritable bool) Attribute {
 	t.Helper()
 	body, err := json.Marshal(map[string]any{
-		"kind": kind, "name": name, "value": value, "isInheritable": inheritable,
+		"name": name, "value": value, "isInheritable": inheritable,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -72,11 +72,11 @@ func TestInheritedAttributesTraverseAllParentsAndDeduplicateCommonAncestor(t *te
 		t.Fatalf("create second parent status = %d; body = %s", response.Code, response.Body.String())
 	}
 
-	rootInherited := createInheritedTestAttribute(t, handler, root.ID, "label", "project", "notes-core", true)
-	createInheritedTestAttribute(t, handler, root.ID, "label", "private", "no", false)
-	parentAInherited := createInheritedTestAttribute(t, handler, parentA.ID, "label", "area", "backend", true)
-	parentBInherited := createInheritedTestAttribute(t, handler, parentB.ID, "label", "related", "architecture", true)
-	createInheritedTestAttribute(t, handler, child.ID, "label", "local-only", "yes", true)
+	rootInherited := createInheritedTestAttribute(t, handler, root.ID, "project", "notes-core", true)
+	createInheritedTestAttribute(t, handler, root.ID, "private", "no", false)
+	parentAInherited := createInheritedTestAttribute(t, handler, parentA.ID, "area", "backend", true)
+	parentBInherited := createInheritedTestAttribute(t, handler, parentB.ID, "related", "architecture", true)
+	createInheritedTestAttribute(t, handler, child.ID, "local-only", "yes", true)
 
 	items, response := getInheritedTestAttributes(t, handler, child.ID, "")
 	if len(items) != 3 {
@@ -133,8 +133,8 @@ func TestInheritedAttributesDoNotCrossDeletedAncestor(t *testing.T) {
 	root := createTestNote(t, handler, "Root", nil)
 	middle := createTestNote(t, handler, "Deleted middle", &root.ID)
 	child := createTestNote(t, handler, "Child", &middle.ID)
-	createInheritedTestAttribute(t, handler, root.ID, "label", "root-label", "hidden", true)
-	createInheritedTestAttribute(t, handler, middle.ID, "label", "middle-label", "deleted", true)
+	createInheritedTestAttribute(t, handler, root.ID, "root-label", "hidden", true)
+	createInheritedTestAttribute(t, handler, middle.ID, "middle-label", "deleted", true)
 
 	request := httptest.NewRequest(http.MethodDelete, "/api/notes/"+middle.ID, nil)
 	response := httptest.NewRecorder()
@@ -157,7 +157,7 @@ func TestInheritedAttributesDoNotCrossDeletedAncestor(t *testing.T) {
 	}
 }
 
-func TestCreateAttributeDefaultsToLabelAndRejectsRelation(t *testing.T) {
+func TestCreateAttributeCreatesTagAndRejectsLegacyKindField(t *testing.T) {
 	db, err := database.Open(filepath.Join(t.TempDir(), "labels-only.db"))
 	if err != nil {
 		t.Fatalf("open database: %v", err)
@@ -166,19 +166,19 @@ func TestCreateAttributeDefaultsToLabelAndRejectsRelation(t *testing.T) {
 	handler := New(db, nil)
 	note := createTestNote(t, handler, "Labels", nil)
 
-	body, _ := json.Marshal(map[string]any{"name": "status", "value": "draft"})
+	body, _ := json.Marshal(map[string]any{"name": " status ", "value": " draft "})
 	request := httptest.NewRequest(http.MethodPost, "/api/notes/"+note.ID+"/attributes", bytes.NewReader(body))
 	response := httptest.NewRecorder()
 	handler.ServeHTTP(response, request)
 	if response.Code != http.StatusCreated {
-		t.Fatalf("create attribute without kind status = %d; body = %s", response.Code, response.Body.String())
+		t.Fatalf("create attribute status = %d; body = %s", response.Code, response.Body.String())
 	}
 	var item Attribute
 	if err := json.Unmarshal(response.Body.Bytes(), &item); err != nil {
 		t.Fatalf("decode attribute: %v", err)
 	}
-	if item.Kind != "label" {
-		t.Fatalf("attribute kind = %q, want label", item.Kind)
+	if item.Name != "status" || item.Value != "draft" || item.Position != 0 {
+		t.Fatalf("created attribute = %#v, want trimmed status/draft at position 0", item)
 	}
 
 	body, _ = json.Marshal(map[string]any{"kind": "relation", "name": "related", "value": "other"})
@@ -186,7 +186,7 @@ func TestCreateAttributeDefaultsToLabelAndRejectsRelation(t *testing.T) {
 	response = httptest.NewRecorder()
 	handler.ServeHTTP(response, request)
 	if response.Code != http.StatusBadRequest {
-		t.Fatalf("create relation attribute status = %d, want 400; body = %s", response.Code, response.Body.String())
+		t.Fatalf("create attribute with kind field status = %d, want 400; body = %s", response.Code, response.Body.String())
 	}
 }
 

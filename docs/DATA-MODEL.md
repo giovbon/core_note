@@ -16,20 +16,22 @@ Representa a colocação de uma nota na hierarquia. `parent_id IS NULL` indica o
 
 O conjunto de relações deve permanecer acíclico. A API verifica ciclos ao anexar uma nota existente sob outro pai.
 
-## attributes
+## attributes (tags)
 
-Atributos são sempre `label`, com nome, valor, ordenação e flag `is_inheritable`. O campo `kind` permanece na API apenas por compatibilidade e é sempre `label`; requisições sem `kind` assumem `label`. A migration `005_labels_only.sql` converte registros legados.
+A tabela `attributes` armazena as tags de cada nota: `name`, `value` opcional, ordenação (`position`) e a flag `is_inheritable`. Nome e valor são normalizados com `trim` na API; a migration `021_tags.sql` removeu a coluna legada `kind` (que a migration `005_labels_only.sql` já havia normalizado para `label`) e criou um índice único por nota, nome e valor, comparando sem diferenciar maiúsculas/minúsculas e ignorando espaços nas pontas. Duplicatas legadas foram reduzidas à linha mais antiga durante essa migration.
 
 A herança é calculada na leitura, sem criar cópias na tabela:
 
-- A nota recebe os atributos de seus ancestrais cuja própria flag `is_inheritable` é verdadeira.
-- A busca percorre todas as relações `branches`, portanto considera todos os caminhos quando uma nota possui múltiplos pais. Um ancestral alcançado por mais de um caminho contribui uma única vez por ID de atributo.
-- Um atributo herdado continua pertencendo à nota de origem; o resultado da API informa o título dessa origem e a interface o exibe como somente leitura.
-- A flag pertence ao atributo. Uma nota intermediária não precisa repetir ou reexportar o atributo para que ele continue chegando aos descendentes.
-- Notas no Limbo permanecem excluídas da hierarquia ativa e não transmitem atributos; ao restaurar uma nota cujo ancestral continua no Limbo, ela é promovida à raiz para permanecer acessível.
-- Atributos locais da própria nota não aparecem na coleção herdada. Atributos homônimos de ancestrais diferentes permanecem distintos.
+- A nota recebe as tags de seus ancestrais cuja própria flag `is_inheritable` é verdadeira.
+- A busca percorre todas as relações `branches`, portanto considera todos os caminhos quando uma nota possui múltiplos pais. Um ancestral alcançado por mais de um caminho contribui uma única vez por ID de tag.
+- Uma tag herdada continua pertencendo à nota de origem; o resultado da API informa o título dessa origem e a interface a exibe como somente leitura.
+- A flag pertence à tag. Uma nota intermediária não precisa repetir ou reexportar a tag para que ela continue chegando aos descendentes.
+- Notas no Limbo permanecem excluídas da hierarquia ativa e não transmitem tags; ao restaurar uma nota cujo ancestral continua no Limbo, ela é promovida à raiz para permanecer acessível.
+- Tags locais da própria nota não aparecem na coleção herdada. Tags homônimas de ancestrais diferentes permanecem distintas.
 
-O endpoint `GET /api/notes/{id}/inherited-attributes` retorna essa coleção e aceita a mesma paginação das demais listagens.
+O endpoint `GET /api/notes/{id}/inherited-attributes` retorna essa coleção e aceita a mesma paginação das demais listagens. `PATCH /api/attributes/{id}` atualiza nome, valor, `isInheritable` e/ou `position`.
+
+Os filtros de pesquisa `label:nome[=valor]` consideram as tags locais e herdadas ativas (um ancestral contribui apenas quando a tag é herdável). O operador `local-label:nome[=valor]` restringe a busca às tags da própria nota.
 
 ## blobs e note_attachments
 

@@ -8,7 +8,7 @@ Construir uma aplicação de conhecimento pessoal acessível pelo navegador, com
 
 - `notes`: identidade, metadados e conteúdo lógico da nota.
 - `branches`: relações hierárquicas entre notas. A mesma nota pode ter mais de um pai.
-- `attributes`: metadados no formato de labels associados a uma nota.
+- `attributes`: tags (nome, valor opcional e flag de herança) associadas a uma nota.
 - `note_attachments`: referências de anexos posicionadas na árvore sob notas ou na raiz.
 - `blobs`: metadados de conteúdo imutável endereçado por SHA-256; os bytes ficam no diretório de blobs.
 - `notes_fts`: índice derivado para pesquisa, mantido por triggers SQLite.
@@ -34,7 +34,7 @@ A versão 1 é um subconjunto de nós e marcas compatível com o StarterKit do T
 
 O worker Rust de embeddings é mantido como processo persistente pelo backend, com protocolo JSON delimitado por linhas em stdin/stdout. O modelo é carregado uma vez e os lotes reutilizam o processo; falhas, quedas entre lotes e timeouts são tratados pelo Go, que descarta e recria o worker quando necessário. O consumo residente do worker fica em torno de 130 MB, com pico de aproximadamente 200 MB durante a carga do modelo. Por padrão ele é encerrado após 5 minutos sem indexação; a preferência `unload_semantic_worker_when_idle` em `app_settings`, editável em Configurações → Semântica, pode desativar esse descarregamento para manter o modelo residente.
 
-A entrada de cada embedding combina título, tipo, texto extraído de acordo com o tipo da nota e labels locais (nome e valor). Labels herdados não são incluídos: representam contexto da hierarquia e não alteram o significado próprio da nota. Anexos, dados binários e propriedades de apresentação não são processados. Alterações nos labels locais atualizam a versão semântica da nota e disparam nova indexação.
+A entrada de cada embedding combina título, tipo, texto extraído de acordo com o tipo da nota e tags locais (nome e valor). Tags herdadas não são incluídas: representam contexto da hierarquia e não alteram o significado próprio da nota. Anexos, dados binários e propriedades de apresentação não são processados. Alterações no nome ou valor das tags locais atualizam a versão semântica da nota e disparam nova indexação.
 
 ## Processo de desenvolvimento
 
@@ -52,7 +52,7 @@ A autenticação não substitui TLS: para acesso remoto, mantenha o backend loca
 
 - Single-user; o listener padrão é `127.0.0.1`.
 - Autenticação por senha única opcional no modo local e obrigatória em listeners não locais; sessões opacas ficam em memória e protegem todas as rotas de dados. A publicação web deve ocorrer por HTTPS.
-- A interface usa um painel de detalhes à direita para atributos, atributos herdados e backlinks; a barra lateral de notas é redimensionável.
+- A interface usa um painel de detalhes à direita para tags, tags herdadas e backlinks; a barra lateral de notas é redimensionável.
 - Sem sincronização ou colaboração.
 - Sem execução de scripts de notas.
 - Sem importação automática da base Trilium.

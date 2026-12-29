@@ -52,7 +52,7 @@ func TestCollectionEndpointsPaginateAndReportTotals(t *testing.T) {
 
 	for index := 0; index < 3; index++ {
 		body, _ := json.Marshal(map[string]any{
-			"kind": "label", "name": fmt.Sprintf("label-%d", index),
+			"name": fmt.Sprintf("label-%d", index),
 			"value": "", "isInheritable": false,
 		})
 		request := httptest.NewRequest(http.MethodPost, "/api/notes/"+notes[0].ID+"/attributes", bytes.NewReader(body))

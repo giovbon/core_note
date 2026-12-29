@@ -9,7 +9,7 @@ const note: Note = {
   content: "", documentVersion: 1, createdAt: "2026-12-29T00:00:00Z", updatedAt: "2026-12-29T00:00:00Z",
 };
 const attribute: Attribute = {
-  id: "attribute-1", noteId: note.id, kind: "label", name: "projeto", value: "Core",
+  id: "attribute-1", noteId: note.id, name: "projeto", value: "Core",
   isInheritable: true, position: 0, createdAt: note.createdAt, updatedAt: note.updatedAt,
 };
 const recommendation: NoteRecommendations = {
@@ -51,6 +51,7 @@ describe("Inspector", () => {
     const [outgoingLinks] = createSignal<SearchResult[]>([]);
     const [outgoingLinkError] = createSignal("");
     const onAddAttribute = vi.fn((event: SubmitEvent) => event.preventDefault());
+    const onUpdateAttribute = vi.fn(async () => true);
     const onRemoveAttribute = vi.fn();
     const onOpenNote = vi.fn();
     const onAddSuggestedTag = vi.fn();
@@ -62,12 +63,12 @@ describe("Inspector", () => {
     const props = {
       mainView, inspectorOpen, note: currentNote, title, attributes, attributeName, setAttributeName,
       attributeValue, setAttributeValue, attributeInheritable, setAttributeInheritable,
-      onAddAttribute, onRemoveAttribute, recommendations, recommendationError, onOpenNote,
+      onAddAttribute, onUpdateAttribute, onRemoveAttribute, recommendations, recommendationError, onOpenNote,
       onAddSuggestedTag, inheritedAttributes, inheritedAttributeError, backlinks, backlinkError,
       onRefreshBacklinks, outgoingLinks, outgoingLinkError, onRefreshLinks, onClose,
     };
     dispose = render(() => <Inspector {...props} />, container!);
-    return { root: container, onOpenNote, onAddSuggestedTag, onRemoveAttribute, onClose };
+    return { root: container, onOpenNote, onAddSuggestedTag, onUpdateAttribute, onRemoveAttribute, onClose };
   }
 
   it("renderiza atributos, relações, tags sugeridas e backlinks", () => {
@@ -80,14 +81,19 @@ describe("Inspector", () => {
     expect(root.textContent).toContain("Links de saída");
   });
 
-  it("encaminha ações de navegação, tags, remoção e fechamento", () => {
-    const { root, onOpenNote, onAddSuggestedTag, onRemoveAttribute, onClose } = renderInspector();
+  it("encaminha ações de navegação, tags, edição, remoção e fechamento", async () => {
+    const { root, onOpenNote, onAddSuggestedTag, onUpdateAttribute, onRemoveAttribute, onClose } = renderInspector();
     root.querySelector<HTMLButtonElement>(".semantic-note")!.click();
     root.querySelector<HTMLButtonElement>(".semantic-tag-add")!.click();
+    root.querySelector<HTMLButtonElement>(".attribute-inheritable-toggle")!.click();
     root.querySelector<HTMLButtonElement>(".attribute-remove")!.click();
+    root.querySelector<HTMLButtonElement>(".attribute-edit")!.click();
+    await Promise.resolve();
+    expect(root.querySelector<HTMLInputElement>('input[aria-label="Nome da tag"]')?.value).toBe("projeto");
     root.querySelector<HTMLButtonElement>('button[aria-label="Fechar detalhes"]')!.click();
     expect(onOpenNote).toHaveBeenCalledWith("related-1");
     expect(onAddSuggestedTag).toHaveBeenCalledWith(recommendation.suggestedTags[0]);
+    expect(onUpdateAttribute).toHaveBeenCalledWith("attribute-1", { isInheritable: false });
     expect(onRemoveAttribute).toHaveBeenCalledWith("attribute-1");
     expect(onClose).toHaveBeenCalledTimes(1);
   });

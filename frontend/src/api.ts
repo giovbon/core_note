@@ -150,7 +150,6 @@ export interface TaskItem {
 export interface Attribute {
   id: string;
   noteId: string;
-  kind: "label";
   name: string;
   value: string;
   isInheritable: boolean;
@@ -158,6 +157,8 @@ export interface Attribute {
   createdAt: string;
   updatedAt: string;
 }
+
+export type AttributeUpdate = Partial<Pick<Attribute, "name" | "value" | "isInheritable" | "position">>;
 
 export const TEXT_NOTE_FONT_SIZE_MIN = 12;
 export const TEXT_NOTE_FONT_SIZE_MAX = 28;
@@ -447,6 +448,12 @@ export const api = {
   createAttribute(noteId: string, input: Pick<Attribute, "name" | "value" | "isInheritable">): Promise<Attribute> {
     return request<Attribute>(`/api/notes/${encodeURIComponent(noteId)}/attributes`, {
       method: "POST",
+      body: JSON.stringify(input),
+    });
+  },
+  updateAttribute(id: string, input: AttributeUpdate): Promise<Attribute> {
+    return request<Attribute>(`/api/attributes/${encodeURIComponent(id)}`, {
+      method: "PATCH",
       body: JSON.stringify(input),
     });
   },
