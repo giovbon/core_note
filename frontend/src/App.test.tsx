@@ -374,6 +374,63 @@ describe("App", () => {
     });
   });
 
+  it("fecha a nota aberta quando ela é movida ao Limbo junto com uma ancestral", async () => {
+    const noteChild: Note = {
+      ...noteA,
+      id: "note-child",
+      title: "Filha",
+      content: "conteúdo da filha",
+    };
+    serverNotes["note-child"] = noteChild;
+    vi.mocked(api.treePage).mockImplementation(async (parentId, _limit = 200, offset = 0, preview = false) => {
+      if (!parentId) return { items: rootItems, total: rootItems.length, hasMore: false };
+      if (parentId === "note-a") {
+        if (preview) return { items: offset > 0 ? [] : [childItem], total: offset > 0 ? 0 : 1, hasMore: false };
+        return { items: offset > 0 ? [] : [childItem], total: offset > 0 ? 0 : 1, hasMore: false };
+      }
+      return { items: [], total: 0, hasMore: false };
+    });
+    let ancestorDeleted = false;
+    vi.mocked(api.deleteNote).mockImplementation(async (id) => {
+      if (id === "note-a") {
+        ancestorDeleted = true;
+        delete serverNotes["note-a"];
+        delete serverNotes["note-child"];
+      }
+    });
+    vi.mocked(api.note).mockImplementation(async (id) => {
+      const found = serverNotes[id];
+      if (!found) throw new APIError("Note not found", 404, "note_not_found");
+      return found;
+    });
+    const root = await renderApp();
+    const alphaRow = Array.from(root.querySelectorAll<HTMLElement>(".tree-row"))
+      .find(row => row.querySelector(".tree-title")?.textContent === "Alpha")!;
+    alphaRow.querySelector<HTMLButtonElement>(".tree-toggle")!.click();
+    await vi.waitFor(() => {
+      expect(Array.from(root.querySelectorAll(".tree-title")).some(node => node.textContent === "Filha")).toBe(true);
+    });
+    await openNote(root, "Filha");
+    expect(root.querySelector<HTMLInputElement>(".title-input")?.value).toBe("Filha");
+
+    openTreeMenu(root, "Alpha");
+    await vi.waitFor(() => expect(root.querySelector(".context-menu")).not.toBeNull());
+    const deleteButton = Array.from(root.querySelectorAll<HTMLButtonElement>(".context-menu-item"))
+      .find(button => button.textContent?.trim() === "Excluir nota e subnotas");
+    deleteButton!.click();
+    await vi.waitFor(() => expect(root.querySelector(".confirm-dialog")).not.toBeNull());
+    const confirmButton = Array.from(root.querySelectorAll<HTMLButtonElement>(".confirm-dialog button"))
+      .find(button => button.textContent?.trim() === "Mover para o Limbo");
+    confirmButton!.click();
+
+    await vi.waitFor(() => expect(api.deleteNote).toHaveBeenCalledWith("note-a"));
+    await vi.waitFor(() => expect(ancestorDeleted).toBe(true));
+    await vi.waitFor(() => {
+      expect(root.querySelector(".title-input")).toBeNull();
+      expect(root.querySelector(".toast")?.textContent).toContain("movidas para o Limbo");
+    });
+  });
+
   it("não exclui a nota quando a confirmação é cancelada", async () => {
     const root = await renderApp();
     await openNote(root, "Alpha");

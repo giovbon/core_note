@@ -1003,16 +1003,28 @@ export default function App(props: { onLogout?: () => void } = {}) {
   }
 
   async function deleteNoteToLimbo(noteId: string, noteTitle: string) {
+    const openNoteId = note()?.id ?? selectedId() ?? null;
     const isOpenNote = note()?.id === noteId || selectedId() === noteId;
     if (isOpenNote && !(await flushPendingSave())) return;
     try {
       await api.deleteNote(noteId);
+      let closeOpenNote = isOpenNote;
+      if (!closeOpenNote && openNoteId) {
+        try {
+          await api.note(openNoteId);
+        } catch (error) {
+          // Deleting a note also moves its active descendants to the Limbo.
+          // If the open note is no longer available, close it instead of
+          // leaving a deleted note editable on screen.
+          if (error instanceof APIError && error.status === 404) closeOpenNote = true;
+        }
+      }
       const attachment = selectedAttachment();
       if (attachment && (attachment.noteId === noteId || attachment.parentId === noteId)) {
         setSelectedAttachment(null);
       }
       setChildOrderRevision((revision) => revision + 1);
-      if (isOpenNote) {
+      if (closeOpenNote) {
         cancelAutoSaveTimer();
         noteSession += 1;
         editRevision = 0;
@@ -1024,7 +1036,7 @@ export default function App(props: { onLogout?: () => void } = {}) {
         loadTreeAttachments(null),
         ...attachmentParents.map((parentId) => loadTreeAttachments(parentId)),
       ]);
-      if (isOpenNote) {
+      if (closeOpenNote) {
         setNote(null);
         setShowFloatingDetails(false);
         setSelectedId(null);

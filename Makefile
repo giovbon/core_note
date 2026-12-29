@@ -19,6 +19,8 @@ build:
 	cd backend && go build -o ../dist/$(APP) ./cmd/server
 
 test-backend:
+	mkdir -p backend/internal/web/dist
+	touch backend/internal/web/dist/.placeholder
 	cd backend && go test ./...
 
 test-frontend:
