@@ -80,8 +80,7 @@ func TestMarkdownExportPreservesTablesOrderedListsAndInternalLinks(t *testing.T)
 		"[Abrir referência](<note-000002.md>)",
 	} {
 		if !strings.Contains(markdown, expected) {
-			t.Errorf("Markdown export missing %q:
-%s", expected, markdown)
+			t.Errorf("Markdown export missing %q:\n%s", expected, markdown)
 		}
 	}
 }
