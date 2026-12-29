@@ -1,0 +1,91 @@
+package httpapi
+
+import (
+	"fmt"
+	"net/http/httptest"
+	"path/filepath"
+	"testing"
+
+	"example.com/notes-core/backend/internal/database"
+	"example.com/notes-core/backend/internal/semantic"
+)
+
+func TestHybridSemanticCandidatesKeepsOnlyBestThousand(t *testing.T) {
+	db, err := database.Open(filepath.Join(t.TempDir(), "hybrid-semantic-topk.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+
+	tx, err := db.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	noteStmt, err := tx.Prepare("INSERT INTO notes(id, title, type, mime, content, created_at, updated_at) VALUES(?, ?, 'text', 'text/plain', ?, ?, ?)")
+	if err != nil {
+		_ = tx.Rollback()
+		t.Fatal(err)
+	}
+	defer noteStmt.Close()
+	embeddingStmt, err := tx.Prepare("INSERT INTO note_embeddings(note_id, model_id, dimensions, vector, note_updated_at, embedded_at) VALUES(?, ?, ?, ?, ?, ?)")
+	if err != nil {
+		_ = tx.Rollback()
+		t.Fatal(err)
+	}
+	defer embeddingStmt.Close()
+
+	const updatedAt = "2026-12-29T00:00:00Z"
+	queryVector := make([]float32, semantic.Dimensions)
+	queryVector[0] = 1
+	// This empty, unlabelled note has the strongest possible vector but must
+	// remain excluded, as it is by the previous semantic candidate path.
+	emptyVector := semantic.EncodeVector(queryVector)
+	if _, err := noteStmt.Exec("empty-note", "AAAA empty", "   ", updatedAt, updatedAt); err != nil {
+		_ = tx.Rollback()
+		t.Fatal(err)
+	}
+	if _, err := embeddingStmt.Exec("empty-note", semantic.ModelID, semantic.Dimensions, emptyVector, updatedAt, updatedAt); err != nil {
+		_ = tx.Rollback()
+		t.Fatal(err)
+	}
+
+	const total = hybridCandidateLimit + 5
+	for index := 0; index < total; index++ {
+		id := fmt.Sprintf("topk-%04d", index)
+		title := fmt.Sprintf("Note %04d", index)
+		content := "Body of " + title
+		vector := make([]float32, semantic.Dimensions)
+		vector[0] = 1
+		vector[1] = float32(index+1) / 1000
+		if _, err := noteStmt.Exec(id, title, content, updatedAt, updatedAt); err != nil {
+			_ = tx.Rollback()
+			t.Fatalf("insert note %d: %v", index, err)
+		}
+		if _, err := embeddingStmt.Exec(id, semantic.ModelID, semantic.Dimensions, semantic.EncodeVector(vector), updatedAt, updatedAt); err != nil {
+			_ = tx.Rollback()
+			t.Fatalf("insert embedding %d: %v", index, err)
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+
+	request := httptest.NewRequest("GET", "/api/search/hybrid?q=needle", nil)
+	server := &Server{db: db}
+	candidates, err := server.hybridSemanticCandidates(request, []string{"n.is_deleted = 0"}, nil, queryVector)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(candidates) != hybridCandidateLimit {
+		t.Fatalf("candidate count = %d, want %d", len(candidates), hybridCandidateLimit)
+	}
+	if candidates[0].result.NoteID != "topk-0000" {
+		t.Fatalf("first candidate = %q, want topk-0000", candidates[0].result.NoteID)
+	}
+	if candidates[len(candidates)-1].result.NoteID != "topk-0999" {
+		t.Fatalf("last candidate = %q, want topk-0999", candidates[len(candidates)-1].result.NoteID)
+	}
+	if candidates[0].result.Snippet != "Body of Note 0000" {
+		t.Fatalf("first snippet = %q, want hydrated note body", candidates[0].result.Snippet)
+	}
+}
