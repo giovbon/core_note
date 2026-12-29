@@ -14,6 +14,8 @@ import Inspector from "./components/Inspector";
 import SearchWorkspace, { type SearchSession } from "./components/SearchWorkspace";
 import NoteEditorHeader from "./components/NoteEditorHeader";
 import NoteEditorBody from "./components/NoteEditorBody";
+import TaskPanel from "./components/TaskPanel";
+import MobileBottomNav from "./components/MobileBottomNav";
 import AutoGrowTextarea from "./ui/AutoGrowTextarea";
 
 const ROOT_TREE_KEY = "__root__";
@@ -1934,54 +1936,7 @@ export default function App(props: { onLogout?: () => void } = {}) {
               </Show>
             </>
           }>
-            <div class="task-panel">
-              <div class="section-caption task-panel-caption">
-                <span>Marcações</span>
-                <Show when={!tasksLoading() && !tasksError()}>
-                  <span class="task-count">{tasks().length}</span>
-                </Show>
-              </div>
-              <Show when={tasksLoading()} fallback={
-                <Show when={tasksError()} fallback={
-                  <Show when={tasks().length > 0} fallback={
-                    <p class="search-session-empty">Nenhuma marcação encontrada nas notas.</p>
-                  }>
-                    <div class="task-list">
-                      <For each={tasks()}>
-                        {(task) => (
-                          <button
-                            type="button"
-                            class="task-item"
-                            title={`${task.noteTitle} — ${task.marker}:`}
-                            onClick={() => void openTask(task)}
-                          >
-                            <span class="task-item-heading">
-                              <span class="task-marker-badge">{task.marker}:</span>
-                              <span class="task-note-title">{task.noteTitle}</span>
-                            </span>
-                            <span class="task-excerpt">
-                              <For each={taskExcerptParts(task)}>
-                                {(part) => part.marker
-                                  ? <mark class="task-marker-highlight">{part.text}</mark>
-                                  : <span>{part.text}</span>}
-                              </For>
-                            </span>
-                          </button>
-                        )}
-                      </For>
-                    </div>
-                  </Show>
-                }>
-                  <p class="task-error" role="alert">{tasksError()}</p>
-                </Show>
-              }>
-                <div class="task-loading" role="status">
-                  <span class="search-loading-spinner" />
-                  <span>Procurando marcações…</span>
-                </div>
-              </Show>
-            </div>
-          </Show>
+            <TaskPanel tasks={tasks} loading={tasksLoading} error={tasksError} getExcerptParts={taskExcerptParts} onOpenTask={(task) => void openTask(task)} />
           </>
           }>
             <div class="search-session-list">
@@ -2289,20 +2244,7 @@ export default function App(props: { onLogout?: () => void } = {}) {
         </div>
       </div>
 
-      <nav class="mobile-bottom-nav" aria-label="Navegação principal">
-        <button type="button" aria-current={sidebarMode() === "notes" ? "page" : undefined} onClick={() => mobileNavigate("notes")}>
-          <Icon name="file-text" size={18} /><span>Notas</span>
-        </button>
-        <button type="button" aria-current={sidebarMode() === "search" ? "page" : undefined} onClick={() => mobileNavigate("search")}>
-          <Icon name="search" size={18} /><span>Pesquisar</span>
-        </button>
-        <button type="button" aria-current={sidebarMode() === "tasks" ? "page" : undefined} onClick={() => mobileNavigate("tasks")}>
-          <Icon name="check" size={18} /><span>Tarefas</span>
-        </button>
-        <button type="button" aria-current={sidebarMode() === "limbo" ? "page" : undefined} onClick={() => mobileNavigate("limbo")}>
-          <Icon name="archive" size={18} /><span>Limbo</span>
-        </button>
-      </nav>
+      <MobileBottomNav mode={sidebarMode} onNavigate={mobileNavigate} />
 
       <Show when={newNoteTarget()}>
         {(target) => <NoteTypeDialog onClose={() => setNewNoteTarget(null)} onChoose={(type) => {
