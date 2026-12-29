@@ -38,7 +38,7 @@ bench:
 	cd backend && go test -run '^$$' -bench '^BenchmarkSQLiteReadPaths$$' -benchmem -benchtime=2s ./internal/database
 
 bench-hybrid-search:
-	cd backend && go test -run '^$' -bench '^BenchmarkHybridSearchCandidates$' -benchmem -benchtime=1s ./internal/httpapi
+	cd backend && go test -run '^$$' -bench '^BenchmarkHybridSearchCandidates$$' -benchmem -benchtime=1s ./internal/httpapi
 
 bench-embeddings:
 	cd embedding-worker && cargo build --locked --release
