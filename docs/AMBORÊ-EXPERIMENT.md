@@ -41,8 +41,7 @@ SPARSE_RETRIEVAL_MODEL: ${SPARSE_RETRIEVAL_MODEL:-altomar-br/ambore-1}
 Para testar uma alteração local desta branch:
 
 ```bash
-docker compose build notes-core
-docker compose up -d --force-recreate
+docker compose up -d --build --force-recreate
 ```
 
 A primeira indexação esparsa acontece em segundo plano. A resposta do endpoint indica quantas notas já foram indexadas e quantas ainda precisam ser atualizadas. A primeira carga baixa o modelo para o cache persistente do Hugging Face em `/data/.cache/huggingface`.
