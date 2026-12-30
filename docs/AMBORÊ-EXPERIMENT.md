@@ -19,24 +19,16 @@ Depois de compilar/subir esta branch e entrar no Notes Core, abra:
 /api/search/hybrid/experiment?q=seu+termo
 ```
 
-O endpoint autenticado retorna três conjuntos de resultados com paginação:
-
-- `baseline`: FTS5 + Pititinga, comportamento da busca híbrida atual.
-- `sparseOnly`: FTS5 + Amborê.
-- `triple`: FTS5 + Pititinga + Amborê.
-
-Os pesos semânticos configurados são divididos igualmente entre Pititinga e Amborê no conjunto triplo. Se um dos modelos estiver indisponível, a comparação continua retornando os métodos que conseguiram executar. A resposta também informa os estados dos modelos e as contagens de notas indexadas/pendentes do índice esparso.
-
-O endpoint é separado de `/api/search/hybrid`: a busca normal e a interface não mudam nesta fase experimental.
-
-A resposta inclui quatro rankings:
+O endpoint autenticado retorna quatro rankings:
 
 - `textOnly`: FTS5 sem modelos.
-- `baseline`: FTS5 + Pititinga.
+- `baseline`: FTS5 + Pititinga, comportamento atual da busca híbrida.
 - `sparseOnly`: FTS5 + Amborê.
 - `triple`: FTS5 + Pititinga + Amborê, dividindo igualmente o peso semântico entre os dois modelos.
 
-Também inclui `timings` com o tempo das consultas aos modelos e de cada caminho no SQLite. Eles permitem estimar o custo de cada caminho sem confundir a medição com o trabalho dos outros modelos no mesmo endpoint.
+A resposta inclui `timings` com o tempo de consulta de cada modelo e de cada caminho SQLite. Assim, é possível estimar o custo de cada caminho sem confundi-lo com o trabalho dos outros modelos no mesmo endpoint.
+
+O endpoint é separado de `/api/search/hybrid`: a busca normal e a interface não mudam nesta fase experimental.
 
 ## Configuração Docker
 
@@ -57,7 +49,7 @@ A primeira indexação esparsa acontece em segundo plano. A resposta do endpoint
 
 ## Compatibilidade e microbenchmark
 
-O CI desta branch executa três validações adicionais no worker:
+O CI desta branch executa validações adicionais no worker:
 
 ```bash
 cargo fmt --manifest-path embedding-worker/Cargo.toml -- --check
@@ -71,22 +63,24 @@ SPARSE_RETRIEVAL_MODEL=altomar-br/ambore-1 \
   cargo run --locked --release --manifest-path embedding-worker/Cargo.toml -- --benchmark-sparse
 ```
 
-O benchmark usa uma pequena fixture em português (oito documentos e sete consultas rotuladas manualmente). Ele mede carregamento, codificação, quantidade de valores não nulos, Recall@5, MRR@5 e nDCG@5. Serve para verificar o pipeline e mudanças de implementação, não para concluir a qualidade geral do modelo.
+O microbenchmark usa uma pequena fixture em português (oito documentos e sete consultas rotuladas manualmente). Ele mede carregamento, codificação, quantidade de valores não nulos, Recall@5, MRR@5 e nDCG@5. Serve para verificar o pipeline e mudanças de implementação, não para concluir a qualidade geral do modelo.
 
 ## Avaliação reproduzível com bases públicas em PT-BR
 
-A avaliação completa pode ser executada pela workflow **MTEB-BR retrieval evaluation** (também disponível manualmente em Actions). Ela baixa snapshots fixados de duas bases com consultas e julgamentos humanos, importa os documentos para um SQLite descartável, usa o indexador real do Notes Core e avalia os quatro rankings do endpoint experimental.
+A workflow **MTEB-BR retrieval evaluation** baixa snapshots fixados de duas bases com consultas e julgamentos humanos, importa os documentos para um SQLite descartável, usa o indexador real do Notes Core e avalia os quatro rankings do endpoint experimental.
 
-| Base | Conteúdo | Tamanho usado |
+| Base | Conteúdo | Tamanho publicado |
 |---|---|---:|
-| Quati-50k | Passagens da web brasileira; perguntas feitas por falantes nativos | cerca de 52 mil documentos e 50 consultas |
-| FAQ-BACEN | Respostas oficiais do Banco Central e perguntas de cidadãos | cerca de 1,7 mil respostas e 373 consultas |
+| Quati-50k | Passagens da web brasileira; perguntas feitas por falantes nativos | aproximadamente 52 mil documentos e 50 consultas |
+| FAQ-BACEN | Respostas oficiais do Banco Central e perguntas de cidadãos | aproximadamente 1,7 mil respostas e 373 consultas |
 
-As fontes são [MTEB-BR/quati-50k](https://huggingface.co/datasets/MTEB-BR/quati-50k) (CC-BY-4.0) e [MTEB-BR/faq-bacen](https://huggingface.co/datasets/MTEB-BR/faq-bacen) (Apache-2.0). Os identificadores de revisão estão fixados em `scripts/prepare_mteb_retrieval.py`; isso torna a execução repetível mesmo se o conjunto remoto receber novas versões.
+Fontes: [MTEB-BR/quati-50k](https://huggingface.co/datasets/MTEB-BR/quati-50k), licença CC-BY-4.0; [MTEB-BR/faq-bacen](https://huggingface.co/datasets/MTEB-BR/faq-bacen), licença Apache-2.0. Os identificadores de revisão estão fixados em `scripts/prepare_mteb_retrieval.py`, para que execuções futuras usem os mesmos dados.
 
 Para cada base, o teste mede nDCG@10, MRR@10, Recall@10 e Precision@10. Também registra o tempo de indexação, latências estimadas por caminho (p50/p95/média), latência completa do endpoint, RSS do processo, bytes dos vetores densos, quantidade de termos esparsos e páginas ocupadas pelo SQLite. Consultas acima do limite de 256 bytes da API e consultas sem julgamentos positivos são contadas e reportadas, não truncadas silenciosamente.
 
-O relatório JSON é publicado como artefato da execução com o nome `mteb-br-retrieval-results`. Para executar localmente, instale `datasets==3.3.2`, rode `python scripts/prepare_mteb_retrieval.py --output-dir /tmp/mteb-br` e então, dentro de `backend/`, execute:
+O relatório JSON é publicado como artefato da execução com o nome `mteb-br-retrieval-results`.
+
+Para executar localmente, instale `datasets==3.3.2`, rode `python scripts/prepare_mteb_retrieval.py --output-dir /tmp/mteb-br` e, dentro de `backend/`, execute:
 
 ```bash
 EMBEDDING_MODEL=altomar-br/pititinga-1 \
@@ -94,16 +88,13 @@ SPARSE_RETRIEVAL_MODEL=altomar-br/ambore-1 \
 NOTES_EMBEDDING_WORKER=../embedding-worker/target/release/notes-embeddings \
 MTEB_DATA_DIR=/tmp/mteb-br \
 MTEB_RESULT_PATH=/tmp/mteb-br-results.json \
-go test -v -count=1 -run '^TestMTEBRetrievalBenchmark
-
-Não promova o Amborê como substituto do Pititinga: as representações são diferentes e têm funções complementares. O FTS5 permanece como caminho textual e fonte dos destaques literais.
- -timeout 95m ./internal/httpapi
+go test -v -count=1 -run TestMTEBRetrievalBenchmark -timeout 95m ./internal/httpapi
 ```
 
 O teste não faz parte da suíte rápida do CI comum; ele roda em uma workflow separada porque indexa dezenas de milhares de documentos e pode levar vários minutos.
 
-## O que ainda precisa ser avaliado
+## Decisão de integração
 
-A integração permanece experimental. O benchmark público ajuda a avaliar recuperação em domínios da web e de serviços financeiros, mas não substitui um teste com suas próprias notas. A decisão de incorporar o Amborê à `main` deve considerar os resultados de relevância, latência, RSS, tempo de indexação e espaço SQLite — e verificar se os ganhos se repetem em mais de um domínio.
+A integração permanece experimental. O benchmark público ajuda a avaliar recuperação em domínios da web e de serviços financeiros, mas não substitui um teste com as notas reais do Core. A decisão de incorporar o Amborê à `main` deve considerar os resultados de relevância, latência, RSS, tempo de indexação e espaço SQLite — e verificar se os ganhos se repetem em mais de um domínio.
 
 Não promova o Amborê como substituto do Pititinga: as representações são diferentes e têm funções complementares. O FTS5 permanece como caminho textual e fonte dos destaques literais.
