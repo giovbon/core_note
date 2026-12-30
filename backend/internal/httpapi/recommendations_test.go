@@ -163,6 +163,54 @@ func TestNoteRecommendationsRespectsConfiguredLimit(t *testing.T) {
 	}
 }
 
+func TestNoteRecommendationsUsesConfiguredSimilarityPercent(t *testing.T) {
+	db, err := database.Open(filepath.Join(t.TempDir(), "recommendations-similarity.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	handler := New(db, nil)
+
+	current := createTestNote(t, handler, "Main topic", nil)
+	strong := createTestNote(t, handler, "Strong related topic", nil)
+	weak := createTestNote(t, handler, "Weaker related topic", nil)
+
+	currentVector := make([]float32, testEmbeddingDimensions)
+	strongVector := make([]float32, testEmbeddingDimensions)
+	weakVector := make([]float32, testEmbeddingDimensions)
+	currentVector[0] = 1
+	strongVector[0], strongVector[1] = 0.9, 0.1
+	weakVector[0], weakVector[1] = 0.8, 0.6
+	for _, item := range []struct {
+		note Note
+		vec  []float32
+	}{
+		{current, currentVector},
+		{strong, strongVector},
+		{weak, weakVector},
+	} {
+		insertTestEmbedding(t, db, item.note, item.vec)
+	}
+
+	if response := doJSONRequest(t, handler, http.MethodPut, "/api/settings", map[string]any{
+		"maxAttachmentMiB": 16, "relatedMinScorePercent": 90,
+	}); response.Code != http.StatusOK {
+		t.Fatalf("save similarity setting: %d %s", response.Code, response.Body.String())
+	}
+
+	response := doJSONRequest(t, handler, http.MethodGet, "/api/notes/"+current.ID+"/recommendations", nil)
+	if response.Code != http.StatusOK {
+		t.Fatalf("recommendations status = %d, body = %s", response.Code, response.Body.String())
+	}
+	var result NoteRecommendations
+	if err := json.Unmarshal(response.Body.Bytes(), &result); err != nil {
+		t.Fatal(err)
+	}
+	if len(result.RelatedNotes) != 1 || result.RelatedNotes[0].NoteID != strong.ID {
+		t.Fatalf("related notes = %#v, want only the strongest match with 90%% cutoff", result.RelatedNotes)
+	}
+}
+
 func TestNoteRecommendationsReportsUnavailableWithoutWorkerOrEmbedding(t *testing.T) {
 	db, err := database.Open(filepath.Join(t.TempDir(), "recommendations-unavailable.db"))
 	if err != nil {
