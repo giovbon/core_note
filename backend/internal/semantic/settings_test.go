@@ -88,9 +88,11 @@ func TestIndexerIdleUnloadDefaultsOnAndCanBeDisabled(t *testing.T) {
 		t.Fatal("idle worker was not disposed by default")
 	}
 
-	// The next batch transparently reloads the worker.
-	if err := indexer.processBatch([]noteSnapshot{note}); err != nil {
-		t.Fatal(err)
+	// A new semantic query transparently reloads the idle worker. Reprocessing
+	// the same note should not force a redundant re-embedding after the dense
+	// and sparse snapshots are already current.
+	if _, err := indexer.EmbedTexts([]string{"consulta de teste"}); err != nil {
+		t.Fatalf("semantic query after idle unload: %v", err)
 	}
 	entries := logEntries(t, logPath)
 	if starts := countLogPrefix(entries, "start "); starts != 2 {
