@@ -40,7 +40,6 @@ describe("Inspector", () => {
     const [title] = createSignal(note.title);
     const [attributes] = createSignal<Attribute[]>([attribute]);
     const [attributeName, setAttributeName] = createSignal("");
-    const [attributeValue, setAttributeValue] = createSignal("");
     const [attributeInheritable, setAttributeInheritable] = createSignal(false);
     const [recommendations] = createSignal<NoteRecommendations | null>(recommendation);
     const [recommendationError] = createSignal("");
@@ -62,7 +61,7 @@ describe("Inspector", () => {
     document.body.appendChild(container);
     const props = {
       mainView, inspectorOpen, note: currentNote, title, attributes, attributeName, setAttributeName,
-      attributeValue, setAttributeValue, attributeInheritable, setAttributeInheritable,
+      attributeInheritable, setAttributeInheritable,
       onAddAttribute, onUpdateAttribute, onRemoveAttribute, recommendations, recommendationError, onOpenNote,
       onAddSuggestedTag, inheritedAttributes, inheritedAttributeError, backlinks, backlinkError,
       onRefreshBacklinks, outgoingLinks, outgoingLinkError, onRefreshLinks, onClose,

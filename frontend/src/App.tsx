@@ -145,7 +145,7 @@ export default function App(props: { onLogout?: () => void } = {}) {
   const {
     attributes, setAttributes, inheritedAttributes, setInheritedAttributes,
     inheritedAttributeError, setInheritedAttributeError,
-    attributeName, setAttributeName, attributeValue, setAttributeValue,
+    attributeName, setAttributeName,
     attributeInheritable, setAttributeInheritable,
     addAttribute, updateAttribute, removeAttribute, addSuggestedTag,
   } = createNoteAttributes({ note, selectedId, setMessage, loadNoteRecommendations });
@@ -613,8 +613,6 @@ export default function App(props: { onLogout?: () => void } = {}) {
             attributes={attributes}
             attributeName={attributeName}
             setAttributeName={setAttributeName}
-            attributeValue={attributeValue}
-            setAttributeValue={setAttributeValue}
             attributeInheritable={attributeInheritable}
             setAttributeInheritable={setAttributeInheritable}
             onAddAttribute={addAttribute}

@@ -706,6 +706,12 @@ func noteBody(noteType, content string) string {
 	return extractNoteBody(noteType, content)
 }
 
+// TextForEmbedding builds the embedding input for an unsaved note so ad-hoc
+// suggestions use the same title/type/metadata/content layout as indexed notes.
+func TextForEmbedding(title, noteType, content string, attributes []NoteAttribute) string {
+	return embeddingText(noteSnapshot{Title: title, Type: noteType, Content: content, Attributes: attributes})
+}
+
 func embeddingText(note noteSnapshot) string {
 	var builder strings.Builder
 	builder.WriteString("Título: ")

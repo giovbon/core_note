@@ -12,8 +12,6 @@ interface InspectorProps {
   attributes: Accessor<Attribute[]>;
   attributeName: Accessor<string>;
   setAttributeName: (value: string) => void;
-  attributeValue: Accessor<string>;
-  setAttributeValue: (value: string) => void;
   attributeInheritable: Accessor<boolean>;
   setAttributeInheritable: (value: boolean) => void;
   onAddAttribute: (event: SubmitEvent) => void;
@@ -118,7 +116,7 @@ export default function Inspector(props: InspectorProps) {
                         <div class="attribute-form-row">
                           <label class="attribute-inherit-option">
                             <input type="checkbox" checked={editInheritable()} onChange={(event) => setEditInheritable(event.currentTarget.checked)} />
-                            Herdar para descendentes
+                            Herdar
                           </label>
                           <button class="button button-ghost" type="submit" disabled={savingEdit() || !editTag().trim()}>Salvar</button>
                           <button class="button button-ghost" type="button" onClick={cancelEdit}>Cancelar</button>
@@ -136,7 +134,7 @@ export default function Inspector(props: InspectorProps) {
               </div>
               <label class="attribute-inherit-option">
                 <input type="checkbox" checked={props.attributeInheritable()} onChange={(event) => props.setAttributeInheritable(event.currentTarget.checked)} />
-                Herdar para descendentes
+                Herdar
               </label>
             </form>
           </section>

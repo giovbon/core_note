@@ -15,7 +15,6 @@ export function createNoteAttributes(deps: NoteAttributesDependencies) {
   const [inheritedAttributes, setInheritedAttributes] = createSignal<InheritedAttribute[]>([]);
   const [inheritedAttributeError, setInheritedAttributeError] = createSignal("");
   const [attributeName, setAttributeName] = createSignal("");
-  const [attributeValue, setAttributeValue] = createSignal("");
   const [attributeInheritable, setAttributeInheritable] = createSignal(false);
 
   async function addAttribute(event: SubmitEvent) {
@@ -36,7 +35,6 @@ export function createNoteAttributes(deps: NoteAttributesDependencies) {
         loadNoteRecommendations(current.id);
       }
       setAttributeName("");
-      setAttributeValue("");
       setAttributeInheritable(false);
       setMessage("Tag adicionada");
     } catch (error) {
@@ -103,8 +101,6 @@ export function createNoteAttributes(deps: NoteAttributesDependencies) {
     setInheritedAttributeError,
     attributeName,
     setAttributeName,
-    attributeValue,
-    setAttributeValue,
     attributeInheritable,
     setAttributeInheritable,
     addAttribute,

@@ -325,6 +325,12 @@ else
 fi
 
 log "Compilando o servidor Go..."
+# go:embed exige que dist/ exista mesmo no modo dev, em que o frontend é
+# servido pelo Vite e os assets embutidos não são usados.
+mkdir -p "$BACKEND_DIR/internal/web/dist"
+if [[ -z "$(ls -A "$BACKEND_DIR/internal/web/dist")" ]]; then
+  touch "$BACKEND_DIR/internal/web/dist/.placeholder"
+fi
 (
   cd "$BACKEND_DIR"
   go build -o "$RUN_DIR/notes-core" ./cmd/server

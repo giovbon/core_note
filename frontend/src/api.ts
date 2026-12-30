@@ -35,6 +35,20 @@ export interface NoteRecommendations {
   indexedNotes: number;
 }
 
+export interface CaptureDestination {
+  noteId: string;
+  title: string;
+  path: string[];
+  noteCount: number;
+  score: number;
+}
+
+export interface CaptureSuggestions {
+  status: "ready" | "unavailable";
+  destinations: CaptureDestination[];
+  suggestedTags: SuggestedTag[];
+}
+
 export type NoteView = "list" | "grid";
 
 export interface TreePage {
@@ -441,6 +455,12 @@ export const api = {
   },
   noteRecommendations(noteId: string): Promise<NoteRecommendations> {
     return request<NoteRecommendations>(`/api/notes/${encodeURIComponent(noteId)}/recommendations`);
+  },
+  captureSuggestions(input: { title: string; content: string }): Promise<CaptureSuggestions> {
+    return request<CaptureSuggestions>("/api/web/capture/suggestions", {
+      method: "POST",
+      body: JSON.stringify(input),
+    });
   },
   inheritedAttributes(noteId: string): Promise<InheritedAttribute[]> {
     return requestAll<InheritedAttribute>(`/api/notes/${encodeURIComponent(noteId)}/inherited-attributes`);

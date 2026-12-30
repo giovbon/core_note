@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"net/http"
@@ -258,6 +259,12 @@ func (s *Server) countIndexedNotes(r *http.Request) int {
 }
 
 func (s *Server) suggestTagsFromRelated(r *http.Request, noteID string, related []scoredRelatedNote) ([]SuggestedTag, error) {
+	return s.suggestTagsFromScoredNotes(r.Context(), noteID, related)
+}
+
+// suggestTagsFromScoredNotes proposes tags used by the nearest notes. When
+// excludeNoteID is non-empty, tags already present on that note are omitted.
+func (s *Server) suggestTagsFromScoredNotes(ctx context.Context, excludeNoteID string, related []scoredRelatedNote) ([]SuggestedTag, error) {
 	sourceCount := len(related)
 	if sourceCount > tagSourceNotesLimit {
 		sourceCount = tagSourceNotesLimit
@@ -270,25 +277,27 @@ func (s *Server) suggestTagsFromRelated(r *http.Request, noteID string, related 
 		minSourceScore = relatedMinScore
 	}
 
-	currentRows, err := s.db.QueryContext(r.Context(),
-		`SELECT name, value FROM attributes WHERE note_id = ?`, noteID)
-	if err != nil {
-		return nil, err
-	}
 	existing := make(map[tagKey]struct{})
-	for currentRows.Next() {
-		var name, value string
-		if err := currentRows.Scan(&name, &value); err != nil {
+	if excludeNoteID != "" {
+		currentRows, err := s.db.QueryContext(ctx,
+			`SELECT name, value FROM attributes WHERE note_id = ?`, excludeNoteID)
+		if err != nil {
+			return nil, err
+		}
+		for currentRows.Next() {
+			var name, value string
+			if err := currentRows.Scan(&name, &value); err != nil {
+				currentRows.Close()
+				return nil, err
+			}
+			existing[tagKey{name: strings.ToLower(strings.TrimSpace(name)), value: strings.ToLower(strings.TrimSpace(value))}] = struct{}{}
+		}
+		if err := currentRows.Err(); err != nil {
 			currentRows.Close()
 			return nil, err
 		}
-		existing[tagKey{name: strings.ToLower(strings.TrimSpace(name)), value: strings.ToLower(strings.TrimSpace(value))}] = struct{}{}
-	}
-	if err := currentRows.Err(); err != nil {
 		currentRows.Close()
-		return nil, err
 	}
-	currentRows.Close()
 
 	sourceIDs := make([]string, 0, sourceCount)
 	for index := 0; index < sourceCount; index++ {
@@ -299,7 +308,7 @@ func (s *Server) suggestTagsFromRelated(r *http.Request, noteID string, related 
 	for _, id := range sourceIDs {
 		args = append(args, id)
 	}
-	rows, err := s.db.QueryContext(r.Context(),
+	rows, err := s.db.QueryContext(ctx,
 		`SELECT note_id, name, value FROM attributes WHERE note_id IN (`+placeholders+`)`,
 		args...)
 	if err != nil {

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render } from "@solidjs/web";
-import { api, type Note } from "../api";
+import { api, type Attribute, type Note } from "../api";
 import WebCaptureDialog from "./WebCaptureDialog";
 
 vi.mock("webxtract", () => ({
@@ -19,6 +19,36 @@ const capturedNote: Note = {
   updatedAt: "2026-12-28T12:00:00Z",
 };
 
+function createdAttribute(noteId: string, name: string, value = ""): Attribute {
+  return {
+    id: "attribute-1",
+    noteId,
+    name,
+    value,
+    isInheritable: false,
+    position: 0,
+    createdAt: capturedNote.createdAt,
+    updatedAt: capturedNote.updatedAt,
+  };
+}
+
+async function submitUrl(container: HTMLDivElement, value = "https://exemplo.com/artigo") {
+  const input = container.querySelector<HTMLInputElement>("#capture-url")!;
+  input.value = value;
+  input.dispatchEvent(new Event("input", { bubbles: true }));
+  const form = input.closest("form")!;
+  form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+}
+
+async function waitForReview(container: HTMLDivElement) {
+  await vi.waitFor(() => expect(container.querySelector("form.capture-review")).not.toBeNull());
+}
+
+function submitReview(container: HTMLDivElement) {
+  const form = container.querySelector("form.capture-review")!;
+  form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+}
+
 describe("WebCaptureDialog", () => {
   let container: HTMLDivElement | undefined;
   let dispose: (() => void) | undefined;
@@ -27,6 +57,14 @@ describe("WebCaptureDialog", () => {
     vi.restoreAllMocks();
     vi.spyOn(api, "tree").mockResolvedValue([]);
     vi.spyOn(api, "createNote").mockResolvedValue(capturedNote);
+    vi.spyOn(api, "captureSuggestions").mockResolvedValue({
+      status: "ready",
+      destinations: [],
+      suggestedTags: [],
+    });
+    vi.spyOn(api, "createAttribute").mockImplementation(async (noteId, input) =>
+      createdAttribute(noteId, input.name, input.value),
+    );
     vi.stubGlobal("fetch", vi.fn(async () => ({
       ok: true,
       json: async () => ({ html: "<html></html>", url: "https://exemplo.com/artigo" }),
@@ -45,7 +83,7 @@ describe("WebCaptureDialog", () => {
     vi.restoreAllMocks();
   });
 
-  it("fecha o modal automaticamente quando a captura é bem-sucedida", async () => {
+  it("mostra revisão e salva no jornal por padrão", async () => {
     const onClose = vi.fn();
     const onCaptured = vi.fn(() => new Promise<void>(() => {}));
     container = document.createElement("div");
@@ -55,13 +93,91 @@ describe("WebCaptureDialog", () => {
       container,
     );
 
-    const input = container.querySelector<HTMLInputElement>("#capture-url")!;
-    input.value = "https://exemplo.com/artigo";
-    input.dispatchEvent(new Event("input", { bubbles: true }));
-    const form = input.closest("form")!;
-    form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    await submitUrl(container);
+    await waitForReview(container);
+    expect(container.textContent).toContain("Artigo capturado");
+    expect(container.textContent).toContain("Jornal");
+    expect(api.captureSuggestions).toHaveBeenCalledWith({
+      title: "Artigo capturado",
+      content: "# Conteúdo",
+    });
+
+    submitReview(container);
 
     await vi.waitFor(() => expect(onCaptured).toHaveBeenCalledTimes(1));
     await vi.waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+    const createNote = vi.mocked(api.createNote);
+    expect(createNote).toHaveBeenCalledTimes(5);
+    expect(createNote.mock.calls[4][0].title).toBe("Artigo capturado");
+  });
+
+  it("permite escolher uma pasta sugerida e aplicar tags", async () => {
+    vi.mocked(api.captureSuggestions).mockResolvedValue({
+      status: "ready",
+      destinations: [
+        { noteId: "go-folder", title: "Go", path: ["Estudos", "Go"], noteCount: 2, score: 1.5 },
+      ],
+      suggestedTags: [
+        { name: "golang", value: "", noteCount: 2 },
+        { name: "backend", value: "go", noteCount: 1 },
+      ],
+    });
+    const onClose = vi.fn();
+    const onCaptured = vi.fn(() => new Promise<void>(() => {}));
+    container = document.createElement("div");
+    document.body.appendChild(container);
+    dispose = render(
+      () => <WebCaptureDialog onClose={onClose} onCaptured={onCaptured} />,
+      container,
+    );
+
+    await submitUrl(container);
+    await waitForReview(container);
+    expect(container.textContent).toContain("2 notas parecidas");
+
+    const radios = container.querySelectorAll<HTMLInputElement>('input[name="capture-destination"]');
+    expect(radios.length).toBe(2);
+    radios[1].click();
+    const tagButtons = [...container.querySelectorAll<HTMLButtonElement>(".capture-tag")];
+    tagButtons.find(button => button.textContent?.includes("golang"))!.click();
+    await vi.waitFor(() => {
+      const button = [...container!.querySelectorAll<HTMLButtonElement>(".capture-tag")]
+        .find(item => item.textContent?.includes("golang"));
+      expect(button?.getAttribute("aria-pressed")).toBe("true");
+    });
+
+    submitReview(container);
+
+    await vi.waitFor(() => expect(onCaptured).toHaveBeenCalledTimes(1));
+    expect(api.tree).not.toHaveBeenCalled();
+    expect(api.createNote).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(api.createNote).mock.calls[0][0].parentId).toBe("go-folder");
+    expect(api.createAttribute).toHaveBeenCalledTimes(1);
+    expect(api.createAttribute).toHaveBeenCalledWith("captured-note", {
+      name: "golang",
+      value: "",
+      isInheritable: false,
+    });
+  });
+
+  it("mantém o destino padrão quando as sugestões estão indisponíveis", async () => {
+    vi.mocked(api.captureSuggestions).mockRejectedValue(new Error("worker off"));
+    const onClose = vi.fn();
+    const onCaptured = vi.fn(() => new Promise<void>(() => {}));
+    container = document.createElement("div");
+    document.body.appendChild(container);
+    dispose = render(
+      () => <WebCaptureDialog onClose={onClose} onCaptured={onCaptured} />,
+      container,
+    );
+
+    await submitUrl(container);
+    await waitForReview(container);
+    expect(container.textContent).toContain("Sugestões semânticas indisponíveis");
+
+    submitReview(container);
+
+    await vi.waitFor(() => expect(onCaptured).toHaveBeenCalledTimes(1));
+    expect(api.createNote).toHaveBeenCalledTimes(5);
   });
 });
