@@ -73,12 +73,12 @@ func TestNormalizeVectorRejectsZeroAndNonFiniteInput(t *testing.T) {
 }
 
 func BenchmarkSemanticVectorScoring(b *testing.B) {
-	query := make([]float32, Dimensions)
+	query := make([]float32, testEmbeddingDimensions)
 	query[0] = 1
 	normalizedQuery, _ := NormalizeVector(query)
-	vector := make([]float32, Dimensions)
+	vector := make([]float32, testEmbeddingDimensions)
 	for i := range vector {
-		vector[i] = float32(i+1) / float32(Dimensions)
+		vector[i] = float32(i+1) / float32(testEmbeddingDimensions)
 	}
 	normalizedVector, _ := NormalizeVector(vector)
 	encoded := EncodeVector(normalizedVector)

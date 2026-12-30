@@ -62,11 +62,11 @@ A árvore já carrega filhos sob demanda e a API tem paginação. O benchmark me
 
 O backend mantém um processo `notes-embeddings --serve` vivo e troca uma requisição JSON por linha com ele. O modelo ativo é definido por `EMBEDDING_MODEL` (padrão `altomar-br/pititinga-1`) e é carregado uma única vez; lotes seguintes só tokenizam e agregam os vetores. As medições históricas desta seção foram realizadas com `blink-multilingual-64M-int8` e não representam o consumo nem a latência do Pititinga. O modo antigo de uma execução por lote continua disponível sem `--serve` e é usado pelos testes unitários Rust.
 
-Antes, cada lote de 12 notas iniciava um novo processo, lia e decodificava ~64 MB de pesos (cerca de 200 MB de RSS) e recarregava o tokenizador. Em um lote típico isso custava quase 1 s mesmo para notas pequenas; uma edição de nota disparava o mesmo custo. Agora o primeiro lote paga a carga do modelo e os seguintes custam apenas a codificação e o IPC.
+As medições históricas abaixo descrevem o comportamento de `blink-multilingual-64M-int8`, não o Pititinga. No modelo antigo, cada lote de 12 notas iniciava um novo processo, lia e decodificava cerca de 64 MB de pesos (aproximadamente 200 MB de RSS) e recarregava o tokenizador. No worker persistente, o primeiro lote pagava a carga do modelo e os seguintes custavam apenas a codificação e o IPC.
 
-O backend reinicia o worker automaticamente se o processo morrer entre lotes, encerra e recria o processo em caso de timeout e limita o stderr capturado. `NOTES_EMBEDDING_WORKER=off` desativa a indexação semântica. A decisão troca memória residente estável (~130 MB, com pico de ~200 MB na carga do modelo) por uma grande redução na latência de indexação.
+O backend reinicia o worker automaticamente se o processo morrer entre lotes, encerra e recria o processo em caso de timeout e limita o stderr capturado. `NOTES_EMBEDDING_WORKER=off` desativa a indexação semântica. A decisão mantém o processo do worker ativo para reduzir a latência de indexação; a memória residente e o pico de carga variam conforme o modelo configurado.
 
-Por padrão, o worker é encerrado após 5 minutos sem uso, devolvendo os ~130 MB ao sistema; a primeira edição depois disso paga novamente a carga do modelo (~0,8 s). O usuário pode desativar esse comportamento em **Configurações → Semântica** (chave `unload_semantic_worker_when_idle` em `app_settings`), mantendo o modelo sempre em memória.
+Por padrão, o worker é encerrado após 5 minutos sem uso, liberando a memória do modelo; a primeira operação semântica depois disso paga novamente o custo de inicialização e carga, que depende do modelo e do cache. O usuário pode desativar esse comportamento em **Configurações → Semântica** (chave `unload_semantic_worker_when_idle` em `app_settings`), mantendo o modelo sempre em memória.
 
 ### Executar o benchmark
 
@@ -97,7 +97,7 @@ Em uma execução local com Intel Core i3-5005U (2 núcleos/4 threads), em 28/12
 | Worker persistente | 0,84 ms |
 | Indexador completo com SQLite | 4,69 ms |
 
-A primeira requisição ao worker persistente ainda leva cerca de 0,8 s para carregar o modelo. Os valores variam com CPU, cache de disco e versão do modelo; use-os para comparar mudanças no mesmo equipamento, não como meta fixa.
+A primeira requisição ao worker persistente precisa carregar o modelo e pode também baixá-lo do Hugging Face. O tempo varia com CPU, rede, cache de disco e versão do modelo; meça o modelo selecionado no equipamento de destino antes de definir uma referência de desempenho.
 
 Os testes Go usam um worker falso para verificar reutilização do processo, recuperação após queda, timeout e repasse de erro do stderr. Os testes Rust cobrem validação do protocolo e leitura de linhas delimitadas.
 

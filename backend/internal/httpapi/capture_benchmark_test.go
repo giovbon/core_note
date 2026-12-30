@@ -27,7 +27,7 @@ func BenchmarkCaptureSuggestions(b *testing.B) {
 				b.Fatal(err)
 			}
 			defer tx.Rollback()
-			vector := make([]float32, semantic.Dimensions)
+			vector := make([]float32, testEmbeddingDimensions)
 			vector[0] = 1
 			blob := semantic.EncodeVector(vector)
 			for i := 0; i < size; i++ {
@@ -38,7 +38,7 @@ func BenchmarkCaptureSuggestions(b *testing.B) {
 					b.Fatal(err)
 				}
 				_, err = tx.Exec(`INSERT INTO note_embeddings(note_id,model_id,dimensions,vector,note_updated_at,embedded_at)
-					VALUES(?,?,?,?,?,?)`, id, semantic.ModelID, semantic.Dimensions, blob, "2026-01-01", "2026-01-01")
+					VALUES(?,?,?,?,?,?)`, id, semantic.ModelID, testEmbeddingDimensions, blob, "2026-01-01", "2026-01-01")
 				if err != nil {
 					b.Fatal(err)
 				}
