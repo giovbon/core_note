@@ -152,6 +152,9 @@ func TestProcessBatchSkipsEmptyNotesWithoutCallingWorker(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
+	if _, err := db.Exec("PRAGMA foreign_keys = ON"); err != nil {
+		t.Fatal(err)
+	}
 	for _, statement := range []string{
 		`CREATE TABLE notes (
 			id TEXT PRIMARY KEY, title TEXT NOT NULL, type TEXT NOT NULL,
@@ -162,11 +165,11 @@ func TestProcessBatchSkipsEmptyNotesWithoutCallingWorker(t *testing.T) {
 			vector BLOB NOT NULL, note_updated_at TEXT NOT NULL, embedded_at TEXT NOT NULL
 		)`,
 		`CREATE TABLE note_sparse_documents (
-			note_id TEXT PRIMARY KEY, model_id TEXT NOT NULL, vocabulary_size INTEGER NOT NULL,
+			note_id TEXT PRIMARY KEY REFERENCES notes(id) ON DELETE CASCADE, model_id TEXT NOT NULL, vocabulary_size INTEGER NOT NULL,
 			note_updated_at TEXT NOT NULL, indexed_at TEXT NOT NULL
 		)`,
 		`CREATE TABLE note_sparse_terms (
-			note_id TEXT NOT NULL, term_id INTEGER NOT NULL, weight REAL NOT NULL,
+			note_id TEXT NOT NULL REFERENCES note_sparse_documents(note_id) ON DELETE CASCADE, term_id INTEGER NOT NULL, weight REAL NOT NULL,
 			PRIMARY KEY(note_id, term_id)
 		)`,
 		`CREATE TABLE note_embedding_skips (
