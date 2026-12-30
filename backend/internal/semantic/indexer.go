@@ -638,123 +638,215 @@ func (i *Indexer) processBatchContext(ctx context.Context, notes []noteSnapshot)
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+
 	indexable := make([]noteSnapshot, 0, len(notes))
+	skipped := make([]noteSnapshot, 0, len(notes))
 	for _, note := range notes {
 		if HasMeaningfulContent(note.Type, note.Content, note.Attributes) {
 			indexable = append(indexable, note)
+		} else {
+			skipped = append(skipped, note)
+		}
+	}
+	if err := i.storeSkippedNotes(ctx, skipped); err != nil {
+		return err
+	}
+	if len(indexable) == 0 {
+		return nil
+	}
+
+	denseNotes := make([]noteSnapshot, 0, len(indexable))
+	sparseNotes := make([]noteSnapshot, 0, len(indexable))
+	for _, note := range indexable {
+		needsDense, needsSparse, err := i.noteIndexesNeeded(ctx, note)
+		if err != nil {
+			return fmt.Errorf("check indexes for note %s: %w", note.ID, err)
+		}
+		if needsDense {
+			denseNotes = append(denseNotes, note)
+		}
+		if needsSparse {
+			sparseNotes = append(sparseNotes, note)
 		}
 	}
 
-	embeddingDimensions := 0
-	sparseDimensions := 0
-	byID := make(map[string][]float32, len(indexable))
-	sparseByID := make(map[string]workerSparseOutput, len(indexable))
-	if len(indexable) > 0 {
-		items := make([]workerInput, 0, len(indexable))
-		for _, note := range indexable {
-			items = append(items, workerInput{ID: note.ID, Text: embeddingText(note)})
+	// The two retrieval models are deliberately independent. A failure to load
+	// or encode with one model must not prevent the other index from advancing.
+	var denseErr, sparseErr error
+	if len(denseNotes) > 0 {
+		vectors, dimensions, err := i.encodeDenseNotes(ctx, denseNotes)
+		if err != nil {
+			denseErr = err
+		} else if err := i.storeDenseNotes(ctx, denseNotes, vectors, dimensions); err != nil {
+			denseErr = err
 		}
+	}
 
-		payload, err := json.Marshal(workerRequest{Items: items})
+	if len(sparseNotes) > 0 {
+		documents, dimensions, err := i.encodeSparseDocuments(ctx, sparseNotes)
 		if err != nil {
-			return fmt.Errorf("encode dense worker request: %w", err)
+			sparseErr = err
+		} else if err := i.storeSparseDocuments(ctx, sparseNotes, documents, dimensions); err != nil {
+			sparseErr = err
 		}
-		responseBytes, err := i.workerRequestContext(ctx, payload)
-		if err != nil {
-			return err
-		}
+	}
 
-		var denseResponse workerResponse
-		if err := json.Unmarshal(responseBytes, &denseResponse); err != nil {
-			i.disposeWorker()
-			return fmt.Errorf("decode dense worker response: %w", err)
-		}
-		if denseResponse.ModelID != ModelID || denseResponse.Dimensions <= 0 {
-			i.disposeWorker()
-			return fmt.Errorf("embedding worker returned incompatible model %q with %d dimensions", denseResponse.ModelID, denseResponse.Dimensions)
-		}
-		embeddingDimensions = denseResponse.Dimensions
-		if len(denseResponse.Items) != len(indexable) {
-			i.disposeWorker()
-			return fmt.Errorf("embedding worker returned %d dense vectors for %d notes", len(denseResponse.Items), len(indexable))
-		}
-		for _, item := range denseResponse.Items {
-			if len(item.Embedding) != denseResponse.Dimensions {
-				i.disposeWorker()
-				return fmt.Errorf("embedding for note %s has %d dimensions", item.ID, len(item.Embedding))
-			}
-			normalized, ok := NormalizeVector(item.Embedding)
-			if !ok {
-				i.disposeWorker()
-				return fmt.Errorf("embedding for note %s cannot be normalized", item.ID)
-			}
-			if _, duplicate := byID[item.ID]; duplicate {
-				i.disposeWorker()
-				return fmt.Errorf("embedding worker returned duplicate dense result for note %s", item.ID)
-			}
-			byID[item.ID] = normalized
-		}
+	return errors.Join(denseErr, sparseErr)
+}
 
-		sparsePayload, err := json.Marshal(workerRequest{Mode: "sparse_document", Items: items})
-		if err != nil {
-			return fmt.Errorf("encode sparse worker request: %w", err)
-		}
-		sparseResponseBytes, err := i.workerRequestContext(ctx, sparsePayload)
-		if err != nil {
-			return err
-		}
-		var sparseResponse workerResponse
-		if err := json.Unmarshal(sparseResponseBytes, &sparseResponse); err != nil {
+func (i *Indexer) noteIndexesNeeded(ctx context.Context, note noteSnapshot) (bool, bool, error) {
+	var denseCurrent, sparseCurrent int
+	err := i.db.QueryRowContext(ctx, `
+		SELECT
+			EXISTS (
+				SELECT 1 FROM note_embeddings
+				WHERE note_id = ? AND model_id = ? AND note_updated_at = ?
+			),
+			EXISTS (
+				SELECT 1 FROM note_sparse_documents
+				WHERE note_id = ? AND model_id = ? AND note_updated_at = ?
+			)
+	`, note.ID, ModelID, note.UpdatedAt, note.ID, SparseModelID, note.UpdatedAt).
+		Scan(&denseCurrent, &sparseCurrent)
+	if err != nil {
+		return false, false, err
+	}
+	return denseCurrent == 0, sparseCurrent == 0, nil
+}
+
+func (i *Indexer) encodeDenseNotes(ctx context.Context, notes []noteSnapshot) (map[string][]float32, int, error) {
+	items := make([]workerInput, 0, len(notes))
+	expected := make(map[string]struct{}, len(notes))
+	for _, note := range notes {
+		items = append(items, workerInput{ID: note.ID, Text: embeddingText(note)})
+		expected[note.ID] = struct{}{}
+	}
+	payload, err := json.Marshal(workerRequest{Items: items})
+	if err != nil {
+		return nil, 0, fmt.Errorf("encode dense worker request: %w", err)
+	}
+	responseBytes, err := i.workerRequestContext(ctx, payload)
+	if err != nil {
+		return nil, 0, fmt.Errorf("dense worker request: %w", err)
+	}
+	var response workerResponse
+	if err := json.Unmarshal(responseBytes, &response); err != nil {
+		i.disposeWorker()
+		return nil, 0, fmt.Errorf("decode dense worker response: %w", err)
+	}
+	if response.ModelID != ModelID || response.Dimensions <= 0 {
+		i.disposeWorker()
+		return nil, 0, fmt.Errorf("embedding worker returned incompatible model %q with %d dimensions", response.ModelID, response.Dimensions)
+	}
+	if len(response.Items) != len(notes) {
+		i.disposeWorker()
+		return nil, 0, fmt.Errorf("embedding worker returned %d dense vectors for %d notes", len(response.Items), len(notes))
+	}
+
+	vectors := make(map[string][]float32, len(notes))
+	for _, item := range response.Items {
+		if _, ok := expected[item.ID]; !ok {
 			i.disposeWorker()
-			return fmt.Errorf("decode sparse worker response: %w", err)
+			return nil, 0, fmt.Errorf("embedding worker returned unexpected dense result for note %s", item.ID)
 		}
-		if sparseResponse.ModelID != SparseModelID || sparseResponse.Dimensions <= 0 {
+		if _, duplicate := vectors[item.ID]; duplicate {
 			i.disposeWorker()
-			return fmt.Errorf("sparse worker returned incompatible model %q with %d vocabulary dimensions", sparseResponse.ModelID, sparseResponse.Dimensions)
+			return nil, 0, fmt.Errorf("embedding worker returned duplicate dense result for note %s", item.ID)
 		}
-		sparseDimensions = sparseResponse.Dimensions
-		if len(sparseResponse.SparseItems) != len(indexable) {
+		if len(item.Embedding) != response.Dimensions {
 			i.disposeWorker()
-			return fmt.Errorf("sparse worker returned %d documents for %d notes", len(sparseResponse.SparseItems), len(indexable))
+			return nil, 0, fmt.Errorf("embedding for note %s has %d dimensions", item.ID, len(item.Embedding))
 		}
-		for _, item := range sparseResponse.SparseItems {
-			if len(item.Indices) != len(item.Weights) {
-				i.disposeWorker()
-				return fmt.Errorf("sparse representation for note %s has mismatched indices and weights", item.ID)
-			}
-			var previous uint32
-			for index, termID := range item.Indices {
-				if int(termID) >= sparseResponse.Dimensions || (index > 0 && termID <= previous) {
-					i.disposeWorker()
-					return fmt.Errorf("sparse representation for note %s has invalid or unordered term IDs", item.ID)
-				}
-				weight := item.Weights[index]
-				if math.IsNaN(float64(weight)) || math.IsInf(float64(weight), 0) || weight <= 0 {
-					i.disposeWorker()
-					return fmt.Errorf("sparse representation for note %s has an invalid weight", item.ID)
-				}
-				previous = termID
-			}
-			if _, duplicate := sparseByID[item.ID]; duplicate {
-				i.disposeWorker()
-				return fmt.Errorf("sparse worker returned duplicate result for note %s", item.ID)
-			}
-			sparseByID[item.ID] = item
+		normalized, ok := NormalizeVector(item.Embedding)
+		if !ok {
+			i.disposeWorker()
+			return nil, 0, fmt.Errorf("embedding for note %s cannot be normalized", item.ID)
 		}
-		for _, note := range indexable {
-			if _, ok := byID[note.ID]; !ok {
-				i.disposeWorker()
-				return fmt.Errorf("dense worker omitted note %s", note.ID)
-			}
-			if _, ok := sparseByID[note.ID]; !ok {
-				i.disposeWorker()
-				return fmt.Errorf("sparse worker omitted note %s", note.ID)
-			}
+		vectors[item.ID] = normalized
+	}
+	for _, note := range notes {
+		if _, ok := vectors[note.ID]; !ok {
+			i.disposeWorker()
+			return nil, 0, fmt.Errorf("dense worker omitted note %s", note.ID)
 		}
+	}
+	return vectors, response.Dimensions, nil
+}
+
+func (i *Indexer) encodeSparseDocuments(ctx context.Context, notes []noteSnapshot) (map[string]workerSparseOutput, int, error) {
+	items := make([]workerInput, 0, len(notes))
+	expected := make(map[string]struct{}, len(notes))
+	for _, note := range notes {
+		items = append(items, workerInput{ID: note.ID, Text: embeddingText(note)})
+		expected[note.ID] = struct{}{}
+	}
+	payload, err := json.Marshal(workerRequest{Mode: "sparse_document", Items: items})
+	if err != nil {
+		return nil, 0, fmt.Errorf("encode sparse worker request: %w", err)
+	}
+	responseBytes, err := i.workerRequestContext(ctx, payload)
+	if err != nil {
+		return nil, 0, fmt.Errorf("sparse worker request: %w", err)
+	}
+	var response workerResponse
+	if err := json.Unmarshal(responseBytes, &response); err != nil {
+		i.disposeWorker()
+		return nil, 0, fmt.Errorf("decode sparse worker response: %w", err)
+	}
+	if response.ModelID != SparseModelID || response.Dimensions <= 0 {
+		i.disposeWorker()
+		return nil, 0, fmt.Errorf("sparse worker returned incompatible model %q with %d vocabulary dimensions", response.ModelID, response.Dimensions)
+	}
+	if len(response.SparseItems) != len(notes) {
+		i.disposeWorker()
+		return nil, 0, fmt.Errorf("sparse worker returned %d documents for %d notes", len(response.SparseItems), len(notes))
+	}
+
+	documents := make(map[string]workerSparseOutput, len(notes))
+	for _, item := range response.SparseItems {
+		if _, ok := expected[item.ID]; !ok {
+			i.disposeWorker()
+			return nil, 0, fmt.Errorf("sparse worker returned unexpected result for note %s", item.ID)
+		}
+		if _, duplicate := documents[item.ID]; duplicate {
+			i.disposeWorker()
+			return nil, 0, fmt.Errorf("sparse worker returned duplicate result for note %s", item.ID)
+		}
+		if len(item.Indices) != len(item.Weights) {
+			i.disposeWorker()
+			return nil, 0, fmt.Errorf("sparse representation for note %s has mismatched indices and weights", item.ID)
+		}
+		var previous uint32
+		for index, termID := range item.Indices {
+			if int(termID) >= response.Dimensions || (index > 0 && termID <= previous) {
+				i.disposeWorker()
+				return nil, 0, fmt.Errorf("sparse representation for note %s has invalid or unordered term IDs", item.ID)
+			}
+			weight := item.Weights[index]
+			if math.IsNaN(float64(weight)) || math.IsInf(float64(weight), 0) || weight <= 0 {
+				i.disposeWorker()
+				return nil, 0, fmt.Errorf("sparse representation for note %s has an invalid weight", item.ID)
+			}
+			previous = termID
+		}
+		documents[item.ID] = item
+	}
+	for _, note := range notes {
+		if _, ok := documents[note.ID]; !ok {
+			i.disposeWorker()
+			return nil, 0, fmt.Errorf("sparse worker omitted note %s", note.ID)
+		}
+	}
+	return documents, response.Dimensions, nil
+}
+
+func (i *Indexer) storeSkippedNotes(ctx context.Context, notes []noteSnapshot) error {
+	if len(notes) == 0 {
+		return nil
 	}
 	tx, err := i.db.BeginTx(ctx, nil)
 	if err != nil {
-		return fmt.Errorf("begin embedding transaction: %w", err)
+		return fmt.Errorf("begin skipped-note transaction: %w", err)
 	}
 	defer tx.Rollback()
 	for _, note := range notes {
@@ -764,36 +856,54 @@ func (i *Indexer) processBatchContext(ctx context.Context, notes []noteSnapshot)
 			continue
 		}
 		if err != nil {
-			return fmt.Errorf("check note %s before storing embedding: %w", note.ID, err)
+			return fmt.Errorf("check empty note %s: %w", note.ID, err)
 		}
 		if currentUpdatedAt != note.UpdatedAt {
-			// The snapshot became stale while the worker was embedding it. Start
-			// a fresh quiet period so the latest version is generated only once.
 			i.markNoteChangedAt(note.ID, time.Now())
 			continue
 		}
-		if !HasMeaningfulContent(note.Type, note.Content, note.Attributes) {
-			// Notes without body text must not feed recommendations. Remove any
-			// stale embedding and remember this version so it is not retried.
-			if _, err := tx.ExecContext(ctx, `DELETE FROM note_embeddings WHERE note_id = ?`, note.ID); err != nil {
-				return fmt.Errorf("delete embedding for empty note %s: %w", note.ID, err)
-			}
-			if _, err := tx.ExecContext(ctx, `DELETE FROM note_sparse_documents WHERE note_id = ?`, note.ID); err != nil {
-				return fmt.Errorf("delete sparse index for empty note %s: %w", note.ID, err)
-			}
-			if _, err := tx.ExecContext(ctx, `
-				INSERT INTO note_embedding_skips(note_id, note_updated_at)
-				VALUES(?, ?)
-				ON CONFLICT(note_id) DO UPDATE SET note_updated_at = excluded.note_updated_at
-			`, note.ID, note.UpdatedAt); err != nil {
-				return fmt.Errorf("remember skipped note %s: %w", note.ID, err)
-			}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM note_embeddings WHERE note_id = ?`, note.ID); err != nil {
+			return fmt.Errorf("delete embedding for empty note %s: %w", note.ID, err)
+		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM note_sparse_documents WHERE note_id = ?`, note.ID); err != nil {
+			return fmt.Errorf("delete sparse index for empty note %s: %w", note.ID, err)
+		}
+		if _, err := tx.ExecContext(ctx, `
+			INSERT INTO note_embedding_skips(note_id, note_updated_at)
+			VALUES(?, ?)
+			ON CONFLICT(note_id) DO UPDATE SET note_updated_at = excluded.note_updated_at
+		`, note.ID, note.UpdatedAt); err != nil {
+			return fmt.Errorf("remember skipped note %s: %w", note.ID, err)
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit skipped-note transaction: %w", err)
+	}
+	return nil
+}
+
+func (i *Indexer) storeDenseNotes(ctx context.Context, notes []noteSnapshot, vectors map[string][]float32, dimensions int) error {
+	tx, err := i.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("begin dense embedding transaction: %w", err)
+	}
+	defer tx.Rollback()
+	for _, note := range notes {
+		var currentUpdatedAt string
+		err := tx.QueryRowContext(ctx, `SELECT updated_at FROM notes WHERE id = ? AND is_deleted = 0`, note.ID).Scan(&currentUpdatedAt)
+		if errors.Is(err, sql.ErrNoRows) {
 			continue
 		}
-		vector, ok := byID[note.ID]
+		if err != nil {
+			return fmt.Errorf("check note %s before storing dense embedding: %w", note.ID, err)
+		}
+		if currentUpdatedAt != note.UpdatedAt {
+			i.markNoteChangedAt(note.ID, time.Now())
+			continue
+		}
+		vector, ok := vectors[note.ID]
 		if !ok {
-			i.disposeWorker()
-			return fmt.Errorf("embedding worker omitted note %s", note.ID)
+			return fmt.Errorf("dense worker omitted note %s", note.ID)
 		}
 		_, err = tx.ExecContext(ctx, `
 			INSERT INTO note_embeddings(note_id, model_id, dimensions, vector, note_updated_at, embedded_at)
@@ -804,13 +914,41 @@ func (i *Indexer) processBatchContext(ctx context.Context, notes []noteSnapshot)
 				vector = excluded.vector,
 				note_updated_at = excluded.note_updated_at,
 				embedded_at = excluded.embedded_at
-		`, note.ID, ModelID, embeddingDimensions, EncodeVector(vector), note.UpdatedAt, time.Now().UTC().Format(time.RFC3339Nano))
+		`, note.ID, ModelID, dimensions, EncodeVector(vector), note.UpdatedAt, time.Now().UTC().Format(time.RFC3339Nano))
 		if err != nil {
 			return fmt.Errorf("store embedding for note %s: %w", note.ID, err)
 		}
-		sparseItem, ok := sparseByID[note.ID]
+		if _, err := tx.ExecContext(ctx, `DELETE FROM note_embedding_skips WHERE note_id = ?`, note.ID); err != nil {
+			return fmt.Errorf("clear skip for note %s: %w", note.ID, err)
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit dense embeddings: %w", err)
+	}
+	return nil
+}
+
+func (i *Indexer) storeSparseDocuments(ctx context.Context, notes []noteSnapshot, documents map[string]workerSparseOutput, dimensions int) error {
+	tx, err := i.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("begin sparse index transaction: %w", err)
+	}
+	defer tx.Rollback()
+	for _, note := range notes {
+		var currentUpdatedAt string
+		err := tx.QueryRowContext(ctx, `SELECT updated_at FROM notes WHERE id = ? AND is_deleted = 0`, note.ID).Scan(&currentUpdatedAt)
+		if errors.Is(err, sql.ErrNoRows) {
+			continue
+		}
+		if err != nil {
+			return fmt.Errorf("check note %s before storing sparse index: %w", note.ID, err)
+		}
+		if currentUpdatedAt != note.UpdatedAt {
+			i.markNoteChangedAt(note.ID, time.Now())
+			continue
+		}
+		document, ok := documents[note.ID]
 		if !ok {
-			i.disposeWorker()
 			return fmt.Errorf("sparse worker omitted note %s", note.ID)
 		}
 		if _, err := tx.ExecContext(ctx, `DELETE FROM note_sparse_documents WHERE note_id = ?`, note.ID); err != nil {
@@ -820,14 +958,14 @@ func (i *Indexer) processBatchContext(ctx context.Context, notes []noteSnapshot)
 		if _, err := tx.ExecContext(ctx, `
 			INSERT INTO note_sparse_documents(note_id, model_id, vocabulary_size, note_updated_at, indexed_at)
 			VALUES(?, ?, ?, ?, ?)
-		`, note.ID, SparseModelID, sparseDimensions, note.UpdatedAt, indexedAt); err != nil {
+		`, note.ID, SparseModelID, dimensions, note.UpdatedAt, indexedAt); err != nil {
 			return fmt.Errorf("store sparse document for note %s: %w", note.ID, err)
 		}
-		for index, termID := range sparseItem.Indices {
+		for index, termID := range document.Indices {
 			if _, err := tx.ExecContext(ctx, `
 				INSERT INTO note_sparse_terms(note_id, term_id, weight)
 				VALUES(?, ?, ?)
-			`, note.ID, termID, sparseItem.Weights[index]); err != nil {
+			`, note.ID, termID, document.Weights[index]); err != nil {
 				return fmt.Errorf("store sparse term %d for note %s: %w", termID, note.ID, err)
 			}
 		}
@@ -836,9 +974,8 @@ func (i *Indexer) processBatchContext(ctx context.Context, notes []noteSnapshot)
 		}
 	}
 	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("commit note embeddings: %w", err)
+		return fmt.Errorf("commit sparse index: %w", err)
 	}
-	slog.Info("semantic index: dense and sparse note indexes updated", "count", len(indexable), "skipped", len(notes)-len(indexable), "dense_model", ModelID, "sparse_model", SparseModelID)
 	return nil
 }
 
