@@ -47,6 +47,7 @@ export default function AttachmentWorkspace(props: AttachmentWorkspaceProps) {
                       if (document.activeElement !== element) { element.focus(); element.select(); }
                     })}
                     class="ds-input file-note-rename-input"
+                    id="attachment-workspace-title"
                     aria-label="Nome do anexo"
                     value={props.nameDraft()}
                     disabled={props.renameBusy()}
