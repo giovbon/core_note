@@ -2,6 +2,8 @@
   --dialog-width: 480px;
 }
 .web-capture-dialog .capture-panel { padding: var(--space-6); }
+.web-capture-dialog .capture-panel-review { padding: var(--space-5); }
+.web-capture-dialog .capture-panel-review .capture-header { margin-bottom: var(--space-4); }
 .web-capture-dialog .capture-header {
   display: flex;
   align-items: flex-start;
@@ -61,48 +63,47 @@
 .web-capture-dialog .capture-summary {
   display: flex;
   flex-direction: column;
-  gap: 3px;
-  margin-bottom: var(--space-4);
-  padding: var(--space-3);
+  gap: 2px;
+  margin-bottom: var(--space-3);
+  padding: var(--space-2) var(--space-3);
   border: 1px solid var(--border);
   border-radius: var(--radius);
   background: var(--panel-2);
 }
-.web-capture-dialog .capture-summary span {
-  color: var(--text-soft);
-  font-size: .78rem;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: .04em;
-}
 .web-capture-dialog .capture-summary strong {
+  display: -webkit-box;
+  overflow: hidden;
   overflow-wrap: anywhere;
   color: var(--text);
-  font-size: .95rem;
+  font-size: .88rem;
+  line-height: 1.3;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
 }
 .web-capture-dialog .capture-summary small {
   overflow: hidden;
   color: var(--text-soft);
-  font-size: .78rem;
+  font-size: .74rem;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 .web-capture-dialog fieldset {
   min-width: 0;
-  margin: 0 0 var(--space-4);
+  margin: 0 0 var(--space-3);
   padding: 0;
   border: 0;
 }
 .web-capture-dialog .capture-destinations {
   display: grid;
-  gap: var(--space-2);
+  gap: 6px;
 }
 .web-capture-dialog .capture-option {
   display: flex;
   align-items: flex-start;
-  gap: var(--space-3);
+  gap: var(--space-2);
   margin: 0;
-  padding: 10px var(--space-3);
+  padding: 7px 10px;
   border: 1px solid var(--border);
   border-radius: var(--radius);
   background: var(--panel-2);
@@ -117,46 +118,54 @@
   flex: none;
   width: auto;
   min-height: auto;
-  margin: 3px 0 0;
+  margin: 2px 0 0;
   padding: 0;
   border: 0;
   background: transparent;
   accent-color: var(--accent);
 }
-.web-capture-dialog .capture-option span {
+.web-capture-dialog .capture-option-body {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 1px;
+  min-width: 0;
+}
+.web-capture-dialog .capture-option-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 1px 8px;
   min-width: 0;
 }
 .web-capture-dialog .capture-option strong {
   color: var(--text);
-  font-size: .9rem;
+  font-size: .86rem;
 }
 .web-capture-dialog .capture-option code {
   overflow-wrap: anywhere;
   color: var(--text-soft);
-  font-size: .78rem;
+  font-size: .74rem;
 }
 .web-capture-dialog .capture-option small,
 .web-capture-dialog .capture-hint {
   color: var(--text-soft);
-  font-size: .78rem;
+  font-size: .74rem;
 }
+.web-capture-dialog .capture-option small { white-space: nowrap; }
 .web-capture-dialog .capture-hint { margin: var(--space-1) 0 0; }
 .web-capture-dialog .capture-tag-list {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-2);
+  gap: 6px;
 }
 .web-capture-dialog .capture-tag {
-  padding: 5px 10px;
+  padding: 3px 8px;
   border: 1px solid var(--border);
   border-radius: 999px;
   color: var(--text-soft);
   background: var(--panel-2);
   font: inherit;
-  font-size: .82rem;
+  font-size: .78rem;
   cursor: pointer;
 }
 .web-capture-dialog .capture-tag[aria-pressed="true"] {
@@ -172,6 +181,10 @@
   margin-top: var(--space-6);
   padding-top: var(--space-4);
   border-top: 1px solid var(--border);
+}
+.web-capture-dialog .capture-panel-review .capture-actions {
+  margin-top: var(--space-4);
+  padding-top: var(--space-3);
 }
 .web-capture-dialog [role="alert"] {
   margin-top: var(--space-3);

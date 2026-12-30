@@ -146,7 +146,7 @@ export default function WebCaptureDialog(props: { onClose: () => void; onCapture
       canClose={() => !busy()}
       onClose={props.onClose}
       render={(dialog) => (
-        <div class="capture-panel">
+        <div class={`capture-panel${step() === "review" ? " capture-panel-review" : ""}`}>
           <header class="capture-header">
             <div class="capture-symbol" aria-hidden="true">↗</div>
             <div>
@@ -176,9 +176,8 @@ export default function WebCaptureDialog(props: { onClose: () => void; onCapture
             {(current) => (
               <form class="capture-review" onSubmit={e => { e.preventDefault(); void save(dialog.close); }}>
                 <div class="capture-summary">
-                  <span>Nota</span>
-                  <strong>{current().title}</strong>
-                  <small>{current().url}</small>
+                  <strong title={current().title}>{current().title}</strong>
+                  <small title={current().url}>{current().url}</small>
                 </div>
 
                 <fieldset class="capture-destinations">
@@ -191,9 +190,11 @@ export default function WebCaptureDialog(props: { onClose: () => void; onCapture
                       onChange={() => setSelectedDestination(null)}
                       disabled={busy()}
                     />
-                    <span>
-                      <strong>Jornal</strong>
-                      <code>{current().defaultPath.join("/")}</code>
+                    <span class="capture-option-body">
+                      <span class="capture-option-heading">
+                        <strong>Jornal</strong>
+                        <code>{current().defaultPath.join("/")}</code>
+                      </span>
                     </span>
                   </label>
                   <For each={suggestions().destinations}>
@@ -206,10 +207,14 @@ export default function WebCaptureDialog(props: { onClose: () => void; onCapture
                           onChange={() => setSelectedDestination(destination.noteId)}
                           disabled={busy()}
                         />
-                        <span>
-                          <strong>{destination.title}</strong>
-                          <code>{destination.path.join(" / ")}</code>
-                          <small>{destination.noteCount === 1 ? "1 nota parecida" : `${destination.noteCount} notas parecidas`}</small>
+                        <span class="capture-option-body">
+                          <span class="capture-option-heading">
+                            <strong>{destination.title}</strong>
+                            <small>{destination.noteCount === 1 ? "1 nota parecida" : `${destination.noteCount} notas parecidas`}</small>
+                          </span>
+                          <Show when={destination.path.length > 1}>
+                            <code>{destination.path.slice(0, -1).join(" / ")}</code>
+                          </Show>
                         </span>
                       </label>
                     )}
