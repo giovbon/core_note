@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"sort"
 	"strings"
+	"time"
 
 	"example.com/notes-core/backend/internal/semantic"
 )
@@ -13,16 +14,26 @@ type hybridExperimentResultSet struct {
 	Results []HybridSearchResult `json:"results"`
 }
 
+type HybridSearchExperimentTimings struct {
+	TextSearchMS  float64 `json:"textSearchMs"`
+	DenseQueryMS  float64 `json:"denseQueryMs"`
+	SparseQueryMS float64 `json:"sparseQueryMs"`
+	DenseSearchMS float64 `json:"denseSearchMs"`
+	SparseSearchMS float64 `json:"sparseSearchMs"`
+}
+
 type HybridSearchExperimentResponse struct {
-	DenseModel    string                    `json:"denseModel"`
-	SparseModel   string                    `json:"sparseModel"`
-	DenseStatus   string                    `json:"denseStatus"`
-	SparseStatus  string                    `json:"sparseStatus"`
-	IndexedSparse int64                     `json:"indexedSparseNotes"`
-	PendingSparse int64                     `json:"pendingSparseNotes"`
-	Baseline      hybridExperimentResultSet `json:"baseline"`
-	SparseOnly    hybridExperimentResultSet `json:"sparseOnly"`
-	Triple        hybridExperimentResultSet `json:"triple"`
+	DenseModel    string                         `json:"denseModel"`
+	SparseModel   string                         `json:"sparseModel"`
+	DenseStatus   string                         `json:"denseStatus"`
+	SparseStatus  string                         `json:"sparseStatus"`
+	IndexedSparse int64                          `json:"indexedSparseNotes"`
+	PendingSparse int64                          `json:"pendingSparseNotes"`
+	Timings       HybridSearchExperimentTimings  `json:"timings"`
+	TextOnly      hybridExperimentResultSet      `json:"textOnly"`
+	Baseline      hybridExperimentResultSet      `json:"baseline"`
+	SparseOnly    hybridExperimentResultSet      `json:"sparseOnly"`
+	Triple        hybridExperimentResultSet      `json:"triple"`
 }
 
 type hybridExperimentRank struct {
@@ -67,7 +78,9 @@ func (s *Server) hybridSearchExperiment(w http.ResponseWriter, r *http.Request) 
 	candidateLimit := hybridCandidateLimitForPage(page)
 	withPrefix, filters, filterArgs := buildSearchFilterClauses(parsed)
 	match := ftsMatchTerms(parsed.Terms)
+	textStarted := time.Now()
 	textResults, err := s.hybridTextCandidates(r, withPrefix, filters, filterArgs, match, candidateLimit)
+	textSearchMS := float64(time.Since(textStarted).Microseconds()) / 1000
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "database_error", "Could not execute textual search")
 		return
@@ -76,26 +89,35 @@ func (s *Server) hybridSearchExperiment(w http.ResponseWriter, r *http.Request) 
 	denseStatus, sparseStatus := "not_applicable", "not_applicable"
 	var queryVector []float32
 	var sparseTerms []semantic.SparseTerm
+	var denseQueryMS, sparseQueryMS float64
 	if len(parsed.Terms) > 0 {
 		if s.indexer == nil {
 			denseStatus, sparseStatus = "unavailable", "unavailable"
 		} else {
 			denseStatus, sparseStatus = "unavailable", "unavailable"
 			queryText := strings.Join(parsed.Terms, " ")
+			denseQueryStarted := time.Now()
 			if vectors, embedErr := s.indexer.EmbedTextsContext(r.Context(), []string{queryText}); embedErr == nil && len(vectors) == 1 {
 				queryVector = vectors[0]
 				denseStatus = "ready"
 			}
+			denseQueryMS = float64(time.Since(denseQueryStarted).Microseconds()) / 1000
+
+			sparseQueryStarted := time.Now()
 			if terms, sparseErr := s.indexer.EmbedSparseQueryContext(r.Context(), queryText); sparseErr == nil {
 				sparseTerms = terms
 				sparseStatus = "ready"
 			}
+			sparseQueryMS = float64(time.Since(sparseQueryStarted).Microseconds()) / 1000
 		}
 	}
 
 	denseCandidates := make([]semanticSearchCandidate, 0)
+	var denseSearchMS, sparseSearchMS float64
 	if denseStatus == "ready" {
+		denseSearchStarted := time.Now()
 		denseCandidates, err = s.hybridSemanticCandidates(r, withPrefix, filters, filterArgs, queryVector, candidateLimit)
+		denseSearchMS = float64(time.Since(denseSearchStarted).Microseconds()) / 1000
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, "database_error", "Could not execute dense retrieval")
 			return
@@ -103,13 +125,16 @@ func (s *Server) hybridSearchExperiment(w http.ResponseWriter, r *http.Request) 
 	}
 	sparseResults := make([]HybridSearchResult, 0)
 	if sparseStatus == "ready" && len(sparseTerms) > 0 {
+		sparseSearchStarted := time.Now()
 		sparseResults, err = s.hybridSparseCandidates(r, withPrefix, filters, filterArgs, sparseTerms, candidateLimit)
+		sparseSearchMS = float64(time.Since(sparseSearchStarted).Microseconds()) / 1000
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, "database_error", "Could not execute sparse retrieval")
 			return
 		}
 	}
 
+	textOnly := mergeHybridExperimentResults(textResults, nil, nil, settings, false, false)
 	baseline := mergeHybridExperimentResults(textResults, denseCandidates, nil, settings, denseStatus == "ready", false)
 	sparseOnly := mergeHybridExperimentResults(textResults, nil, sparseResults, settings, false, sparseStatus == "ready")
 	triple := mergeHybridExperimentResults(textResults, denseCandidates, sparseResults, settings, denseStatus == "ready", sparseStatus == "ready")
@@ -119,9 +144,14 @@ func (s *Server) hybridSearchExperiment(w http.ResponseWriter, r *http.Request) 
 		DenseModel: semantic.ModelID, SparseModel: semantic.SparseModelID,
 		DenseStatus: denseStatus, SparseStatus: sparseStatus,
 		IndexedSparse: indexed, PendingSparse: pending,
-		Baseline:   paginateHybridExperimentResults(baseline, page),
+		Timings: HybridSearchExperimentTimings{
+			TextSearchMS: textSearchMS, DenseQueryMS: denseQueryMS, SparseQueryMS: sparseQueryMS,
+			DenseSearchMS: denseSearchMS, SparseSearchMS: sparseSearchMS,
+		},
+		TextOnly:  paginateHybridExperimentResults(textOnly, page),
+		Baseline:  paginateHybridExperimentResults(baseline, page),
 		SparseOnly: paginateHybridExperimentResults(sparseOnly, page),
-		Triple:     paginateHybridExperimentResults(triple, page),
+		Triple:    paginateHybridExperimentResults(triple, page),
 	}
 	writePageHeaders(w, page, int64(len(triple)))
 	writeJSON(w, http.StatusOK, response)
