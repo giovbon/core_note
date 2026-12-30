@@ -519,7 +519,6 @@ func TestSparseWorkerFailureDoesNotBlockDenseIndex(t *testing.T) {
 	}
 }
 
-
 func TestWorkerRSSReportsRunningProcess(t *testing.T) {
 	if _, err := os.Stat("/proc/self/status"); err != nil {
 		t.Skip("requires Linux /proc")
