@@ -17,8 +17,7 @@ const (
 	// The embedding model gives weakly positive scores even to unrelated
 	// notes, so related notes and their tags need a meaningful cutoff.
 	relatedMinScore          = 0.2
-	relatedMinScoreRatio     = 0.6
-	relatedNoteMinScoreRatio = 0.7
+	relatedMinScoreRatio     = 0.7
 	tagSourceMinScoreRatio   = 0.6
 )
 
@@ -192,7 +191,7 @@ func (s *Server) noteRecommendations(w http.ResponseWriter, r *http.Request) {
 
 	related := make([]RelatedNote, 0, relatedLimit)
 	if len(scored) > 0 {
-		minScore := scored[0].score * relatedNoteMinScoreRatio
+		minScore := scored[0].score * relatedMinScoreRatio
 		if minScore < relatedMinScore {
 			minScore = relatedMinScore
 		}
