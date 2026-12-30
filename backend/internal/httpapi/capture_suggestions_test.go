@@ -195,6 +195,7 @@ func TestIsJournalDatePathRecognizesPartialHierarchyOnly(t *testing.T) {
 		{name: "year", path: []string{"jornal", "2026"}, want: true},
 		{name: "month", path: []string{"jornal", "2026", "12"}, want: true},
 		{name: "day", path: []string{"jornal", "2026", "12", "29"}, want: true},
+		{name: "note below day folder", path: []string{"jornal", "2026", "12", "29", "Article"}, want: true},
 		{name: "topical child", path: []string{"jornal", "2026", "12", "mameluco"}, want: false},
 		{name: "non-date folder", path: []string{"jornal", "tecnologia"}, want: false},
 		{name: "invalid month", path: []string{"jornal", "2026", "13"}, want: false},

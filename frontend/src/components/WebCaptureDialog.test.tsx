@@ -83,7 +83,7 @@ describe("WebCaptureDialog", () => {
     vi.restoreAllMocks();
   });
 
-  it("mostra revisão e salva no jornal por padrão", async () => {
+  it("mostra revisão e salva na raiz quando não há destinos sugeridos", async () => {
     const onClose = vi.fn();
     const onCaptured = vi.fn(() => new Promise<void>(() => {}));
     container = document.createElement("div");
@@ -96,7 +96,8 @@ describe("WebCaptureDialog", () => {
     await submitUrl(container);
     await waitForReview(container);
     expect(container.textContent).toContain("Artigo capturado");
-    expect(container.textContent).toContain("Jornal");
+    expect(container.textContent).toContain("Raiz");
+    expect(container.textContent).not.toContain("jornal/");
     expect(api.captureSuggestions).toHaveBeenCalledWith({
       title: "Artigo capturado",
       document: expect.objectContaining({ type: "doc" }),
@@ -107,8 +108,8 @@ describe("WebCaptureDialog", () => {
     await vi.waitFor(() => expect(onCaptured).toHaveBeenCalledTimes(1));
     await vi.waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
     const createNote = vi.mocked(api.createNote);
-    expect(createNote).toHaveBeenCalledTimes(5);
-    expect(createNote.mock.calls[4][0].title).toBe("Artigo capturado");
+    expect(createNote).toHaveBeenCalledTimes(1);
+    expect(createNote.mock.calls[0][0]).toMatchObject({ title: "Artigo capturado", parentId: null });
   });
 
   it("permite escolher uma pasta sugerida e aplicar tags", async () => {
@@ -156,7 +157,7 @@ describe("WebCaptureDialog", () => {
     expect(api.createAttribute).not.toHaveBeenCalled();
   });
 
-  it("mantém o destino padrão quando as sugestões estão indisponíveis", async () => {
+  it("salva na raiz quando as sugestões estão indisponíveis", async () => {
     vi.mocked(api.captureSuggestions).mockRejectedValue(new Error("worker off"));
     const onClose = vi.fn();
     const onCaptured = vi.fn(() => new Promise<void>(() => {}));
@@ -169,11 +170,13 @@ describe("WebCaptureDialog", () => {
 
     await submitUrl(container);
     await waitForReview(container);
-    expect(container.textContent).toContain("Sugestões semânticas indisponíveis");
+    expect(container.textContent).toContain("Raiz");
+    expect(container.textContent).not.toContain("jornal/");
 
     submitReview(container);
 
     await vi.waitFor(() => expect(onCaptured).toHaveBeenCalledTimes(1));
-    expect(api.createNote).toHaveBeenCalledTimes(5);
+    expect(api.createNote).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(api.createNote).mock.calls[0][0].parentId).toBeNull();
   });
 });

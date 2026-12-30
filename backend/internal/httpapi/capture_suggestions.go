@@ -357,7 +357,7 @@ func (s *Server) captureDestinations(ctx context.Context, similar []scoredRelate
 // jornal/AAAA/MM/DD hierarchy, including the root, year and month nodes.
 // A topical note such as jornal/2026/12/mameluco is not considered a date path.
 func isJournalDatePath(path []string) bool {
-	if len(path) == 0 || len(path) > 4 || !strings.EqualFold(strings.TrimSpace(path[0]), "jornal") {
+	if len(path) == 0 || !strings.EqualFold(strings.TrimSpace(path[0]), "jornal") {
 		return false
 	}
 	if len(path) == 1 {

@@ -11,7 +11,6 @@ interface CaptureDraft {
   url: string;
   title: string;
   markdown: string;
-  defaultPath: string[];
 }
 
 const unavailableSuggestions = (): CaptureSuggestions => ({
@@ -19,10 +18,6 @@ const unavailableSuggestions = (): CaptureSuggestions => ({
   destinations: [],
   suggestedTags: [],
 });
-
-function journalPath(now = new Date()): string[] {
-  return ["jornal", String(now.getFullYear()), String(now.getMonth() + 1).padStart(2, "0"), String(now.getDate()).padStart(2, "0")];
-}
 
 function tagKey(tag: SuggestedTag): string {
   return `${tag.name}\u0000${tag.value}`;
@@ -68,7 +63,6 @@ export default function WebCaptureDialog(props: { onClose: () => void; onCapture
         url: payload.url,
         title,
         markdown: article.markdown,
-        defaultPath: journalPath(),
       });
       setSuggestions(nextSuggestions);
       setSelectedDestination(null);
@@ -81,20 +75,6 @@ export default function WebCaptureDialog(props: { onClose: () => void; onCapture
     }
   }
 
-  async function ensureJournalParent(parts: string[]): Promise<string | null> {
-    let parentId: string | null = null;
-    for (const title of parts) {
-      const children = await api.tree(parentId ?? undefined);
-      const existing = children.find(n => n.title === title && n.type === "text");
-      if (existing) parentId = existing.noteId;
-      else {
-        const created = await api.createNote({ title, type: "text", parentId, document: { type: "doc", content: [{ type: "paragraph" }] } });
-        parentId = created.id;
-      }
-    }
-    return parentId;
-  }
-
   async function save(close: () => void) {
     const current = draft();
     if (!current || busy()) return;
@@ -102,7 +82,8 @@ export default function WebCaptureDialog(props: { onClose: () => void; onCapture
     setBusyLabel("Salvando...");
     setError("");
     try {
-      const parentId = selectedDestination() ?? await ensureJournalParent(current.defaultPath);
+      // No destination means root. Never create dated journal folders as a fallback.
+      const parentId = selectedDestination();
       const chosen = suggestions().suggestedTags.filter((tag) => selectedTags().has(tagKey(tag)));
       const note = await api.createNote({
         title: current.title, type: "text", parentId,
@@ -156,7 +137,6 @@ export default function WebCaptureDialog(props: { onClose: () => void; onCapture
               <form onSubmit={e => { e.preventDefault(); void capture(); }}>
                 <label for="capture-url">Endereço da página</label>
                 <input id="capture-url" class="capture-url ds-input" type="url" required placeholder="https://exemplo.com/artigo" value={url()} onInput={e => setUrl(e.currentTarget.value)} disabled={busy()} autofocus />
-                <div class="capture-destination"><span>Destino</span><code>jornal/AAAA/MM/DD</code></div>
                 <Show when={error()}><p role="alert">{error()}</p></Show>
                 <footer class="capture-actions">
                   <Button variant="ghost" disabled={busy()} onClick={() => dialog.close()}>Cancelar</Button>
@@ -172,50 +152,54 @@ export default function WebCaptureDialog(props: { onClose: () => void; onCapture
                   <small title={current().url}>{current().url}</small>
                 </div>
 
-                <fieldset class="capture-destinations">
-                  <legend>Destino</legend>
-                  <label class="capture-option">
-                    <input
-                      type="radio"
-                      name="capture-destination"
-                      checked={selectedDestination() === null}
-                      onChange={() => setSelectedDestination(null)}
-                      disabled={busy()}
-                    />
-                    <span class="capture-option-body">
-                      <span class="capture-option-heading">
-                        <strong>Jornal</strong>
-                        <code>{current().defaultPath.join("/")}</code>
+                <Show
+                  when={suggestions().destinations.length > 0}
+                  fallback={(
+                    <div class="capture-destination">
+                      <span>Destino padrão</span>
+                      <strong>Raiz</strong>
+                      <small>Nenhuma pasta relacionada encontrada; a nota será salva na raiz.</small>
+                    </div>
+                  )}
+                >
+                  <fieldset class="capture-destinations">
+                    <legend>Destino</legend>
+                    <label class="capture-option">
+                      <input
+                        type="radio"
+                        name="capture-destination"
+                        checked={selectedDestination() === null}
+                        onChange={() => setSelectedDestination(null)}
+                        disabled={busy()}
+                      />
+                      <span class="capture-option-body">
+                        <span class="capture-option-heading"><strong>Raiz</strong></span>
                       </span>
-                    </span>
-                  </label>
-                  <For each={suggestions().destinations}>
-                    {(destination) => (
-                      <label class="capture-option">
-                        <input
-                          type="radio"
-                          name="capture-destination"
-                          checked={selectedDestination() === destination.noteId}
-                          onChange={() => setSelectedDestination(destination.noteId)}
-                          disabled={busy()}
-                        />
-                        <span class="capture-option-body">
-                          <span class="capture-option-heading">
-                            <strong>{destination.title}</strong>
-                            <small>{destination.noteCount === 1 ? "1 nota parecida" : `${destination.noteCount} notas parecidas`}</small>
+                    </label>
+                    <For each={suggestions().destinations}>
+                      {(destination) => (
+                        <label class="capture-option">
+                          <input
+                            type="radio"
+                            name="capture-destination"
+                            checked={selectedDestination() === destination.noteId}
+                            onChange={() => setSelectedDestination(destination.noteId)}
+                            disabled={busy()}
+                          />
+                          <span class="capture-option-body">
+                            <span class="capture-option-heading">
+                              <strong>{destination.title}</strong>
+                              <small>{destination.noteCount === 1 ? "1 nota parecida" : `${destination.noteCount} notas parecidas`}</small>
+                            </span>
+                            <Show when={destination.path.length > 1}>
+                              <code>{destination.path.slice(0, -1).join(" / ")}</code>
+                            </Show>
                           </span>
-                          <Show when={destination.path.length > 1}>
-                            <code>{destination.path.slice(0, -1).join(" / ")}</code>
-                          </Show>
-                        </span>
-                      </label>
-                    )}
-                  </For>
-                  <Show when={suggestions().status === "unavailable"}>
-                    <p class="capture-hint">Sugestões semânticas indisponíveis; o destino padrão será usado.</p>
-                  </Show>
-                </fieldset>
-
+                        </label>
+                      )}
+                    </For>
+                  </fieldset>
+                </Show>
                 <Show when={suggestions().suggestedTags.length > 0}>
                   <fieldset class="capture-tags">
                     <legend>Tags sugeridas</legend>
