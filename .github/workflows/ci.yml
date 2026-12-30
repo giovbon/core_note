@@ -73,7 +73,7 @@ jobs:
   embeddings:
     name: Rust Model2Vec worker
     needs: changes
-    if: always() && (needs.changes.result != 'success' || needs.changes.outputs.all == 'true' || needs.changes.outputs.rust == 'true')
+    if: always() && (needs.changes.result != 'success' || needs.changes.outputs.all == 'true' || needs.changes.outputs.rust == 'true' || needs.changes.outputs.semantic == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
