@@ -10,7 +10,7 @@ interface TreeContextMenuProps {
   onClose: () => void;
   onCreateChild: (noteId: string, branchId: string) => void;
   onUpload: (noteId: string) => void;
-  onOrganize: (branchId: string, noteId: string, title: string) => void;
+  onOrganize?: (branchId: string, noteId: string, title: string) => void;
   onCloneSelected: (noteId: string, title: string) => void;
   onUnlink: (branchId: string) => void;
   onDelete: (noteId: string, title: string) => void;
@@ -34,8 +34,8 @@ export default function TreeContextMenu(props: TreeContextMenuProps) {
             <button class="context-menu-item" type="button" role="menuitem" title="Anexar um arquivo a esta nota" disabled={props.attachmentBusy()} onClick={() => props.onUpload(menu().node.noteId)}>
               <Icon name="upload" size={14} /><span>Anexar arquivo</span>
             </button>
-            <button class="context-menu-item" type="button" role="menuitem" onClick={() => props.onOrganize(menu().node.branchId, menu().node.noteId, menu().node.title)}>
-              <Icon name="folder" size={14} /><span>Auto-organizar</span>
+            <button class="context-menu-item" type="button" role="menuitem" onClick={() => props.onOrganize?.(menu().node.branchId, menu().node.noteId, menu().node.title)}>
+              <Icon name="restore-tree" size={14} /><span>Auto-organizar</span>
             </button>
             <Show when={props.selectedId() && props.selectedId() !== menu().node.noteId}>
               <div class="context-menu-divider" />
