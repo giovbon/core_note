@@ -547,8 +547,11 @@ func waitForMTEBIndex(t *testing.T, server *Server, wanted int, timeout time.Dur
 		if indexed == wanted {
 			return
 		}
+		if workerErr := server.indexer.LastError(); workerErr != "" {
+			t.Fatalf("semantic indexer failed while indexing PT-BR corpus: indexed %d/%d notes; worker error: %s", indexed, wanted, workerErr)
+		}
 		if time.Now().After(deadline) {
-			t.Fatalf("timed out indexing PT-BR corpus: indexed %d/%d notes; worker error: %s", indexed, wanted, server.indexer.LastError())
+			t.Fatalf("timed out indexing PT-BR corpus: indexed %d/%d notes", indexed, wanted)
 		}
 		if time.Since(lastLog) >= 30*time.Second {
 			t.Logf("indexing PT-BR corpus: %d/%d notes indexed; worker error: %s", indexed, wanted, server.indexer.LastError())
