@@ -9,10 +9,16 @@ on:
 permissions:
   contents: read
 
+# Cancel older runs for the same branch or pull request.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 jobs:
   backend:
     name: Go tests
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
@@ -26,7 +32,7 @@ jobs:
         run: |
           files="$(gofmt -l .)"
           if [ -n "$files" ]; then
-            printf 'The following Go files need gofmt:\n%s\n' "$files"
+            printf 'The following Go files need gofmt:\\n%s\\n' "$files"
             gofmt -d $files
             exit 1
           fi
@@ -37,8 +43,8 @@ jobs:
         working-directory: backend
         run: go test -race ./...
 
-  semantic-quality:
-    name: Semantic recommendation quality
+  embeddings:
+    name: Rust Model2Vec worker
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
@@ -51,8 +57,18 @@ jobs:
           go-version-file: backend/go.mod
           cache-dependency-path: backend/go.sum
       - uses: dtolnay/rust-toolchain@1.88.0
+        with:
+          components: rustfmt
+      - name: Check Rust formatting
+        run: cargo fmt --manifest-path embedding-worker/Cargo.toml -- --check
+      - name: Check worker
+        run: cargo check --locked --manifest-path embedding-worker/Cargo.toml
+      - name: Test worker
+        run: cargo test --locked --manifest-path embedding-worker/Cargo.toml
       - name: Build real embedding worker
         run: cargo build --locked --release --manifest-path embedding-worker/Cargo.toml
+      - name: Prepare embedded frontend placeholder
+        run: mkdir -p backend/internal/web/dist && touch backend/internal/web/dist/.placeholder
       - name: Verify real-model recommendation quality
         working-directory: backend
         env:
@@ -60,8 +76,9 @@ jobs:
         run: go test -race -run '^TestNoteRecommendationsSemanticQuality$' -count=1 ./internal/httpapi
 
   performance:
-    name: SQLite and hybrid search performance
+    name: SQLite performance baseline
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
@@ -81,6 +98,7 @@ jobs:
   frontend:
     name: SolidJS typecheck and build
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -98,34 +116,21 @@ jobs:
         working-directory: frontend
         run: npm run build
 
-  embeddings:
-    name: Rust Model2Vec worker
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@1.88.0
-        with:
-          components: rustfmt
-      - name: Check Rust formatting
-        run: cargo fmt --manifest-path embedding-worker/Cargo.toml -- --check
-      - name: Check worker
-        run: cargo check --locked --manifest-path embedding-worker/Cargo.toml
-      - name: Test worker
-        run: cargo test --locked --manifest-path embedding-worker/Cargo.toml
-
   scripts:
     name: Shell syntax
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
-      - name: Validate launcher
-        run: bash -n run.sh
-      - name: Validate E2E server launcher
-        run: bash -n scripts/e2e-server.sh
+      - name: Validate launcher scripts
+        run: |
+          bash -n run.sh
+          bash -n scripts/e2e-server.sh
 
   dependencies:
     name: Dependency pinning policy
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -137,6 +142,7 @@ jobs:
   e2e:
     name: Browser smoke tests
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5

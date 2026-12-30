@@ -134,7 +134,10 @@ test("attachment upload appears in tree and child panel and can be opened", asyn
 
   await page.locator(".attachment-row .tree-label").filter({ hasText: "e2e-anexo.txt" }).click();
   await expect(page.locator(".file-note-title")).toHaveText("e2e-anexo.txt");
-  await expect(page.getByRole("link", { name: "Baixar" })).toBeVisible();
+  await expect(page.locator(".file-generic-preview")).toBeVisible();
+  await expect(page.locator(".file-generic-preview")).toContainText(
+    "Pré-visualização não disponível para este tipo de arquivo.",
+  );
 });
 
 test("search opens a note and moves it to Limbo after confirmation", async ({ page }) => {
