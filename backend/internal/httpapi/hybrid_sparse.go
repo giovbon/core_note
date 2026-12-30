@@ -23,17 +23,17 @@ type HybridSearchExperimentTimings struct {
 }
 
 type HybridSearchExperimentResponse struct {
-	DenseModel    string                         `json:"denseModel"`
-	SparseModel   string                         `json:"sparseModel"`
-	DenseStatus   string                         `json:"denseStatus"`
-	SparseStatus  string                         `json:"sparseStatus"`
-	IndexedSparse int64                          `json:"indexedSparseNotes"`
-	PendingSparse int64                          `json:"pendingSparseNotes"`
-	Timings       HybridSearchExperimentTimings  `json:"timings"`
-	TextOnly      hybridExperimentResultSet      `json:"textOnly"`
-	Baseline      hybridExperimentResultSet      `json:"baseline"`
-	SparseOnly    hybridExperimentResultSet      `json:"sparseOnly"`
-	Triple        hybridExperimentResultSet      `json:"triple"`
+	DenseModel    string                        `json:"denseModel"`
+	SparseModel   string                        `json:"sparseModel"`
+	DenseStatus   string                        `json:"denseStatus"`
+	SparseStatus  string                        `json:"sparseStatus"`
+	IndexedSparse int64                         `json:"indexedSparseNotes"`
+	PendingSparse int64                         `json:"pendingSparseNotes"`
+	Timings       HybridSearchExperimentTimings `json:"timings"`
+	TextOnly      hybridExperimentResultSet     `json:"textOnly"`
+	Baseline      hybridExperimentResultSet     `json:"baseline"`
+	SparseOnly    hybridExperimentResultSet     `json:"sparseOnly"`
+	Triple        hybridExperimentResultSet     `json:"triple"`
 }
 
 type hybridExperimentRank struct {
