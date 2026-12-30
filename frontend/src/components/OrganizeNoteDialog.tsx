@@ -1,5 +1,5 @@
-import { createResource, createSignal, For, Show } from "solid-js";
-import { api } from "../api";
+import { createSignal, For, onSettled, Show } from "solid-js";
+import { api, type CaptureSuggestions } from "../api";
 import { Button, Dialog } from "../ui";
 
 export interface OrganizeTarget {
@@ -14,12 +14,38 @@ export default function OrganizeNoteDialog(props: {
   onClose: () => void;
   onMove: (branchId: string, parentId: string | null) => Promise<void>;
 }) {
-  const [attempt, setAttempt] = createSignal(0);
-  const [suggestions] = createResource(attempt, () => api.organizeSuggestions(props.target.branchId));
+  const [suggestions, setSuggestions] = createSignal<CaptureSuggestions | null>(null);
+  const [loading, setLoading] = createSignal(true);
+  const [loadError, setLoadError] = createSignal("");
   const [destination, setDestination] = createSignal<string | null>(null);
   const [chosen, setChosen] = createSignal(false);
   const [busy, setBusy] = createSignal(false);
   const [moveError, setMoveError] = createSignal("");
+  let alive = true;
+  let requestVersion = 0;
+
+  async function loadSuggestions() {
+    const version = ++requestVersion;
+    setLoading(true);
+    setLoadError("");
+    try {
+      const result = await api.organizeSuggestions(props.target.branchId);
+      if (alive && version === requestVersion) setSuggestions(result);
+    } catch {
+      if (alive && version === requestVersion) setLoadError("Não foi possível consultar os destinos.");
+    } finally {
+      if (alive && version === requestVersion) setLoading(false);
+    }
+  }
+
+  onSettled(() => {
+    void loadSuggestions();
+    return () => {
+      alive = false;
+      requestVersion++;
+    };
+  });
+
   async function move() {
     if (!chosen() || busy()) return;
     setBusy(true);
@@ -40,8 +66,8 @@ export default function OrganizeNoteDialog(props: {
           <div><h2 id="organize-title" class="ds-dialog-title">Auto-organizar</h2>
           <p class="ds-dialog-subtitle">Escolha um destino para “{props.target.title}”.</p></div>
         </header>
-        <Show when={!suggestions.loading} fallback={<p role="status">Analisando destinos…</p>}>
-          <Show when={!suggestions.error} fallback={<p role="alert">Não foi possível consultar os destinos.</p>}>
+        <Show when={!loading()} fallback={<p role="status">Analisando destinos…</p>}>
+          <Show when={!loadError()} fallback={<p role="alert">{loadError()}</p>}>
             <Show when={suggestions()?.status === "ready"} fallback={<p role="status">Embedding indisponível ou em processamento. Tente novamente.</p>}>
               <fieldset class="capture-destinations">
                 <legend>Destinos sugeridos</legend>
@@ -62,8 +88,8 @@ export default function OrganizeNoteDialog(props: {
         <Show when={moveError()}><p role="alert">{moveError()}</p></Show>
         <footer class="capture-actions">
           <Button variant="ghost" disabled={busy()} onClick={() => dialog.close()}>Cancelar</Button>
-          <Button variant="ghost" disabled={busy() || suggestions.loading} onClick={() => { setChosen(false); setAttempt(n => n + 1); }}>Tentar novamente</Button>
-          <Button variant="primary" disabled={!chosen() || busy() || suggestions.loading} onClick={() => void move()}>{busy() ? "Movendo…" : "Mover nota"}</Button>
+          <Button variant="ghost" disabled={busy() || loading()} onClick={() => { setChosen(false); void loadSuggestions(); }}>Tentar novamente</Button>
+          <Button variant="primary" disabled={!chosen() || busy() || loading()} onClick={() => void move()}>{busy() ? "Movendo…" : "Mover nota"}</Button>
         </footer>
       </div>
     )} />
