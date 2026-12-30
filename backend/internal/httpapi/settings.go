@@ -40,12 +40,12 @@ const minLimboRetentionDays int64 = 1
 const maxLimboRetentionDays int64 = 3650
 
 type appSettings struct {
-	MaxAttachmentMiB                 int64    `json:"maxAttachmentMiB"`
-	MaxRelatedNotes                  int64    `json:"maxRelatedNotes"`
-	RelatedMinScorePercent           int64    `json:"relatedMinScorePercent"`
-	RelatedScoreFloorPercent         int64    `json:"relatedScoreFloorPercent"`
-	HybridSearchSemanticFloorPercent int64    `json:"hybridSearchSemanticFloorPercent"`
-	UnloadSemanticWorkerWhenIdle     bool     `json:"unloadSemanticWorkerWhenIdle"`
+	MaxAttachmentMiB                 int64 `json:"maxAttachmentMiB"`
+	MaxRelatedNotes                  int64 `json:"maxRelatedNotes"`
+	RelatedMinScorePercent           int64 `json:"relatedMinScorePercent"`
+	RelatedScoreFloorPercent         int64 `json:"relatedScoreFloorPercent"`
+	HybridSearchSemanticFloorPercent int64 `json:"hybridSearchSemanticFloorPercent"`
+	UnloadSemanticWorkerWhenIdle     bool  `json:"unloadSemanticWorkerWhenIdle"`
 	SearchTextWeight                 int64    `json:"searchTextWeight"`
 	SearchSemanticWeight             int64    `json:"searchSemanticWeight"`
 	TextNoteFontSize                 int64    `json:"textNoteFontSize"`
@@ -54,12 +54,12 @@ type appSettings struct {
 }
 
 type settingsUpdate struct {
-	MaxAttachmentMiB                 *int64    `json:"maxAttachmentMiB"`
-	MaxRelatedNotes                  *int64    `json:"maxRelatedNotes"`
-	RelatedMinScorePercent           *int64    `json:"relatedMinScorePercent"`
-	RelatedScoreFloorPercent         *int64    `json:"relatedScoreFloorPercent"`
-	HybridSearchSemanticFloorPercent *int64    `json:"hybridSearchSemanticFloorPercent"`
-	UnloadSemanticWorkerWhenIdle     *bool     `json:"unloadSemanticWorkerWhenIdle"`
+	MaxAttachmentMiB                 *int64 `json:"maxAttachmentMiB"`
+	MaxRelatedNotes                  *int64 `json:"maxRelatedNotes"`
+	RelatedMinScorePercent           *int64 `json:"relatedMinScorePercent"`
+	RelatedScoreFloorPercent         *int64 `json:"relatedScoreFloorPercent"`
+	HybridSearchSemanticFloorPercent *int64 `json:"hybridSearchSemanticFloorPercent"`
+	UnloadSemanticWorkerWhenIdle     *bool  `json:"unloadSemanticWorkerWhenIdle"`
 	SearchTextWeight                 *int64    `json:"searchTextWeight"`
 	SearchSemanticWeight             *int64    `json:"searchSemanticWeight"`
 	TextNoteFontSize                 *int64    `json:"textNoteFontSize"`
