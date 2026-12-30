@@ -259,3 +259,26 @@ func TestCaptureSuggestionsKeepRelevantEmptyJournalParentHierarchy(t *testing.T)
 		t.Fatalf("destination note count = %d, want one similar note", got.NoteCount)
 	}
 }
+
+
+func TestIsJournalMonthPathOnlyAcceptsMonthContainers(t *testing.T) {
+	tests := []struct {
+		name string
+		path []string
+		want bool
+	}{
+		{name: "month", path: []string{"jornal", "2026", "12"}, want: true},
+		{name: "root", path: []string{"jornal"}, want: false},
+		{name: "year", path: []string{"jornal", "2026"}, want: false},
+		{name: "day", path: []string{"jornal", "2026", "12", "29"}, want: false},
+		{name: "invalid month", path: []string{"jornal", "2026", "13"}, want: false},
+		{name: "topic", path: []string{"jornal", "2026", "12", "mameluco"}, want: false},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			if got := isJournalMonthPath(test.path); got != test.want {
+				t.Fatalf("isJournalMonthPath(%v) = %v, want %v", test.path, got, test.want)
+			}
+		})
+	}
+}
