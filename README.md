@@ -10,7 +10,7 @@ Uma reconstrução independente, browser-only, inspirada no modelo funcional do 
 - **Banco:** SQLite via `modernc.org/sqlite` (sem CGO), WAL e FTS5.
 - **Frontend:** SolidJS 2 + TypeScript + Vite.
 - **Editores:** TipTap 3 para notas de texto e CodeMirror 6 para notas de código, ambos integrados diretamente ao SolidJS.
-- **Semântica local:** worker Rust com `model2vec-rs` e o modelo `altomar-br/pititinga-1` por padrão; gera embeddings para notas relacionadas, sugestões de tags, destinos de captura e pesquisa semântica, armazenados no próprio SQLite.
+- **Semântica local:** worker Rust com `model2vec-rs`; o modelo denso `altomar-br/pititinga-1` é usado para relações e sugestões, enquanto o experimento desta branch acrescenta `altomar-br/ambore-1` como índice esparso para recuperação de informação. Ambos são executados localmente e armazenados no SQLite.
 - **Sem:** Electron, Capacitor, mobile, IA generativa, APIs externas de IA ou servidor de busca separado.
 
 ## Requisitos
@@ -126,6 +126,7 @@ Defina a variável no ambiente do serviço (por exemplo, em um arquivo de ambien
 ## O que já funciona
 
 - Criar notas na raiz ou como filhas de outra nota.
+- **Experimento Amborê:** esta branch também indexa as notas com `altomar-br/ambore-1`, guardando os termos não nulos em `note_sparse_terms` com índice invertido SQLite. O endpoint autenticado `GET /api/search/hybrid/experiment?q=termo` compara os resultados atuais (FTS5 + Pititinga), FTS5 + Amborê e a combinação tripla. A variável `SPARSE_RETRIEVAL_MODEL` define o modelo esparso. O índice é reconstruído em segundo plano e o descarregamento ocioso do worker libera os dois modelos juntos.
 - Notas relacionadas e sugestões de tags por similaridade semântica local. Um vetor por nota é atualizado em segundo plano; o worker permanece em execução entre os lotes para não recarregar o modelo a cada atualização, com o modelo carregado uma única vez por processo. A tabela de embeddings do Pititinga é quantizada para INT8 pelo worker Rust ao carregar, reduzindo para cerca de um quarto a memória dessa tabela em comparação com F32; os valores quantizados são aproximados. Se a origem já for INT8, ela é mantida. Por padrão, após 5 minutos sem indexação o worker é descarregado e libera a memória ocupada pelo modelo; a próxima operação semântica o carrega novamente. O tempo de carga depende do modelo e do cache disponível. Essa opção pode ser desativada em **Configurações → Semântica** para manter o modelo sempre em memória. O modelo configurado é baixado do Hugging Face no primeiro uso e seu cache fica em `~/.cache/huggingface` localmente ou em `/data/.cache/huggingface` no Docker. A largura dos vetores é detectada no carregamento; não há dimensão fixa no backend. A quantização INT8 é feita em memória: o cache do Hugging Face continua guardando o artefato original do modelo.
 - Abrir e editar notas com autossalvamento após 800 ms sem digitação; o estado da gravação é indicado na barra superior. Em **Configurações → Aparência** é possível aumentar ou diminuir o tamanho do texto das notas de texto (12–28 px, padrão 16 px), aplicado somente ao corpo dessas notas.
 - Controle otimista de versão: gravações baseadas em conteúdo desatualizado são rejeitadas e permitem escolher entre manter a versão local ou carregar a versão remota.
