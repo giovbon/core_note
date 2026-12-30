@@ -78,8 +78,9 @@ type mtebDatasetReport struct {
 	DenseVectorBytes      int64                `json:"dense_vector_bytes"`
 	SQLitePageBytes       int64                `json:"sqlite_page_bytes"`
 	IndexingSeconds       float64              `json:"indexing_seconds"`
-	IndexingRSSMiB        float64              `json:"indexing_rss_mib"`
-	IndexedRSSMiB         float64              `json:"indexed_rss_mib"`
+	GoProcessRSSBeforeIndexMiB float64              `json:"go_process_rss_before_index_mib"`
+	GoProcessRSSAfterIndexMiB  float64              `json:"go_process_rss_after_index_mib"`
+	WorkerRSSAfterIndexMiB     float64              `json:"rust_worker_rss_after_index_mib"`
 	TextOnly              mtebExperimentResult `json:"fts5_only"`
 	DenseHybrid           mtebExperimentResult `json:"fts5_plus_pititinga"`
 	SparseHybrid          mtebExperimentResult `json:"fts5_plus_ambore"`
