@@ -56,7 +56,7 @@ describe("SettingsDialog", () => {
       () => (
         <SettingsDialog
           onClose={onClose}
-          onRelatedNotesLimitChange={onRelatedNotesLimitChange}
+          onRelatedNotesSettingsChange={onRelatedNotesSettingsChange}
           onTextNoteFontSizeChange={onTextNoteFontSizeChange}
         />
       ),
