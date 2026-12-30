@@ -107,7 +107,7 @@ func (s *Server) captureSuggestions(w http.ResponseWriter, r *http.Request) {
 // captureSuggestionsForVector separates embedding the draft from scanning the
 // stored vectors so destination ranking and tag suggestions can be tested
 // deterministically without an embedding worker.
-func (s *Server) captureSuggestionsForVector(ctx context.Context, queryVector []float32) ([]CaptureDestination, []SuggestedTag, error) {
+func (s *Server) captureSuggestionsForVector(ctx context.Context, queryVector []float32, exclusions ...map[string]bool) ([]CaptureDestination, []SuggestedTag, error) {
 	dimensions := len(queryVector)
 	if dimensions == 0 {
 		return []CaptureDestination{}, []SuggestedTag{}, nil
@@ -143,6 +143,9 @@ func (s *Server) captureSuggestionsForVector(ctx context.Context, queryVector []
 		if err := rows.Scan(&candidate.NoteID, &candidate.Title, &candidate.Type, &content, &hasLabels, &blob); err != nil {
 			rows.Close()
 			return nil, nil, err
+		}
+		if len(exclusions) > 0 && exclusions[0][candidate.NoteID] {
+			continue
 		}
 		if !(semantic.HasMeaningfulContent(candidate.Type, content) || hasLabels) {
 			continue
@@ -190,7 +193,7 @@ func (s *Server) captureSuggestionsForVector(ctx context.Context, queryVector []
 		}
 	}
 
-	destinations, err := s.captureDestinations(ctx, similar)
+	destinations, err := s.captureDestinations(ctx, similar, exclusions...)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -229,7 +232,7 @@ func (entry captureDestinationScore) averageScore() float64 {
 // from the similar notes stored beneath it, not from text on the container.
 // Higher ancestors are only promoted when they have meaningful local content,
 // avoiding generic empty ancestors such as the journal root and year nodes.
-func (s *Server) captureDestinations(ctx context.Context, similar []scoredRelatedNote) ([]CaptureDestination, error) {
+func (s *Server) captureDestinations(ctx context.Context, similar []scoredRelatedNote, exclusions ...map[string]bool) ([]CaptureDestination, error) {
 	result := make([]CaptureDestination, 0, captureDestinationLimit)
 	if len(similar) == 0 {
 		return result, nil
@@ -354,6 +357,9 @@ func (s *Server) captureDestinations(ctx context.Context, similar []scoredRelate
 	})
 
 	for _, entry := range ranked {
+		if len(exclusions) > 0 && exclusions[0][entry.noteID] {
+			continue
+		}
 		if len(result) >= captureDestinationLimit {
 			break
 		}
