@@ -736,7 +736,7 @@ export default function App(props: { onLogout?: () => void } = {}) {
         onDelete={(noteId, title) => { void runMenuAction(() => requestDeleteNote(noteId, title)); }}
       />
       <Show when={organizeTarget()}>{target =>
-        <OrganizeNoteDialog target={target()} onClose={() => setOrganizeTarget(null)} onMove={moveBranch} />
+        <OrganizeNoteDialog target={target()} onClose={() => setOrganizeTarget(null)} onMove={(branchId, parentId) => moveBranch(branchId, parentId, undefined, true)} />
       }</Show>
       <AttachmentContextMenu
         menu={attachmentMenu}
