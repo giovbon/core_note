@@ -12,8 +12,8 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"strconv"
 	"sort"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -40,9 +40,9 @@ type mtebQrelRow struct {
 }
 
 type mtebDatasetFiles struct {
-	Corpus []mtebCorpusRow
+	Corpus  []mtebCorpusRow
 	Queries []mtebQueryRow
-	Qrels []mtebQrelRow
+	Qrels   []mtebQrelRow
 }
 
 type mtebRetrievalMetrics struct {
@@ -54,37 +54,37 @@ type mtebRetrievalMetrics struct {
 }
 
 type mtebLatencyMetrics struct {
-	P50MS float64 `json:"p50_ms"`
-	P95MS float64 `json:"p95_ms"`
+	P50MS  float64 `json:"p50_ms"`
+	P95MS  float64 `json:"p95_ms"`
 	MeanMS float64 `json:"mean_ms"`
 }
 
 type mtebExperimentResult struct {
 	Metrics mtebRetrievalMetrics `json:"metrics"`
-	Latency mtebLatencyMetrics `json:"latency"`
+	Latency mtebLatencyMetrics   `json:"latency"`
 }
 
 type mtebDatasetReport struct {
-	Name                 string                         `json:"name"`
-	CorpusDocuments      int                            `json:"corpus_documents"`
-	Queries                 int                            `json:"queries"`
-	QueriesEvaluated        int                            `json:"queries_evaluated"`
-	QueriesSkippedTooLong   int                            `json:"queries_skipped_over_api_limit"`
-	QueriesSkippedNoQrels   int                            `json:"queries_without_positive_qrels"`
-	JudgedPairs             int                            `json:"judged_pairs"`
-	IndexedNotes            int64                          `json:"indexed_notes"`
-	SparseIndexedNotes      int64                          `json:"sparse_indexed_notes"`
-	SparseTermRows       int64                          `json:"sparse_term_rows"`
-	DenseVectorBytes     int64                          `json:"dense_vector_bytes"`
-	SQLitePageBytes      int64                          `json:"sqlite_page_bytes"`
-	IndexingSeconds      float64                        `json:"indexing_seconds"`
-	IndexingRSSMiB       float64                        `json:"indexing_rss_mib"`
-	IndexedRSSMiB        float64                        `json:"indexed_rss_mib"`
-	TextOnly             mtebExperimentResult           `json:"fts5_only"`
-	DenseHybrid          mtebExperimentResult           `json:"fts5_plus_pititinga"`
-	SparseHybrid         mtebExperimentResult           `json:"fts5_plus_ambore"`
-	TripleHybrid         mtebExperimentResult           `json:"fts5_plus_both"`
-	EndToEndLatency      mtebLatencyMetrics             `json:"end_to_end_latency"`
+	Name                  string               `json:"name"`
+	CorpusDocuments       int                  `json:"corpus_documents"`
+	Queries               int                  `json:"queries"`
+	QueriesEvaluated      int                  `json:"queries_evaluated"`
+	QueriesSkippedTooLong int                  `json:"queries_skipped_over_api_limit"`
+	QueriesSkippedNoQrels int                  `json:"queries_without_positive_qrels"`
+	JudgedPairs           int                  `json:"judged_pairs"`
+	IndexedNotes          int64                `json:"indexed_notes"`
+	SparseIndexedNotes    int64                `json:"sparse_indexed_notes"`
+	SparseTermRows        int64                `json:"sparse_term_rows"`
+	DenseVectorBytes      int64                `json:"dense_vector_bytes"`
+	SQLitePageBytes       int64                `json:"sqlite_page_bytes"`
+	IndexingSeconds       float64              `json:"indexing_seconds"`
+	IndexingRSSMiB        float64              `json:"indexing_rss_mib"`
+	IndexedRSSMiB         float64              `json:"indexed_rss_mib"`
+	TextOnly              mtebExperimentResult `json:"fts5_only"`
+	DenseHybrid           mtebExperimentResult `json:"fts5_plus_pititinga"`
+	SparseHybrid          mtebExperimentResult `json:"fts5_plus_ambore"`
+	TripleHybrid          mtebExperimentResult `json:"fts5_plus_both"`
+	EndToEndLatency       mtebLatencyMetrics   `json:"end_to_end_latency"`
 }
 
 type mtebExperimentSet int
@@ -120,10 +120,10 @@ func TestMTEBRetrievalBenchmark(t *testing.T) {
 	}
 	output := map[string]any{
 		"schema_version": 1,
-		"dense_model": os.Getenv("EMBEDDING_MODEL"),
-		"sparse_model": os.Getenv("SPARSE_RETRIEVAL_MODEL"),
-		"top_k": 10,
-		"datasets": reports,
+		"dense_model":    os.Getenv("EMBEDDING_MODEL"),
+		"sparse_model":   os.Getenv("SPARSE_RETRIEVAL_MODEL"),
+		"top_k":          10,
+		"datasets":       reports,
 	}
 	encoded, err := json.MarshalIndent(output, "", "  ")
 	if err != nil {
@@ -365,34 +365,34 @@ func runMTEBDataset(t *testing.T, name string, files mtebDatasetFiles, workerPat
 	}
 
 	return mtebDatasetReport{
-		Name: name,
-		CorpusDocuments: len(files.Corpus),
-		Queries: len(files.Queries),
-		QueriesEvaluated: accumulators[0].queries,
+		Name:                  name,
+		CorpusDocuments:       len(files.Corpus),
+		Queries:               len(files.Queries),
+		QueriesEvaluated:      accumulators[0].queries,
 		QueriesSkippedTooLong: queriesSkippedTooLong,
 		QueriesSkippedNoQrels: queriesSkippedNoQrels,
-		JudgedPairs: len(files.Qrels),
-		IndexedNotes: indexedNotes,
-		SparseIndexedNotes: sparseIndexedNotes,
-		SparseTermRows: sparseRows,
-		DenseVectorBytes: denseBytes,
-		SQLitePageBytes: int64(pageCount) * int64(pageSize),
-		IndexingSeconds: indexingSeconds,
-		IndexingRSSMiB: indexingRSS,
-		IndexedRSSMiB: indexedRSS,
-		TextOnly: mtebExperimentResult{Metrics: accumulators[0].average(), Latency: summarizeLatency(textLatencies)},
-		DenseHybrid: mtebExperimentResult{Metrics: accumulators[1].average(), Latency: summarizeLatency(denseLatencies)},
-		SparseHybrid: mtebExperimentResult{Metrics: accumulators[2].average(), Latency: summarizeLatency(sparseLatencies)},
-		TripleHybrid: mtebExperimentResult{Metrics: accumulators[3].average(), Latency: summarizeLatency(tripleLatencies)},
-		EndToEndLatency: summarizeLatency(apiLatencies),
+		JudgedPairs:           len(files.Qrels),
+		IndexedNotes:          indexedNotes,
+		SparseIndexedNotes:    sparseIndexedNotes,
+		SparseTermRows:        sparseRows,
+		DenseVectorBytes:      denseBytes,
+		SQLitePageBytes:       int64(pageCount) * int64(pageSize),
+		IndexingSeconds:       indexingSeconds,
+		IndexingRSSMiB:        indexingRSS,
+		IndexedRSSMiB:         indexedRSS,
+		TextOnly:              mtebExperimentResult{Metrics: accumulators[0].average(), Latency: summarizeLatency(textLatencies)},
+		DenseHybrid:           mtebExperimentResult{Metrics: accumulators[1].average(), Latency: summarizeLatency(denseLatencies)},
+		SparseHybrid:          mtebExperimentResult{Metrics: accumulators[2].average(), Latency: summarizeLatency(sparseLatencies)},
+		TripleHybrid:          mtebExperimentResult{Metrics: accumulators[3].average(), Latency: summarizeLatency(tripleLatencies)},
+		EndToEndLatency:       summarizeLatency(apiLatencies),
 	}
 }
 
 type mtebMetricAccumulator struct {
-	queries int
-	ndcg float64
-	mrr float64
-	recall float64
+	queries   int
+	ndcg      float64
+	mrr       float64
+	recall    float64
 	precision float64
 }
 
@@ -410,10 +410,10 @@ func (a mtebMetricAccumulator) average() mtebRetrievalMetrics {
 	}
 	denominator := float64(a.queries)
 	return mtebRetrievalMetrics{
-		Queries: a.queries,
-		NDCGAt10: a.ndcg / denominator,
-		MRRAt10: a.mrr / denominator,
-		RecallAt10: a.recall / denominator,
+		Queries:     a.queries,
+		NDCGAt10:    a.ndcg / denominator,
+		MRRAt10:     a.mrr / denominator,
+		RecallAt10:  a.recall / denominator,
 		Precision10: a.precision / denominator,
 	}
 }
@@ -458,10 +458,10 @@ func mtebMetricsAt10(results []HybridSearchResult, dataset string, relevant map[
 		mrr = 1 / float64(firstRelevantRank)
 	}
 	return mtebRetrievalMetrics{
-		Queries: 1,
-		NDCGAt10: safeDivide(dcg, idcg),
-		MRRAt10: mrr,
-		RecallAt10: float64(topTenHits) / float64(len(relevant)),
+		Queries:     1,
+		NDCGAt10:    safeDivide(dcg, idcg),
+		MRRAt10:     mrr,
+		RecallAt10:  float64(topTenHits) / float64(len(relevant)),
 		Precision10: float64(topTenHits) / 10,
 	}
 }
@@ -488,8 +488,8 @@ func safeDivide(numerator, denominator float64) float64 {
 
 func summarizeLatency(values []float64) mtebLatencyMetrics {
 	return mtebLatencyMetrics{
-		P50MS: percentile(values, 0.50),
-		P95MS: percentile(values, 0.95),
+		P50MS:  percentile(values, 0.50),
+		P95MS:  percentile(values, 0.95),
 		MeanMS: mean(values),
 	}
 }
@@ -584,4 +584,3 @@ func processRSSMiB() float64 {
 	}
 	return 0
 }
-
