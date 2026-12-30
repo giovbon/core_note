@@ -2,6 +2,7 @@ import type { Accessor, Setter } from "solid-js";
 import { Show } from "solid-js";
 import { api, type Attachment } from "../api";
 import { Icon, type IconName } from "./Icons";
+import PdfPreview from "./PdfPreview";
 
 interface AttachmentWorkspaceProps {
   attachment: Accessor<Attachment>;
@@ -74,7 +75,7 @@ export default function AttachmentWorkspace(props: AttachmentWorkspaceProps) {
         <div class="file-preview"><img src={api.attachmentDownloadUrl(attachment().id)} alt={attachment().fileName} title="Clique para ampliar" onClick={props.onOpenImage} /></div>
       </Show>
       <Show when={props.isPdf(attachment())}>
-        <div class="pdf-preview" id="pdf-preview-content"><iframe src={api.attachmentPreviewUrl(attachment().id)} title={attachment().fileName} /></div>
+        <PdfPreview attachment={attachment} />
       </Show>
       <Show when={!attachment().mediaType.startsWith("image/") && !props.isPdf(attachment())}>
         <div class="file-preview file-generic-preview">

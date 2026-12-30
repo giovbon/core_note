@@ -74,24 +74,41 @@ test("editores de desenho, planilha e mapa mental funcionam sem violações de C
   await csp.expectClean();
 });
 
-test("preview de PDF em iframe funciona sem violações de CSP", async ({ page }) => {
+function minimalPdf(text: string): Buffer {
+  const objects = [
+    "<< /Type /Catalog /Pages 2 0 R >>",
+    "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>",
+    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+  ];
+  const stream = `BT /F1 12 Tf 20 100 Td (${text}) Tj ET`;
+  objects.push(`<< /Length ${Buffer.byteLength(stream, "latin1")} >>\nstream\n${stream}\nendstream`);
+  let body = "%PDF-1.4\n";
+  const offsets: number[] = [];
+  objects.forEach((object, index) => {
+    offsets.push(Buffer.byteLength(body, "latin1"));
+    body += `${index + 1} 0 obj\n${object}\nendobj\n`;
+  });
+  const xrefOffset = Buffer.byteLength(body, "latin1");
+  body += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
+  for (const offset of offsets) {
+    body += `${String(offset).padStart(10, "0")} 00000 n \n`;
+  }
+  body += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xrefOffset}\n%%EOF\n`;
+  return Buffer.from(body, "latin1");
+}
+
+test("preview de PDF com PDF.js funciona sem violações de CSP", async ({ page }) => {
   const csp = await watchCsp(page);
   await login(page);
   await createRootNote(page);
   await renameCurrentNote(page, uniqueTitle("PDF CSP"));
 
-  const pdf = Buffer.from(
-    "%PDF-1.4\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n" +
-    "2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n" +
-    "3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Contents 4 0 R >>\nendobj\n" +
-    "4 0 obj\n<< /Length 44 >>\nstream\nBT /F1 12 Tf 20 100 Td (Pagina CSP) Tj ET\nendstream\nendobj\n" +
-    "trailer\n<< /Root 1 0 R >>\n%%EOF\n",
-  );
   const upload = waitForAttachmentUpload(page);
   await page.locator(".note-actions input[type=file]").setInputFiles({
     name: "documento-csp.pdf",
     mimeType: "application/pdf",
-    buffer: pdf,
+    buffer: minimalPdf("Pagina CSP"),
   });
   expect((await upload).status()).toBe(201);
 
@@ -107,9 +124,24 @@ test("preview de PDF em iframe funciona sem violações de CSP", async ({ page }
   expect(previewResponse.headers()["content-type"]).toContain("application/pdf");
   expect(previewResponse.headers()["x-frame-options"]).toBe("SAMEORIGIN");
 
-  const iframe = page.locator(".pdf-preview iframe");
-  await expect(iframe).toBeVisible();
-  await expect(iframe).toHaveAttribute("src", /\/download\?inline=1$/);
-  await page.waitForTimeout(500);
+  await expect(page.locator(".pdf-preview")).toBeVisible();
+  await expect(page.locator(".pdf-page")).toHaveCount(1);
+  await expect(page.locator(".pdf-page canvas")).toBeVisible();
+  await page.setViewportSize({ width: 361, height: 729 });
+  await page.waitForTimeout(800);
+  const metrics = await page.evaluate(() => {
+    const preview = document.querySelector<HTMLElement>(".pdf-preview");
+    const pageElement = document.querySelector<HTMLElement>(".pdf-page");
+    const canvas = pageElement?.querySelector<HTMLCanvasElement>("canvas");
+    return {
+      previewWidth: preview?.clientWidth ?? 0,
+      pageWidth: pageElement?.clientWidth ?? 0,
+      canvasWidth: canvas?.width ?? 0,
+      canvasHeight: canvas?.height ?? 0,
+    };
+  });
+  expect(metrics.pageWidth).toBeGreaterThan(metrics.previewWidth * 0.85);
+  expect(metrics.canvasWidth).toBeGreaterThan(100);
+  expect(metrics.canvasHeight).toBeGreaterThan(100);
   await csp.expectClean();
 });

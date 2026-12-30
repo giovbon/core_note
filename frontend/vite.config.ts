@@ -8,6 +8,17 @@ import solid from "@solidjs/vite-plugin";
 const rootDir = dirname(fileURLToPath(import.meta.url));
 const excalidrawFontsDir = resolve(rootDir, "node_modules/@excalidraw/excalidraw/dist/prod/fonts");
 const excalidrawFontsUrl = "/excalidraw/fonts/";
+const pdfjsRootDir = resolve(rootDir, "node_modules/pdfjs-dist");
+const pdfjsAssetDirs = ["cmaps", "standard_fonts", "wasm", "iccs"];
+const pdfjsMimeTypes: Record<string, string> = {
+  ".wasm": "application/wasm",
+  ".mjs": "text/javascript",
+  ".js": "text/javascript",
+  ".ttf": "font/ttf",
+  ".pfb": "application/octet-stream",
+  ".icc": "application/octet-stream",
+  ".bcmap": "application/octet-stream",
+};
 
 // Excalidraw resolves its fonts at runtime from window.EXCALIDRAW_ASSET_PATH.
 // Serve them locally in dev and copy them into the build so the editor never
@@ -55,8 +66,49 @@ function excalidrawFonts(): Plugin {
   };
 }
 
+// PDF.js loads CMaps, standard fonts, ICC profiles and WASM decoders at runtime.
+// Serve them locally in dev and copy them into the build so PDF previews work
+// offline and under the app CSP without reaching an external CDN.
+function pdfjsAssets(): Plugin {
+  let isBuild = false;
+  let outDir = "";
+  return {
+    name: "pdfjs-self-hosted-assets",
+    enforce: "pre",
+    configResolved(config) {
+      isBuild = config.command === "build";
+      outDir = resolve(config.root, config.build.outDir);
+    },
+    configureServer(server) {
+      server.middlewares.use("/pdfjs/", (req, res, next) => {
+        const relativePath = decodeURIComponent((req.url ?? "").split("?")[0]).replace(/^\/+/, "");
+        const segments = relativePath.split("/");
+        if (!pdfjsAssetDirs.includes(segments[0]) || segments.some((segment) => segment === "..")) {
+          next();
+          return;
+        }
+        const filePath = resolve(pdfjsRootDir, relativePath);
+        if (!filePath.startsWith(pdfjsRootDir + sep) || !existsSync(filePath) || !statSync(filePath).isFile()) {
+          next();
+          return;
+        }
+        const extension = filePath.slice(filePath.lastIndexOf(".")).toLowerCase();
+        res.setHeader("Content-Type", pdfjsMimeTypes[extension] ?? "application/octet-stream");
+        res.setHeader("Cache-Control", "no-cache");
+        createReadStream(filePath).pipe(res);
+      });
+    },
+    closeBundle() {
+      if (!isBuild) return;
+      for (const dir of pdfjsAssetDirs) {
+        cpSync(resolve(pdfjsRootDir, dir), resolve(outDir, "pdfjs", dir), { recursive: true });
+      }
+    },
+  };
+}
+
 export default defineConfig({
-  plugins: [solid(), excalidrawFonts()],
+  plugins: [solid(), excalidrawFonts(), pdfjsAssets()],
   test: {
     environment: "jsdom",
     include: ["src/**/*.test.{ts,tsx}"],

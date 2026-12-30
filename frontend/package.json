@@ -32,6 +32,7 @@
     "react": "18.3.1",
     "react-dom": "18.3.1",
     "mind-elixir": "6.0.4",
+    "pdfjs-dist": "6.5.438",
     "tabulator-tables": "6.7.1",
     "webxtract": "0.0.7",
     "yaml": "2.9.1",
