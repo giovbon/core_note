@@ -112,6 +112,10 @@ func (s *Server) captureSuggestionsForVector(ctx context.Context, queryVector []
 	if dimensions == 0 {
 		return []CaptureDestination{}, []SuggestedTag{}, nil
 	}
+	relatedMinScorePercent, err := storedRelatedMinScorePercent(ctx, s.db)
+	if err != nil {
+		return nil, nil, err
+	}
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT n.id, n.title, n.type, n.content,
 		       EXISTS(SELECT 1 FROM attributes a WHERE a.note_id = n.id
@@ -173,10 +177,7 @@ func (s *Server) captureSuggestionsForVector(ctx context.Context, queryVector []
 	}
 	rows.Close()
 	if len(similar) > 0 {
-		minScore := similar[0].score * relatedMinScoreRatio
-		if minScore < relatedMinScore {
-			minScore = relatedMinScore
-		}
+		minScore := relatedSimilarityCutoff(similar[0].score, relatedMinScorePercent)
 		for i, candidate := range similar {
 			if candidate.score < minScore {
 				similar = similar[:i]
