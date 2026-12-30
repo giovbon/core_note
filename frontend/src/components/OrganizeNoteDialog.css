@@ -1,0 +1,117 @@
+.organize-note-dialog {
+  --dialog-width: 560px;
+}
+
+.organize-note-dialog .organize-panel {
+  display: flex;
+  flex-direction: column;
+  max-height: min(760px, calc(100dvh - 40px));
+  overflow: hidden;
+}
+
+.organize-note-dialog .capture-header {
+  align-items: center;
+  margin-bottom: var(--space-4);
+}
+
+.organize-note-dialog .capture-symbol {
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.organize-note-dialog .organize-heading {
+  flex: 1;
+  min-width: 0;
+}
+
+.organize-note-dialog .organize-summary {
+  margin-bottom: var(--space-4);
+}
+
+.organize-note-dialog .organize-summary strong {
+  overflow-wrap: anywhere;
+}
+
+.organize-note-dialog .organize-status {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: 70px;
+  padding: var(--space-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--panel-2);
+}
+
+.organize-note-dialog .organize-status > div {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.organize-note-dialog .organize-status strong {
+  color: var(--text);
+  font-size: .9rem;
+  font-weight: 600;
+}
+
+.organize-note-dialog .organize-status small {
+  color: var(--text-soft);
+  font-size: .8rem;
+  line-height: 1.45;
+}
+
+.organize-note-dialog .organize-status-error {
+  border-color: color-mix(in srgb, var(--danger) 35%, var(--border));
+}
+
+.organize-note-dialog .organize-destinations {
+  max-height: min(380px, 45vh);
+  overflow-y: auto;
+  padding-right: 3px;
+  margin-bottom: 0;
+}
+
+.organize-note-dialog .organize-destinations legend {
+  margin-bottom: var(--space-2);
+}
+
+.organize-note-dialog .organize-destinations .capture-option {
+  align-items: center;
+  padding: 10px 12px;
+}
+
+.organize-note-dialog .organize-destinations .capture-option-body {
+  flex: 1;
+  gap: 3px;
+}
+
+.organize-note-dialog .organize-destinations .capture-option code {
+  margin-top: 2px;
+}
+
+.organize-note-dialog .organize-actions {
+  flex-wrap: wrap;
+  margin-top: var(--space-4);
+}
+
+.organize-note-dialog .organize-move-error {
+  margin: var(--space-3) 0 0;
+  color: var(--danger);
+  font-size: .85rem;
+}
+
+@media (max-width: 520px) {
+  .organize-note-dialog {
+    --dialog-width: calc(100vw - 24px);
+  }
+
+  .organize-note-dialog .organize-actions {
+    justify-content: stretch;
+  }
+
+  .organize-note-dialog .organize-actions > * {
+    flex: 1;
+  }
+}
