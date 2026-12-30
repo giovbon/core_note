@@ -276,3 +276,114 @@ func TestSearchDatabaseFailureReturnsServerError(t *testing.T) {
 		t.Fatalf("search database error code = %v, want database_error", errorBody["code"])
 	}
 }
+
+
+func TestSearchIndexesAttachmentFileNamesAcrossLifecycle(t *testing.T) {
+	root := t.TempDir()
+	db, err := database.Open(filepath.Join(root, "attachment-search.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	handler := NewWithBlobDir(db, fstest.MapFS{}, filepath.Join(root, "blobs"))
+	first := createTestNote(t, handler, "Primeira nota", nil)
+	second := createTestNote(t, handler, "Segunda nota", nil)
+
+	uploaded := uploadAttachmentForTest(t, handler, first.ID, "Guia-Observabilidade-Attachtitlezxq.pdf", []byte("binary contents must not be indexed"))
+	if uploaded.Code != http.StatusCreated {
+		t.Fatalf("upload attachment: status = %d, body = %s", uploaded.Code, uploaded.Body.String())
+	}
+	var attachment Attachment
+	if err := json.Unmarshal(uploaded.Body.Bytes(), &attachment); err != nil {
+		t.Fatal(err)
+	}
+
+	searchIDs := func(term string, hybrid bool) []string {
+		t.Helper()
+		endpoint := "/api/search?q=" + url.QueryEscape(term)
+		if hybrid {
+			endpoint = "/api/search/hybrid?q=" + url.QueryEscape(term)
+		}
+		response := doJSONRequest(t, handler, http.MethodGet, endpoint, nil)
+		if response.Code != http.StatusOK {
+			t.Fatalf("search %q (hybrid=%v): status = %d, body = %s", term, hybrid, response.Code, response.Body.String())
+		}
+		if hybrid {
+			var result HybridSearchResponse
+			if err := json.Unmarshal(response.Body.Bytes(), &result); err != nil {
+				t.Fatal(err)
+			}
+			if len(result.Results) > 0 && (len(result.Results[0].Highlights) == 0 || !strings.Contains(result.Results[0].Snippet, term)) {
+				t.Fatalf("hybrid attachment snippet = %#v, want highlighted filename term %q", result.Results[0], term)
+			}
+			ids := make([]string, 0, len(result.Results))
+			for _, item := range result.Results {
+				ids = append(ids, item.NoteID)
+			}
+			sort.Strings(ids)
+			return ids
+		}
+		var result []SearchResult
+		if err := json.Unmarshal(response.Body.Bytes(), &result); err != nil {
+			t.Fatal(err)
+		}
+		ids := make([]string, 0, len(result))
+		for _, item := range result {
+			ids = append(ids, item.NoteID)
+		}
+		sort.Strings(ids)
+		return ids
+	}
+	assertMatches := func(term string, hybrid bool, want ...string) {
+		t.Helper()
+		sort.Strings(want)
+		if got := searchIDs(term, hybrid); !slices.Equal(got, want) {
+			t.Fatalf("search %q (hybrid=%v) returned %v, want %v", term, hybrid, got, want)
+		}
+	}
+
+	for _, hybrid := range []bool{false, true} {
+		assertMatches("attachtitlezxq", hybrid, first.ID)
+	}
+
+	renamed := doJSONRequest(t, handler, http.MethodPatch, "/api/attachments/"+attachment.ID, map[string]any{
+		"fileName": "Manual-Infraestrutura-Renamedzxq.pdf",
+	})
+	if renamed.Code != http.StatusOK {
+		t.Fatalf("rename attachment: status = %d, body = %s", renamed.Code, renamed.Body.String())
+	}
+	for _, hybrid := range []bool{false, true} {
+		assertMatches("attachtitlezxq", hybrid)
+		assertMatches("renamedzxq", hybrid, first.ID)
+	}
+
+	moved := doJSONRequest(t, handler, http.MethodPatch, "/api/attachments/"+attachment.ID, map[string]any{
+		"parentId": second.ID,
+	})
+	if moved.Code != http.StatusOK {
+		t.Fatalf("move attachment: status = %d, body = %s", moved.Code, moved.Body.String())
+	}
+	for _, hybrid := range []bool{false, true} {
+		assertMatches("renamedzxq", hybrid, second.ID)
+	}
+
+	// Inline images do not appear in the file panel and should not pollute
+	// full-text results with implementation-oriented asset filenames.
+	if _, err := db.Exec("UPDATE note_attachments SET is_inline = 1 WHERE id = ?", attachment.ID); err != nil {
+		t.Fatal(err)
+	}
+	for _, hybrid := range []bool{false, true} {
+		assertMatches("renamedzxq", hybrid)
+	}
+
+	if _, err := db.Exec("UPDATE note_attachments SET is_inline = 0 WHERE id = ?", attachment.ID); err != nil {
+		t.Fatal(err)
+	}
+	deleted := doJSONRequest(t, handler, http.MethodDelete, "/api/attachments/"+attachment.ID, nil)
+	if deleted.Code != http.StatusNoContent {
+		t.Fatalf("delete attachment: status = %d, body = %s", deleted.Code, deleted.Body.String())
+	}
+	for _, hybrid := range []bool{false, true} {
+		assertMatches("renamedzxq", hybrid)
+	}
+}
