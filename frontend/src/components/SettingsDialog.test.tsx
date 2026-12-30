@@ -18,6 +18,7 @@ vi.mock("../api", async (importOriginal) => {
 const defaults: AppSettings = {
   maxAttachmentMiB: 16,
   maxRelatedNotes: 6,
+  relatedMinScorePercent: 70,
   unloadSemanticWorkerWhenIdle: true,
   searchTextWeight: 60,
   searchSemanticWeight: 40,
@@ -46,7 +47,7 @@ describe("SettingsDialog", () => {
 
   async function renderDialog(
     onClose = vi.fn(),
-    onRelatedNotesLimitChange?: () => void,
+    onRelatedNotesSettingsChange?: () => void,
     onTextNoteFontSizeChange?: (size: number) => void,
   ) {
     container = document.createElement("div");
@@ -120,6 +121,27 @@ describe("SettingsDialog", () => {
     expect(root.querySelector<HTMLButtonElement>('button[aria-label="Aumentar tamanho da fonte"]')!.disabled).toBe(false);
   });
 
+  it("persists the shared similarity threshold for related notes and capture suggestions", async () => {
+    const changed = vi.fn();
+    const root = await renderDialog(vi.fn(), changed);
+    await openSemanticsTab(root);
+
+    const slider = root.querySelector<HTMLInputElement>("#related-min-score-percent");
+    expect(slider).not.toBeNull();
+    expect(slider!.value).toBe("70");
+    expect(root.querySelector("label[for='related-min-score-percent']")?.textContent).toContain("70%");
+
+    slider!.value = "90";
+    slider!.dispatchEvent(new Event("change", { bubbles: true }));
+    await vi.waitFor(() => {
+      expect(api.updateSettings).toHaveBeenCalledWith({
+        ...defaults,
+        relatedMinScorePercent: 90,
+      });
+      expect(changed).toHaveBeenCalled();
+    });
+  });
+
   it("mantém o descarregamento por ociosidade ativo por padrão e permite desativar", async () => {
     const root = await renderDialog();
     await openSemanticsTab(root);
@@ -134,6 +156,7 @@ describe("SettingsDialog", () => {
       expect(api.updateSettings).toHaveBeenCalledWith({
         maxAttachmentMiB: 16,
         maxRelatedNotes: 6,
+        relatedMinScorePercent: 70,
         unloadSemanticWorkerWhenIdle: false,
         searchTextWeight: 60,
         searchSemanticWeight: 40,
@@ -148,6 +171,7 @@ describe("SettingsDialog", () => {
     vi.mocked(api.settings).mockResolvedValue({
       maxAttachmentMiB: 16,
       maxRelatedNotes: 6,
+      relatedMinScorePercent: 70,
       unloadSemanticWorkerWhenIdle: false,
       searchTextWeight: 60,
       searchSemanticWeight: 40,
@@ -169,6 +193,7 @@ describe("SettingsDialog", () => {
       expect(api.updateSettings).toHaveBeenCalledWith({
         maxAttachmentMiB: 8,
         maxRelatedNotes: 6,
+        relatedMinScorePercent: 70,
         unloadSemanticWorkerWhenIdle: false,
         searchTextWeight: 60,
         searchSemanticWeight: 40,
@@ -190,6 +215,7 @@ describe("SettingsDialog", () => {
       expect(api.updateSettings).toHaveBeenCalledWith({
         maxAttachmentMiB: 16,
         maxRelatedNotes: 12,
+        relatedMinScorePercent: 70,
         unloadSemanticWorkerWhenIdle: true,
         searchTextWeight: 60,
         searchSemanticWeight: 40,
@@ -240,6 +266,7 @@ describe("SettingsDialog", () => {
     vi.mocked(api.settings).mockResolvedValue({
       maxAttachmentMiB: 16,
       maxRelatedNotes: 6,
+      relatedMinScorePercent: 70,
       unloadSemanticWorkerWhenIdle: false,
       searchTextWeight: 60,
       searchSemanticWeight: 40,
