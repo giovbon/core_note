@@ -13,6 +13,7 @@ import NoteEditorHeader from "./components/NoteEditorHeader";
 import NoteEditorBody from "./components/NoteEditorBody";
 import MobileBottomNav from "./components/MobileBottomNav";
 import TreeContextMenu from "./components/TreeContextMenu";
+import OrganizeNoteDialog, { type OrganizeTarget } from "./components/OrganizeNoteDialog";
 import AttachmentContextMenu from "./components/AttachmentContextMenu";
 import RenameAttachmentDialog from "./components/RenameAttachmentDialog";
 import AttachmentWorkspace from "./components/AttachmentWorkspace";
@@ -54,6 +55,7 @@ export default function App(props: { onLogout?: () => void } = {}) {
   const [attachmentRenameBusy, setAttachmentRenameBusy] = createSignal(false);
   const [attachmentRenameError, setAttachmentRenameError] = createSignal("");
   const [imageViewerOpen, setImageViewerOpen] = createSignal(false);
+  const [organizeTarget, setOrganizeTarget] = createSignal<OrganizeTarget | null>(null);
   const [treeMenu, setTreeMenu] = createSignal<TreeMenuAnchor | null>(null);
   const [attachmentMenu, setAttachmentMenu] = createSignal<AttachmentMenuAnchor | null>(null);
   const [pendingAttachmentNoteId, setPendingAttachmentNoteId] = createSignal<string | null>(null);
@@ -720,11 +722,22 @@ export default function App(props: { onLogout?: () => void } = {}) {
         attachmentBusy={attachmentBusy}
         onClose={() => setTreeMenu(null)}
         onCreateChild={(noteId, branchId) => { void runMenuAction(() => createTreeChild(noteId, branchId)); }}
+        onOrganize={(branchId, noteId, title) => {
+          const parentId = treeMenu()?.parentId ?? null;
+          setTreeMenu(null);
+          void (async () => {
+            if (selectedId() === noteId && !(await flushPendingSave())) return;
+            setOrganizeTarget({ branchId, noteId, title, parentId });
+          })();
+        }}
         onUpload={requestUploadToNote}
         onCloneSelected={(noteId, title) => { void runMenuAction(() => linkSelectedNote(noteId, title)); }}
         onUnlink={(branchId) => { void runMenuAction(() => unlinkBranch(branchId)); }}
         onDelete={(noteId, title) => { void runMenuAction(() => requestDeleteNote(noteId, title)); }}
       />
+      <Show when={organizeTarget()}>{target =>
+        <OrganizeNoteDialog target={target()} onClose={() => setOrganizeTarget(null)} onMove={moveBranch} />
+      }</Show>
       <AttachmentContextMenu
         menu={attachmentMenu}
         attachmentBusy={attachmentBusy}
