@@ -113,7 +113,10 @@ func TestHybridSearchExperimentReportsModelsAndIndexProgress(t *testing.T) {
 	if result.IndexedSparse != 1 || result.PendingSparse != 0 {
 		t.Fatalf("sparse index counts = %d indexed, %d pending", result.IndexedSparse, result.PendingSparse)
 	}
-	if result.Baseline.Total == 0 || result.Triple.Total == 0 {
+	if result.TextOnly.Total == 0 || result.Baseline.Total == 0 || result.SparseOnly.Total == 0 || result.Triple.Total == 0 {
 		t.Fatalf("experiment result sets are empty: %#v", result)
+	}
+	if result.Timings.TextSearchMS < 0 || result.Timings.DenseSearchMS < 0 || result.Timings.SparseSearchMS < 0 {
+		t.Fatalf("experiment timings contain negative values: %#v", result.Timings)
 	}
 }
