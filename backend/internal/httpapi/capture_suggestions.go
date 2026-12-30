@@ -276,7 +276,9 @@ func (s *Server) captureDestinations(ctx context.Context, similar []scoredRelate
 			JOIN notes n ON n.id=a.id GROUP BY a.id,n.title
 			HAVING MIN(a.depth)>1
 		`, item.NoteID)
-		if err != nil { return nil, err }
+		if err != nil {
+			return nil, err
+		}
 		for ancestors.Next() {
 			var id, title string
 			var depth int
@@ -289,7 +291,7 @@ func (s *Server) captureDestinations(ctx context.Context, similar []scoredRelate
 				entry = &captureDestinationScore{noteID: id, title: title}
 				byID[id] = entry
 			}
-			entry.score += item.score / float64(uint64(1) << (depth-1))
+			entry.score += item.score / float64(uint64(1)<<(depth-1))
 			entry.noteCount++
 		}
 		if err := ancestors.Err(); err != nil {
