@@ -58,3 +58,63 @@ func TestOrganizeSuggestionsExcludeSourceSubtreeAndCurrentParent(t *testing.T) {
 		t.Fatalf("expected destination, got %#v", result.Destinations)
 	}
 }
+
+
+func TestOrganizeSuggestionsExplainEmptyNotes(t *testing.T) {
+	db, err := database.Open(filepath.Join(t.TempDir(), "organize-empty.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	handler := New(db, nil)
+	defer func() { _ = handler.Close(context.Background()) }()
+
+	note := createTestNote(t, handler, "Nova nota", nil)
+	if _, err := db.Exec(`UPDATE notes SET content = '' WHERE id = ?`, note.ID); err != nil {
+		t.Fatal(err)
+	}
+	var branchID string
+	if err := db.QueryRow("SELECT id FROM branches WHERE child_id = ?", note.ID).Scan(&branchID); err != nil {
+		t.Fatal(err)
+	}
+
+	response := doJSONRequest(t, handler, http.MethodGet, "/api/branches/"+branchID+"/organize", nil)
+	if response.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", response.Code, response.Body.String())
+	}
+	var result CaptureSuggestions
+	if err := json.Unmarshal(response.Body.Bytes(), &result); err != nil {
+		t.Fatal(err)
+	}
+	if result.Status != "empty" {
+		t.Fatalf("status = %q, want empty", result.Status)
+	}
+}
+
+func TestOrganizeSuggestionsReportUnavailableWorkerForContentNotes(t *testing.T) {
+	db, err := database.Open(filepath.Join(t.TempDir(), "organize-no-worker.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	handler := New(db, nil)
+	defer func() { _ = handler.Close(context.Background()) }()
+
+	note := createTestNote(t, handler, "Nota com conteúdo", nil)
+	var branchID string
+	if err := db.QueryRow("SELECT id FROM branches WHERE child_id = ?", note.ID).Scan(&branchID); err != nil {
+		t.Fatal(err)
+	}
+
+	response := doJSONRequest(t, handler, http.MethodGet, "/api/branches/"+branchID+"/organize", nil)
+	if response.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", response.Code, response.Body.String())
+	}
+	var result CaptureSuggestions
+	if err := json.Unmarshal(response.Body.Bytes(), &result); err != nil {
+		t.Fatal(err)
+	}
+	if result.Status != "unavailable" {
+		t.Fatalf("status = %q, want unavailable", result.Status)
+	}
+}
