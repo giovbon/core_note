@@ -337,8 +337,10 @@ func (s *Server) sparseIndexCounts(r *http.Request) (indexed, pending int64) {
 	_ = s.db.QueryRowContext(r.Context(), `
 		SELECT COUNT(*) FROM notes n
 		LEFT JOIN note_sparse_documents d ON d.note_id = n.id
+		LEFT JOIN note_embedding_skips s ON s.note_id = n.id
 		WHERE n.is_deleted = 0
 		  AND (d.note_id IS NULL OR d.model_id <> ? OR d.note_updated_at <> n.updated_at)
+		  AND (s.note_id IS NULL OR s.note_updated_at <> n.updated_at)
 	`, semantic.SparseModelID).Scan(&pending)
 	return indexed, pending
 }
