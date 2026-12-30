@@ -22,8 +22,8 @@ const (
 )
 
 type captureSuggestionRequest struct {
-	Title   string `json:"title"`
-	Content string `json:"content"`
+	Title    string          `json:"title"`
+	Content  string          `json:"content"`
 	Document json.RawMessage `json:"document"`
 }
 
@@ -254,8 +254,12 @@ func (s *Server) captureDestinations(ctx context.Context, similar []scoredRelate
 	// multiple branches cannot count the same match more than once per destination.
 	for _, item := range similar {
 		path, err := s.noteTitlePath(ctx, item.NoteID)
-		if err != nil { return nil, err }
-		if isJournalDatePath(path) { continue }
+		if err != nil {
+			return nil, err
+		}
+		if isJournalDatePath(path) {
+			continue
+		}
 		ancestors, err := s.db.QueryContext(ctx, `
 			WITH RECURSIVE ancestors(id, depth, visited) AS (
 				SELECT b.parent_id, 1, '|'||b.child_id||'|'||b.parent_id||'|'
@@ -276,13 +280,22 @@ func (s *Server) captureDestinations(ctx context.Context, similar []scoredRelate
 		for ancestors.Next() {
 			var id, title string
 			var depth int
-			if err := ancestors.Scan(&id, &title, &depth); err != nil { ancestors.Close(); return nil, err }
+			if err := ancestors.Scan(&id, &title, &depth); err != nil {
+				ancestors.Close()
+				return nil, err
+			}
 			entry := byID[id]
-			if entry == nil { entry = &captureDestinationScore{noteID:id, title:title}; byID[id] = entry }
+			if entry == nil {
+				entry = &captureDestinationScore{noteID: id, title: title}
+				byID[id] = entry
+			}
 			entry.score += item.score / float64(uint64(1) << (depth-1))
 			entry.noteCount++
 		}
-		if err := ancestors.Err(); err != nil { ancestors.Close(); return nil, err }
+		if err := ancestors.Err(); err != nil {
+			ancestors.Close()
+			return nil, err
+		}
 		ancestors.Close()
 	}
 
