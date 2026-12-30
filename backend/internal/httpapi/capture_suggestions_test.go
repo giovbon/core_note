@@ -260,7 +260,6 @@ func TestCaptureSuggestionsKeepRelevantEmptyJournalParentHierarchy(t *testing.T)
 	}
 }
 
-
 func TestIsJournalMonthPathOnlyAcceptsMonthContainers(t *testing.T) {
 	tests := []struct {
 		name string
