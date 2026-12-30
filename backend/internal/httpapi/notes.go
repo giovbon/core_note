@@ -32,7 +32,7 @@ type createNoteRequest struct {
 	Content  string          `json:"content"`
 	Document json.RawMessage `json:"document"`
 	ParentID *string         `json:"parentId"`
-	Tags []string `json:"tags"`
+	Tags     []string        `json:"tags"`
 }
 
 type updateNoteRequest struct {
