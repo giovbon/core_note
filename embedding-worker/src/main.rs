@@ -373,7 +373,6 @@ fn probe_sparse_model() -> Result<()> {
     Ok(())
 }
 
-
 // A tiny labelled Portuguese fixture is a smoke benchmark, not a substitute
 // for evaluation on the user's own notes. It measures load/encoding costs and
 // whether sparse scores retrieve the hand-labelled documents for each query.
@@ -403,7 +402,10 @@ fn benchmark_sparse_model() -> Result<()> {
         ("armazenamento persistente de dados em containers", vec![0]),
         ("concorrência entre leitura e escrita no SQLite", vec![2]),
         ("encontrar notas com significado parecido", vec![3]),
-        ("pesquisa lexical por palavras relacionadas em português", vec![4]),
+        (
+            "pesquisa lexical por palavras relacionadas em português",
+            vec![4],
+        ),
         ("histórico de versões com commits e ramificações", vec![5]),
         ("pipeline automatizado de integração contínua", vec![6]),
         ("serviço HTTP escrito em Go com persistência", vec![7]),
@@ -439,7 +441,12 @@ fn benchmark_sparse_model() -> Result<()> {
             .map(|document_index| {
                 (
                     document_index,
-                    sparse_row_dot(&encoded_queries, query_index, &encoded_documents, document_index),
+                    sparse_row_dot(
+                        &encoded_queries,
+                        query_index,
+                        &encoded_documents,
+                        document_index,
+                    ),
                 )
             })
             .filter(|(_, score)| *score > 0.0)
@@ -468,7 +475,6 @@ fn benchmark_sparse_model() -> Result<()> {
         evaluated_queries += 1;
     }
 
-    let mut repeated_document_time = 0.0;
     let repeat_started = Instant::now();
     for _ in 0..REPEATS {
         let _ = loaded
@@ -482,7 +488,7 @@ fn benchmark_sparse_model() -> Result<()> {
             )
             .context("repeat document encoding benchmark")?;
     }
-    repeated_document_time = repeat_started.elapsed().as_secs_f64() * 1000.0 / REPEATS as f64;
+    let repeated_document_time = repeat_started.elapsed().as_secs_f64() * 1000.0 / REPEATS as f64;
 
     let repeat_query_started = Instant::now();
     for _ in 0..REPEATS {
