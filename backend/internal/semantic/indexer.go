@@ -15,8 +15,6 @@ import (
 )
 
 const (
-	ModelID                   = "minishlab/blink-multilingual-64M-int8"
-	Dimensions                = 256
 	batchSize                 = 12
 	maxInputBytes             = 16 * 1024
 	maxEmbeddingMetadataBytes = 2 * 1024
@@ -533,7 +531,7 @@ func (i *Indexer) EmbedTextsContext(ctx context.Context, texts []string) ([][]fl
 	if err := json.Unmarshal(responseBytes, &response); err != nil {
 		return nil, fmt.Errorf("decode query embedding response: %w", err)
 	}
-	if response.ModelID != ModelID || response.Dimensions != Dimensions {
+	if response.ModelID != ModelID || response.Dimensions <= 0 {
 		return nil, fmt.Errorf("embedding worker returned incompatible model %q with %d dimensions", response.ModelID, response.Dimensions)
 	}
 	if len(response.Items) != len(input.Items) {
@@ -541,7 +539,7 @@ func (i *Indexer) EmbedTextsContext(ctx context.Context, texts []string) ([][]fl
 	}
 	byID := make(map[string][]float32, len(response.Items))
 	for _, item := range response.Items {
-		if len(item.Embedding) != Dimensions {
+		if len(item.Embedding) != response.Dimensions {
 			return nil, fmt.Errorf("embedding for %s has %d dimensions", item.ID, len(item.Embedding))
 		}
 		for _, value := range item.Embedding {
@@ -598,7 +596,7 @@ func (i *Indexer) processBatchContext(ctx context.Context, notes []noteSnapshot)
 			i.disposeWorker()
 			return fmt.Errorf("decode embedding worker response: %w", err)
 		}
-		if response.ModelID != ModelID || response.Dimensions != Dimensions {
+		if response.ModelID != ModelID || response.Dimensions <= 0 {
 			i.disposeWorker()
 			return fmt.Errorf("embedding worker returned incompatible model %q with %d dimensions", response.ModelID, response.Dimensions)
 		}
@@ -608,7 +606,7 @@ func (i *Indexer) processBatchContext(ctx context.Context, notes []noteSnapshot)
 		}
 
 		for _, item := range response.Items {
-			if len(item.Embedding) != Dimensions {
+			if len(item.Embedding) != response.Dimensions {
 				i.disposeWorker()
 				return fmt.Errorf("embedding for note %s has %d dimensions", item.ID, len(item.Embedding))
 			}
@@ -670,7 +668,7 @@ func (i *Indexer) processBatchContext(ctx context.Context, notes []noteSnapshot)
 				vector = excluded.vector,
 				note_updated_at = excluded.note_updated_at,
 				embedded_at = excluded.embedded_at
-		`, note.ID, ModelID, Dimensions, EncodeVector(vector), note.UpdatedAt, time.Now().UTC().Format(time.RFC3339Nano))
+		`, note.ID, ModelID, response.Dimensions, EncodeVector(vector), note.UpdatedAt, time.Now().UTC().Format(time.RFC3339Nano))
 		if err != nil {
 			return fmt.Errorf("store embedding for note %s: %w", note.ID, err)
 		}

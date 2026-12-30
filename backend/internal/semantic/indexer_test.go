@@ -11,6 +11,8 @@ import (
 	_ "modernc.org/sqlite"
 )
 
+const testEmbeddingDimensions = 256
+
 func TestVectorEncodingRoundTrip(t *testing.T) {
 	expected := []float32{1, -0.5, 0, 0.125}
 	actual, ok := DecodeVector(EncodeVector(expected), len(expected))
@@ -180,7 +182,7 @@ func TestProcessBatchSkipsEmptyNotesWithoutCallingWorker(t *testing.T) {
 	if _, err := db.Exec(`
 		INSERT INTO note_embeddings(note_id, model_id, dimensions, vector, note_updated_at, embedded_at)
 		VALUES('empty', ?, ?, ?, '2025-01-01', '2025-01-01')
-	`, ModelID, Dimensions, EncodeVector(make([]float32, Dimensions))); err != nil {
+	`, ModelID, testEmbeddingDimensions, EncodeVector(make([]float32, testEmbeddingDimensions))); err != nil {
 		t.Fatal(err)
 	}
 

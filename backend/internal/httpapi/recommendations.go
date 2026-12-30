@@ -90,14 +90,15 @@ func (s *Server) noteRecommendations(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	var targetDimensions int
 	var targetBlob []byte
 	err = s.db.QueryRowContext(r.Context(), `
-		SELECT e.vector
+		SELECT e.dimensions, e.vector
 		FROM note_embeddings e
 		JOIN notes n ON n.id = e.note_id
-		WHERE e.note_id = ? AND e.model_id = ? AND e.dimensions = ?
+		WHERE e.note_id = ? AND e.model_id = ?
 		  AND e.note_updated_at = n.updated_at AND n.is_deleted = 0
-	`, noteID, semantic.ModelID, semantic.Dimensions).Scan(&targetBlob)
+	`, noteID, semantic.ModelID).Scan(&targetDimensions, &targetBlob)
 	if errors.Is(err, sql.ErrNoRows) {
 		if s.indexer != nil {
 			s.indexer.Wake()
@@ -119,7 +120,7 @@ func (s *Server) noteRecommendations(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "database_error", "Could not load note embedding")
 		return
 	}
-	target, ok := semantic.DecodeVector(targetBlob, semantic.Dimensions)
+	target, ok := semantic.DecodeVector(targetBlob, targetDimensions)
 	if !ok {
 		if s.indexer != nil {
 			s.indexer.Wake()
@@ -148,7 +149,7 @@ func (s *Server) noteRecommendations(w http.ResponseWriter, r *http.Request) {
 		WHERE n.id <> ? AND n.is_deleted = 0
 		  AND e.model_id = ? AND e.dimensions = ?
 		  AND e.note_updated_at = n.updated_at
-	`, noteID, semantic.ModelID, semantic.Dimensions)
+	`, noteID, semantic.ModelID, targetDimensions)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "database_error", "Could not compare note embeddings")
 		return
@@ -167,7 +168,7 @@ func (s *Server) noteRecommendations(w http.ResponseWriter, r *http.Request) {
 		if !(semantic.HasMeaningfulContent(candidate.Type, content) || hasLabels) {
 			continue
 		}
-		vector, valid := semantic.DecodeVector(blob, semantic.Dimensions)
+		vector, valid := semantic.DecodeVector(blob, targetDimensions)
 		if !valid {
 			continue
 		}
@@ -235,8 +236,8 @@ func (s *Server) countIndexedNotes(r *http.Request) int {
 		FROM note_embeddings e
 		JOIN notes n ON n.id = e.note_id
 		WHERE n.is_deleted = 0 AND e.model_id = ?
-		  AND e.dimensions = ? AND e.note_updated_at = n.updated_at
-	`, semantic.ModelID, semantic.Dimensions)
+		  AND e.dimensions > 0 AND e.note_updated_at = n.updated_at
+	`, semantic.ModelID)
 	if err != nil {
 		return 0
 	}

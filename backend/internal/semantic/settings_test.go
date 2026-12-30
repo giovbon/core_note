@@ -6,6 +6,15 @@ import (
 	"time"
 )
 
+func TestModelIDFromEnvironment(t *testing.T) {
+	if got := modelIDFromEnvironment(""); got != "altomar-br/pititinga-1" {
+		t.Fatalf("default model ID = %q", got)
+	}
+	if got := modelIDFromEnvironment("  owner/model  "); got != "owner/model" {
+		t.Fatalf("configured model ID = %q", got)
+	}
+}
+
 func TestBoolSettingDefaultsAndValues(t *testing.T) {
 	// Missing app_settings table (minimal test schemas) keeps the default.
 	withoutTable := openIndexerTestDB(t)

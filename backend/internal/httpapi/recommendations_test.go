@@ -14,6 +14,8 @@ import (
 	"example.com/notes-core/backend/internal/semantic"
 )
 
+const testEmbeddingDimensions = 256
+
 func createNoteWithContent(t *testing.T, handler http.Handler, title, content string) Note {
 	t.Helper()
 	body, err := json.Marshal(map[string]any{
@@ -44,7 +46,7 @@ func insertTestEmbedding(t *testing.T, db *sql.DB, note Note, vector []float32) 
 	_, err := db.Exec(`
 		INSERT INTO note_embeddings(note_id, model_id, dimensions, vector, note_updated_at, embedded_at)
 		VALUES(?, ?, ?, ?, ?, ?)
-	`, note.ID, semantic.ModelID, semantic.Dimensions, semantic.EncodeVector(vector), currentUpdatedAt, note.CreatedAt)
+	`, note.ID, semantic.ModelID, testEmbeddingDimensions, semantic.EncodeVector(vector), currentUpdatedAt, note.CreatedAt)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -62,9 +64,9 @@ func TestNoteRecommendationsUsesNearestNotesAndTheirLabels(t *testing.T) {
 	nearest := createTestNote(t, handler, "Persistent Docker volumes", nil)
 	farther := createTestNote(t, handler, "Linux networking", nil)
 
-	currentVector := make([]float32, semantic.Dimensions)
-	nearestVector := make([]float32, semantic.Dimensions)
-	fartherVector := make([]float32, semantic.Dimensions)
+	currentVector := make([]float32, testEmbeddingDimensions)
+	nearestVector := make([]float32, testEmbeddingDimensions)
+	fartherVector := make([]float32, testEmbeddingDimensions)
 	currentVector[0] = 1
 	nearestVector[0], nearestVector[1] = 0.9, 0.1
 	// Weakly positive similarity, like the unrelated notes returned by the
@@ -133,13 +135,13 @@ func TestNoteRecommendationsRespectsConfiguredLimit(t *testing.T) {
 	handler := New(db, nil)
 
 	current := createTestNote(t, handler, "Main topic", nil)
-	currentVector := make([]float32, semantic.Dimensions)
+	currentVector := make([]float32, testEmbeddingDimensions)
 	currentVector[0] = 1
 	insertTestEmbedding(t, db, current, currentVector)
 
 	for index := 0; index < 5; index++ {
 		note := createTestNote(t, handler, fmt.Sprintf("Related %d", index), nil)
-		vector := make([]float32, semantic.Dimensions)
+		vector := make([]float32, testEmbeddingDimensions)
 		vector[0], vector[1] = 0.99-float32(index)*0.001, 0.1
 		insertTestEmbedding(t, db, note, vector)
 	}
@@ -196,10 +198,10 @@ func TestNoteRecommendationsExcludeEmptyAndWeakMatches(t *testing.T) {
 	empty := createNoteWithContent(t, handler, "Docker Compose vazio", "")
 	weak := createTestNote(t, handler, "Outro assunto", nil)
 
-	currentVector := make([]float32, semantic.Dimensions)
-	nearestVector := make([]float32, semantic.Dimensions)
-	emptyVector := make([]float32, semantic.Dimensions)
-	weakVector := make([]float32, semantic.Dimensions)
+	currentVector := make([]float32, testEmbeddingDimensions)
+	nearestVector := make([]float32, testEmbeddingDimensions)
+	emptyVector := make([]float32, testEmbeddingDimensions)
+	weakVector := make([]float32, testEmbeddingDimensions)
 	currentVector[0] = 1
 	nearestVector[0], nearestVector[1] = 0.9, 0.1
 	// Stale embeddings from an old version must be ignored even when the
@@ -257,8 +259,8 @@ func TestNoteRecommendationsIgnoreWeakBestMatch(t *testing.T) {
 
 	current := createTestNote(t, handler, "Docker Compose", nil)
 	other := createTestNote(t, handler, "Outro assunto", nil)
-	currentVector := make([]float32, semantic.Dimensions)
-	otherVector := make([]float32, semantic.Dimensions)
+	currentVector := make([]float32, testEmbeddingDimensions)
+	otherVector := make([]float32, testEmbeddingDimensions)
 	currentVector[0] = 1
 	otherVector[0], otherVector[1] = 0.1, 0.99
 	response := doJSONRequest(t, handler, http.MethodPost, "/api/notes/"+other.ID+"/attributes", map[string]any{

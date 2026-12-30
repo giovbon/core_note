@@ -273,10 +273,14 @@ func (s *Server) hybridTextCandidates(r *http.Request, withPrefix string, filter
 }
 
 func (s *Server) hybridSemanticCandidates(r *http.Request, withPrefix string, filters []string, filterArgs []any, queryVector []float32, candidateLimit int) ([]semanticSearchCandidate, error) {
+	dimensions := len(queryVector)
+	if dimensions == 0 {
+		return []semanticSearchCandidate{}, nil
+	}
 	clauses := append([]string{}, filters...)
 	clauses = append(clauses, "e.model_id = ?", "e.dimensions = ?", "e.note_updated_at = n.updated_at")
 	args := append([]any{}, filterArgs...)
-	args = append(args, semantic.ModelID, semantic.Dimensions)
+	args = append(args, semantic.ModelID, dimensions)
 	rows, err := s.db.QueryContext(r.Context(), withPrefix+`
 		SELECT n.id, n.title, n.type, n.updated_at,
 		       EXISTS(SELECT 1 FROM attributes a WHERE a.note_id = n.id
@@ -360,7 +364,7 @@ func (s *Server) hybridSemanticCandidates(r *http.Request, withPrefix string, fi
 		return candidates, nil
 	}
 
-	return s.hydrateHybridSemanticSnippets(r, candidates)
+	return s.hydrateHybridSemanticSnippets(r, candidates, dimensions)
 }
 
 func semanticCandidateBetter(left, right semanticSearchCandidate) bool {
@@ -412,7 +416,7 @@ func pushSemanticCandidate(candidates *[]semanticSearchCandidate, candidate sema
 }
 
 // Fetch full note bodies only for the bounded Top-K set, not for every vector.
-func (s *Server) hydrateHybridSemanticSnippets(r *http.Request, candidates []semanticSearchCandidate) ([]semanticSearchCandidate, error) {
+func (s *Server) hydrateHybridSemanticSnippets(r *http.Request, candidates []semanticSearchCandidate, dimensions int) ([]semanticSearchCandidate, error) {
 	const hydrationBatchSize = 400 // Also works with SQLite builds limited to 999 bind variables.
 	indices := make(map[string]int, len(candidates))
 	for index := range candidates {
@@ -426,7 +430,7 @@ func (s *Server) hydrateHybridSemanticSnippets(r *http.Request, candidates []sem
 		}
 		var placeholders strings.Builder
 		args := make([]any, 0, end-start+2)
-		args = append(args, semantic.ModelID, semantic.Dimensions)
+		args = append(args, semantic.ModelID, dimensions)
 		for index := start; index < end; index++ {
 			if index > start {
 				placeholders.WriteByte(',')

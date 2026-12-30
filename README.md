@@ -10,7 +10,7 @@ Uma reconstrução independente, browser-only, inspirada no modelo funcional do 
 - **Banco:** SQLite via `modernc.org/sqlite` (sem CGO), WAL e FTS5.
 - **Frontend:** SolidJS 2 + TypeScript + Vite.
 - **Editores:** TipTap 3 para notas de texto e CodeMirror 6 para notas de código, ambos integrados diretamente ao SolidJS.
-- **Semântica local:** worker Rust com `model2vec-rs` e `blink-multilingual-64M-int8`; gera embeddings para notas relacionadas e sugestões de tags, armazenados no próprio SQLite.
+- **Semântica local:** worker Rust com `model2vec-rs` e o modelo `altomar-br/pititinga-1` por padrão; gera embeddings para notas relacionadas, sugestões de tags, destinos de captura e pesquisa semântica, armazenados no próprio SQLite.
 - **Sem:** Electron, Capacitor, mobile, IA generativa, APIs externas de IA ou servidor de busca separado.
 
 ## Requisitos
@@ -76,12 +76,14 @@ Para usar a imagem publicada, primeiro encerre a execução nativa do `./run.sh`
 ```bash
 printf 'NOTES_AUTH_PASSWORD=%s\n' 'use-uma-senha-longa-e-exclusiva' > .env
 chmod 600 .env
+# Opcional: sobrescreva o modelo padrão com outro artefato compatível com Model2Vec/model2vec-rs.
+# EMBEDDING_MODEL=outro-usuario/outro-modelo
 docker compose pull
 docker compose up -d
 docker compose logs -f notes-core
 ```
 
-O Compose usa `giovbon/notes-core:latest` por padrão (defina `NOTES_CORE_IMAGE` para outra tag, como `giovbon/notes-core:sha-COMMIT`). A aplicação ficará em `http://127.0.0.1:8080`. O Compose publica a porta somente no loopback do host e monta o volume nomeado `notes-core-data` em `/data`; banco SQLite, anexos e cache do modelo permanecem após recriar ou atualizar o container. Para parar: `docker compose down`. **Não use `docker compose down -v`** a menos que queira apagar também os dados persistentes.
+O Compose usa `giovbon/notes-core:latest` por padrão (defina `NOTES_CORE_IMAGE` para outra tag, como `giovbon/notes-core:sha-COMMIT`) e `altomar-br/pititinga-1` como modelo semântico padrão. `EMBEDDING_MODEL` pode selecionar outro repositório Hugging Face compatível com Model2Vec e com o worker Rust. A aplicação ficará em `http://127.0.0.1:8080`. O Compose publica a porta somente no loopback do host e monta o volume nomeado `notes-core-data` em `/data`; banco SQLite, anexos e cache do modelo permanecem após recriar ou atualizar o container. Ao alterar `EMBEDDING_MODEL`, recrie o serviço (`docker compose up -d --force-recreate`): os vetores existentes de outro modelo deixam de ser usados e as notas são reindexadas em segundo plano. A dimensão é lida do modelo carregado, então modelos de 256, 384 ou outra largura não compartilham vetores. Para parar: `docker compose down`. **Não use `docker compose down -v`** a menos que queira apagar também os dados persistentes.
 
 O container executa como usuário não-root e falha ao iniciar sem `NOTES_AUTH_PASSWORD`. Para acesso externo, mantenha a porta interna restrita e use proxy reverso/túnel com HTTPS, conforme a seção de autenticação.
 
@@ -124,7 +126,7 @@ Defina a variável no ambiente do serviço (por exemplo, em um arquivo de ambien
 ## O que já funciona
 
 - Criar notas na raiz ou como filhas de outra nota.
-- Notas relacionadas e sugestões de tags por similaridade semântica local. Um vetor por nota é atualizado em segundo plano; o worker permanece em execução entre os lotes para não recarregar o modelo a cada atualização, consumindo cerca de 130 MB residentes (pico de ~200 MB ao carregar o modelo) enquanto estiver ativo. Por padrão, após 5 minutos sem indexação o worker é descarregado e libera essa memória; a próxima edição recarrega o modelo (~1 s). Essa opção pode ser desativada em **Configurações → Semântica** para manter o modelo sempre em memória. O modelo é baixado do Hugging Face no primeiro uso e seu cache fica em `~/.cache/huggingface` localmente ou em `/data/.cache/huggingface` no Docker.
+- Notas relacionadas e sugestões de tags por similaridade semântica local. Um vetor por nota é atualizado em segundo plano; o worker permanece em execução entre os lotes para não recarregar o modelo a cada atualização, com o modelo carregado uma única vez por processo. O consumo de memória depende do modelo selecionado. Por padrão, após 5 minutos sem indexação o worker é descarregado e libera essa memória; a próxima edição recarrega o modelo (~1 s). Essa opção pode ser desativada em **Configurações → Semântica** para manter o modelo sempre em memória. O modelo configurado é baixado do Hugging Face no primeiro uso e seu cache fica em `~/.cache/huggingface` localmente ou em `/data/.cache/huggingface` no Docker. A largura dos vetores é detectada no carregamento; não há dimensão fixa no backend.
 - Abrir e editar notas com autossalvamento após 800 ms sem digitação; o estado da gravação é indicado na barra superior. Em **Configurações → Aparência** é possível aumentar ou diminuir o tamanho do texto das notas de texto (12–28 px, padrão 16 px), aplicado somente ao corpo dessas notas.
 - Controle otimista de versão: gravações baseadas em conteúdo desatualizado são rejeitadas e permitem escolher entre manter a versão local ou carregar a versão remota.
 - Árvore hierárquica virtualizada: filhos carregados ao expandir, páginas adicionais buscadas perto do fim da lista e somente as linhas visíveis (com pequena margem) renderizadas no DOM. A barra lateral pode ser recolhida pelo botão no topo, é redimensionável e tanto a largura quanto o estado recolhido ficam salvos no navegador.

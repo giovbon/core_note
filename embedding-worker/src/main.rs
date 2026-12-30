@@ -3,8 +3,7 @@ use model2vec_rs::model::StaticModel;
 use serde::{Deserialize, Serialize};
 use std::io::{self, BufRead, BufReader, BufWriter, Read, Write};
 
-const MODEL_ID: &str = "minishlab/blink-multilingual-64M-int8";
-const EXPECTED_DIMENSIONS: usize = 256;
+const DEFAULT_MODEL_ID: &str = "altomar-br/pititinga-1";
 const MAX_INPUT_BYTES: usize = 2 * 1024 * 1024;
 const MAX_ITEMS: usize = 32;
 const MAX_TEXT_BYTES: usize = 16 * 1024;
@@ -22,7 +21,7 @@ struct InputItem {
 
 #[derive(Serialize)]
 struct Response {
-    model_id: &'static str,
+    model_id: String,
     dimensions: usize,
     items: Vec<OutputItem>,
 }
@@ -112,27 +111,38 @@ fn validate_request(request: &Request) -> Result<()> {
     Ok(())
 }
 
-fn load_model() -> Result<StaticModel> {
-    let model = StaticModel::from_pretrained(MODEL_ID, None, None, None)
-        .context("load Model2Vec model from Hugging Face cache or Hub")?;
-    if model.dim() != EXPECTED_DIMENSIONS {
-        bail!(
-            "unexpected model dimensions: got {}, expected {}",
-            model.dim(),
-            EXPECTED_DIMENSIONS
-        );
-    }
-    Ok(model)
+struct LoadedModel {
+    id: String,
+    model: StaticModel,
 }
 
-fn encode_request(request: Request, model: &mut Option<StaticModel>) -> Result<Response> {
-    let model = if let Some(model) = model.as_mut() {
-        model
-    } else {
-        model.insert(load_model()?)
-    };
+fn configured_model_id(value: Option<String>) -> Result<String> {
+    let value = value.unwrap_or_else(|| DEFAULT_MODEL_ID.to_string());
+    let value = value.trim();
+    if value.is_empty() || value.len() > 256 {
+        bail!("EMBEDDING_MODEL must contain between 1 and 256 bytes");
+    }
+    Ok(value.to_string())
+}
+
+fn load_model() -> Result<LoadedModel> {
+    let model_id = configured_model_id(std::env::var("EMBEDDING_MODEL").ok())?;
+    let model = StaticModel::from_pretrained(&model_id, None, None, None)
+        .context("load Model2Vec model from Hugging Face cache or Hub")?;
+    if model.dim() == 0 {
+        bail!("loaded model reports zero embedding dimensions");
+    }
+    Ok(LoadedModel { id: model_id, model })
+}
+
+fn encode_request(request: Request, model: &mut Option<LoadedModel>) -> Result<Response> {
+    if model.is_none() {
+        *model = Some(load_model()?);
+    }
+    let loaded = model.as_ref().context("embedding model was not initialized")?;
+    let dimensions = loaded.model.dim();
     let texts: Vec<String> = request.items.iter().map(|item| item.text.clone()).collect();
-    let embeddings = model.encode(&texts);
+    let embeddings = loaded.model.encode(&texts);
 
     if embeddings.len() != request.items.len() {
         bail!(
@@ -144,7 +154,7 @@ fn encode_request(request: Request, model: &mut Option<StaticModel>) -> Result<R
 
     let mut items = Vec::with_capacity(request.items.len());
     for (source, embedding) in request.items.into_iter().zip(embeddings) {
-        if embedding.len() != EXPECTED_DIMENSIONS {
+        if embedding.len() != dimensions {
             bail!(
                 "model returned {} dimensions for note {}",
                 embedding.len(),
@@ -164,8 +174,8 @@ fn encode_request(request: Request, model: &mut Option<StaticModel>) -> Result<R
     }
 
     Ok(Response {
-        model_id: MODEL_ID,
-        dimensions: EXPECTED_DIMENSIONS,
+        model_id: loaded.id.clone(),
+        dimensions,
         items,
     })
 }
@@ -230,6 +240,16 @@ mod tests {
             id: id.to_string(),
             text: text.to_string(),
         }
+    }
+
+    #[test]
+    fn model_id_uses_pititinga_by_default_and_trims_override() {
+        assert_eq!(configured_model_id(None).unwrap(), "altomar-br/pititinga-1");
+        assert_eq!(
+            configured_model_id(Some("  owner/model  ".to_string())).unwrap(),
+            "owner/model"
+        );
+        assert!(configured_model_id(Some("   ".to_string())).is_err());
     }
 
     #[test]

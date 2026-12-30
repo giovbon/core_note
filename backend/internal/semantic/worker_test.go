@@ -72,10 +72,10 @@ func TestFakeEmbeddingWorkerProcess(t *testing.T) {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(2)
 		}
-		response := workerResponse{ModelID: ModelID, Dimensions: Dimensions}
+		response := workerResponse{ModelID: ModelID, Dimensions: testEmbeddingDimensions}
 		response.Items = make([]workerOutput, 0, len(request.Items))
 		for _, item := range request.Items {
-			vector := make([]float32, Dimensions)
+			vector := make([]float32, testEmbeddingDimensions)
 			vector[0] = 1
 			response.Items = append(response.Items, workerOutput{ID: item.ID, Embedding: vector})
 		}

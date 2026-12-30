@@ -60,7 +60,7 @@ A árvore já carrega filhos sob demanda e a API tem paginação. O benchmark me
 
 ## Worker de embeddings (Rust)
 
-O backend mantém um processo `notes-embeddings --serve` vivo e troca uma requisição JSON por linha com ele. O modelo `blink-multilingual-64M-int8` é carregado uma única vez; lotes seguintes só tokenizam e agregam os vetores. O modo antigo de uma execução por lote continua disponível sem `--serve` e é usado pelos testes unitários Rust.
+O backend mantém um processo `notes-embeddings --serve` vivo e troca uma requisição JSON por linha com ele. O modelo ativo é definido por `EMBEDDING_MODEL` (padrão `altomar-br/pititinga-1`) e é carregado uma única vez; lotes seguintes só tokenizam e agregam os vetores. As medições históricas desta seção foram realizadas com `blink-multilingual-64M-int8` e não representam o consumo nem a latência do Pititinga. O modo antigo de uma execução por lote continua disponível sem `--serve` e é usado pelos testes unitários Rust.
 
 Antes, cada lote de 12 notas iniciava um novo processo, lia e decodificava ~64 MB de pesos (cerca de 200 MB de RSS) e recarregava o tokenizador. Em um lote típico isso custava quase 1 s mesmo para notas pequenas; uma edição de nota disparava o mesmo custo. Agora o primeiro lote paga a carga do modelo e os seguintes custam apenas a codificação e o IPC.
 

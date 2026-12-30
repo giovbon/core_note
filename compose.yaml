@@ -4,6 +4,7 @@ services:
     restart: unless-stopped
     environment:
       NOTES_AUTH_PASSWORD: ${NOTES_AUTH_PASSWORD:?Crie um arquivo .env com NOTES_AUTH_PASSWORD}
+      EMBEDDING_MODEL: ${EMBEDDING_MODEL:-altomar-br/pititinga-1}
     ports:
       - "127.0.0.1:8080:8080"
     volumes:

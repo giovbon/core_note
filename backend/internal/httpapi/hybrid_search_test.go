@@ -129,12 +129,12 @@ func TestHybridSearchSemanticOnlyReturnsMatchingNoteWithoutWordHighlights(t *tes
 	`, noteID, updatedAt, updatedAt); err != nil {
 		t.Fatal(err)
 	}
-	vector := make([]float32, semantic.Dimensions)
+	vector := make([]float32, testEmbeddingDimensions)
 	vector[0] = 1
 	if _, err := db.Exec(`
 		INSERT INTO note_embeddings(note_id, model_id, dimensions, vector, note_updated_at, embedded_at)
 		VALUES(?, ?, ?, ?, ?, ?)
-	`, noteID, semantic.ModelID, semantic.Dimensions, semantic.EncodeVector(vector), updatedAt, updatedAt); err != nil {
+	`, noteID, semantic.ModelID, testEmbeddingDimensions, semantic.EncodeVector(vector), updatedAt, updatedAt); err != nil {
 		t.Fatal(err)
 	}
 

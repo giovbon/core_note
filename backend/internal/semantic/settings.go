@@ -1,10 +1,28 @@
 package semantic
 
-import "database/sql"
+import (
+	"database/sql"
+	"os"
+	"strings"
+)
 
 // SettingUnloadWorkerWhenIdle controls whether the Rust worker is stopped
 // after an idle period to release the loaded model from memory.
-const SettingUnloadWorkerWhenIdle = "unload_semantic_worker_when_idle"
+const (
+	SettingUnloadWorkerWhenIdle = "unload_semantic_worker_when_idle"
+	defaultModelID              = "altomar-br/pititinga-1"
+)
+
+// ModelID is resolved once at process startup. The worker inherits the same
+// environment, so the backend and encoder always agree on the active model.
+var ModelID = modelIDFromEnvironment(os.Getenv("EMBEDDING_MODEL"))
+
+func modelIDFromEnvironment(value string) string {
+	if value = strings.TrimSpace(value); value != "" {
+		return value
+	}
+	return defaultModelID
+}
 
 // BoolSetting reads a boolean setting stored in app_settings. Missing rows or
 // unavailable tables fall back to the provided default so minimal test schemas
