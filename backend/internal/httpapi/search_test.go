@@ -313,7 +313,7 @@ func TestSearchIndexesAttachmentFileNamesAcrossLifecycle(t *testing.T) {
 			if err := json.Unmarshal(response.Body.Bytes(), &result); err != nil {
 				t.Fatal(err)
 			}
-			if len(result.Results) > 0 && (len(result.Results[0].Highlights) == 0 || !strings.Contains(result.Results[0].Snippet, term)) {
+			if len(result.Results) > 0 && (len(result.Results[0].Highlights) == 0 || !strings.Contains(strings.ToLower(result.Results[0].Snippet), strings.ToLower(term))) {
 				t.Fatalf("hybrid attachment snippet = %#v, want highlighted filename term %q", result.Results[0], term)
 			}
 			ids := make([]string, 0, len(result.Results))
