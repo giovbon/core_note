@@ -19,12 +19,16 @@ export default function OrganizeNoteDialog(props: {
   const [destination, setDestination] = createSignal<string | null>(null);
   const [chosen, setChosen] = createSignal(false);
   const [busy, setBusy] = createSignal(false);
+  const [moveError, setMoveError] = createSignal("");
   async function move() {
     if (!chosen() || busy()) return;
     setBusy(true);
+    setMoveError("");
     try {
       await props.onMove(props.target.branchId, destination());
       props.onClose();
+    } catch (error) {
+      setMoveError(error instanceof Error ? error.message : "Não foi possível mover a nota.");
     } finally {
       setBusy(false);
     }
@@ -55,6 +59,7 @@ export default function OrganizeNoteDialog(props: {
             </Show>
           </Show>
         </Show>
+        <Show when={moveError()}><p role="alert">{moveError()}</p></Show>
         <footer class="capture-actions">
           <Button variant="ghost" disabled={busy()} onClick={() => dialog.close()}>Cancelar</Button>
           <Button variant="ghost" disabled={busy() || suggestions.loading} onClick={() => { setChosen(false); setAttempt(n => n + 1); }}>Tentar novamente</Button>
