@@ -440,7 +440,7 @@ export default function SettingsDialog(props: {
                   onChange={event => setUnloadWhenIdle(event.currentTarget.checked)} />
                 <div>
                   <strong>Descarregar o worker após ociosidade</strong>
-                  <p>Ativo por padrão. Depois de 5 minutos sem indexação, o processo Rust é encerrado e libera cerca de 130 MB de RAM. A próxima edição recarrega o modelo, levando cerca de 1 segundo. Desative para manter o modelo sempre em memória.</p>
+                  <p>Ativo por padrão. Depois de 5 minutos sem indexação, o processo Rust é encerrado e libera cerca de 30 MB de RAM. A próxima edição recarrega o modelo, levando cerca de 1 segundo. Desative para manter o modelo sempre em memória.</p>
                 </div>
               </label>
             </>}
