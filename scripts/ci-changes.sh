@@ -35,12 +35,12 @@ else
         go=true
         e2e=true
         case "$file" in
-          backend/internal/semantic/*|backend/internal/database/*|          backend/internal/httpapi/recommendations*.go|          backend/internal/httpapi/capture_suggestions*.go|          backend/internal/httpapi/settings.go)
+          backend/internal/semantic/*|backend/internal/database/*|backend/internal/httpapi/recommendations*.go|backend/internal/httpapi/capture_suggestions*.go|backend/internal/httpapi/settings.go)
             semantic=true
             ;;
         esac
         case "$file" in
-          backend/internal/database/*|backend/internal/semantic/*|          backend/internal/httpapi/search*.go|          backend/internal/httpapi/recommendations*.go|          backend/internal/httpapi/capture_suggestions*.go)
+          backend/internal/database/*|backend/internal/semantic/*|backend/internal/httpapi/search*.go|backend/internal/httpapi/recommendations*.go|backend/internal/httpapi/capture_suggestions*.go)
             performance=true
             ;;
         esac
