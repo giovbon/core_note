@@ -1,5 +1,7 @@
 services:
   notes-core:
+    build:
+      context: .
     image: ${NOTES_CORE_IMAGE:-giovbon/notes-core:latest}
     restart: unless-stopped
     environment:
