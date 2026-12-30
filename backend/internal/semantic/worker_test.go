@@ -447,7 +447,6 @@ func TestIndexerCloseCancelsInFlightWorkerRequest(t *testing.T) {
 	}
 }
 
-
 func TestSparseWorkerFailureDoesNotBlockDenseIndex(t *testing.T) {
 	db := openIndexerTestDB(t)
 	note := noteSnapshot{
