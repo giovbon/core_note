@@ -250,6 +250,39 @@ func (s *Server) captureDestinations(ctx context.Context, similar []scoredRelate
 	}
 	rows.Close()
 
+	// Include ancestors with a distance discount. Group by source note so
+	// multiple branches cannot count the same match more than once per destination.
+	for _, item := range similar {
+		ancestors, err := s.db.QueryContext(ctx, `
+			WITH RECURSIVE ancestors(id, depth, visited) AS (
+				SELECT b.parent_id, 1, '|'||b.child_id||'|'||b.parent_id||'|'
+				FROM branches b JOIN notes n ON n.id=b.parent_id AND n.is_deleted=0
+				WHERE b.child_id=? AND b.parent_id IS NOT NULL
+				UNION ALL
+				SELECT b.parent_id, a.depth+1, a.visited||b.parent_id||'|'
+				FROM ancestors a JOIN branches b ON b.child_id=a.id
+				JOIN notes n ON n.id=b.parent_id AND n.is_deleted=0
+				WHERE b.parent_id IS NOT NULL AND a.depth<8
+				  AND instr(a.visited,'|'||b.parent_id||'|')=0
+			)
+			SELECT a.id,n.title,MIN(a.depth) FROM ancestors a
+			JOIN notes n ON n.id=a.id GROUP BY a.id,n.title
+			HAVING MIN(a.depth)>1
+		`, item.NoteID)
+		if err != nil { return nil, err }
+		for ancestors.Next() {
+			var id, title string
+			var depth int
+			if err := ancestors.Scan(&id, &title, &depth); err != nil { ancestors.Close(); return nil, err }
+			entry := byID[id]
+			if entry == nil { entry = &captureDestinationScore{noteID:id, title:title}; byID[id] = entry }
+			entry.score += item.score / float64(uint64(1) << (depth-1))
+			entry.noteCount++
+		}
+		if err := ancestors.Err(); err != nil { ancestors.Close(); return nil, err }
+		ancestors.Close()
+	}
+
 	ranked := make([]captureDestinationScore, 0, len(byID))
 	for _, entry := range byID {
 		ranked = append(ranked, *entry)
