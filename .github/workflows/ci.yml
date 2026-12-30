@@ -94,6 +94,10 @@ jobs:
         env:
           SPARSE_RETRIEVAL_MODEL: altomar-br/ambore-1
         run: cargo run --locked --release --manifest-path embedding-worker/Cargo.toml -- --probe-sparse
+      - name: Run small Portuguese sparse retrieval benchmark
+        env:
+          SPARSE_RETRIEVAL_MODEL: altomar-br/ambore-1
+        run: cargo run --locked --release --manifest-path embedding-worker/Cargo.toml -- --benchmark-sparse
 
   scripts:
     name: Shell syntax
