@@ -142,3 +142,70 @@ func TestCaptureSuggestionsRankFoldersAndTagsFromNearestNotes(t *testing.T) {
 		}
 	}
 }
+
+
+func TestCaptureSuggestionsDoNotRecommendEmptyAncestors(t *testing.T) {
+	db, err := database.Open(filepath.Join(t.TempDir(), "capture-empty-ancestors.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	handler := New(db, nil)
+	defer func() { _ = handler.Close(context.Background()) }()
+
+	journal := createTestNote(t, handler, "jornal", nil)
+	year := createTestNote(t, handler, "2026", &journal.ID)
+	month := createTestNote(t, handler, "12", &year.ID)
+	mameluco := createTestNote(t, handler, "mameluco", &month.ID)
+	related := createTestNote(t, handler, "Artigo relacionado", &mameluco.ID)
+
+	// These are structural containers with no body or descriptive tags. They
+	// must not inherit the descendant's score and appear as semantic matches.
+	if _, err := db.Exec(`UPDATE notes SET content = '' WHERE id IN (?, ?, ?)`,
+		journal.ID, year.ID, month.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	vector := make([]float32, semantic.Dimensions)
+	vector[0] = 1
+	insertTestEmbedding(t, db, related, vector)
+
+	destinations, _, err := handler.server.captureSuggestionsForVector(context.Background(), vector)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(destinations) != 1 {
+		t.Fatalf("destinations = %#v, want only the contentful mameluco note", destinations)
+	}
+	got := destinations[0]
+	if got.NoteID != mameluco.ID || got.Title != "mameluco" {
+		t.Fatalf("destination = %#v, want mameluco", got)
+	}
+	if got.Path[len(got.Path)-1] != "mameluco" {
+		t.Fatalf("destination path = %#v, want mameluco as final component", got.Path)
+	}
+}
+
+func TestIsJournalDatePathRecognizesPartialHierarchyOnly(t *testing.T) {
+	tests := []struct {
+		name string
+		path []string
+		want bool
+	}{
+		{name: "journal root", path: []string{"jornal"}, want: true},
+		{name: "year", path: []string{"jornal", "2026"}, want: true},
+		{name: "month", path: []string{"jornal", "2026", "12"}, want: true},
+		{name: "day", path: []string{"jornal", "2026", "12", "29"}, want: true},
+		{name: "topical child", path: []string{"jornal", "2026", "12", "mameluco"}, want: false},
+		{name: "non-date folder", path: []string{"jornal", "tecnologia"}, want: false},
+		{name: "invalid month", path: []string{"jornal", "2026", "13"}, want: false},
+		{name: "case insensitive", path: []string{"JORNAL"}, want: true},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			if got := isJournalDatePath(test.path); got != test.want {
+				t.Fatalf("isJournalDatePath(%v) = %v, want %v", test.path, got, test.want)
+			}
+		})
+	}
+}

@@ -199,10 +199,10 @@ type captureDestinationScore struct {
 	noteCount int
 }
 
-// captureDestinations aggregates the parents of the nearest notes. A folder
-// containing several related notes ranks above one containing a single weakly
-// related note, and journal date folders created by the default capture flow
-// are skipped because they are not useful filing destinations.
+// captureDestinations aggregates meaningful parent notes of the nearest notes.
+// Empty structural nodes are not useful destinations: only parents with their
+// own body text or descriptive labels may be suggested. Generic journal date
+// hierarchy nodes are also excluded.
 func (s *Server) captureDestinations(ctx context.Context, similar []scoredRelatedNote) ([]CaptureDestination, error) {
 	result := make([]CaptureDestination, 0, captureDestinationLimit)
 	if len(similar) == 0 {
@@ -217,7 +217,9 @@ func (s *Server) captureDestinations(ctx context.Context, similar []scoredRelate
 		similarScore[item.NoteID] = item.score
 	}
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT b.child_id, p.id, p.title
+		SELECT b.child_id, p.id, p.title, p.type, p.content,
+		       EXISTS(SELECT 1 FROM attributes a WHERE a.note_id = p.id
+		              AND (trim(a.name) <> '' OR trim(a.value) <> ''))
 		FROM branches b
 		JOIN notes p ON p.id = b.parent_id AND p.is_deleted = 0
 		WHERE b.parent_id IS NOT NULL AND b.child_id IN (`+strings.Join(placeholders, ",")+`)
@@ -227,10 +229,14 @@ func (s *Server) captureDestinations(ctx context.Context, similar []scoredRelate
 	}
 	byID := make(map[string]*captureDestinationScore)
 	for rows.Next() {
-		var childID, parentID, parentTitle string
-		if err := rows.Scan(&childID, &parentID, &parentTitle); err != nil {
+		var childID, parentID, parentTitle, parentType, parentContent string
+		var parentHasLabels bool
+		if err := rows.Scan(&childID, &parentID, &parentTitle, &parentType, &parentContent, &parentHasLabels); err != nil {
 			rows.Close()
 			return nil, err
+		}
+		if !semantic.HasMeaningfulContent(parentType, parentContent) && !parentHasLabels {
+			continue
 		}
 		score, ok := similarScore[childID]
 		if !ok {
@@ -272,19 +278,28 @@ func (s *Server) captureDestinations(ctx context.Context, similar []scoredRelate
 				WHERE b.parent_id IS NOT NULL AND a.depth<8
 				  AND instr(a.visited,'|'||b.parent_id||'|')=0
 			)
-			SELECT a.id,n.title,MIN(a.depth) FROM ancestors a
-			JOIN notes n ON n.id=a.id GROUP BY a.id,n.title
-			HAVING MIN(a.depth)>1
+			SELECT a.id, n.title, n.type, n.content,
+			       EXISTS(SELECT 1 FROM attributes labels WHERE labels.note_id = n.id
+			              AND (trim(labels.name) <> '' OR trim(labels.value) <> '')),
+			       MIN(a.depth)
+			FROM ancestors a
+			JOIN notes n ON n.id = a.id
+			GROUP BY a.id, n.title, n.type, n.content
+			HAVING MIN(a.depth) > 1
 		`, item.NoteID)
 		if err != nil {
 			return nil, err
 		}
 		for ancestors.Next() {
-			var id, title string
+			var id, title, noteType, content string
+			var hasLabels bool
 			var depth int
-			if err := ancestors.Scan(&id, &title, &depth); err != nil {
+			if err := ancestors.Scan(&id, &title, &noteType, &content, &hasLabels, &depth); err != nil {
 				ancestors.Close()
 				return nil, err
+			}
+			if !semantic.HasMeaningfulContent(noteType, content) && !hasLabels {
+				continue
 			}
 			entry := byID[id]
 			if entry == nil {
@@ -338,13 +353,43 @@ func (s *Server) captureDestinations(ctx context.Context, similar []scoredRelate
 	return result, nil
 }
 
-// isJournalDatePath recognizes the default jornal/AAAA/MM/DD hierarchy so
-// automatic capture folders do not crowd out topical destinations.
+// isJournalDatePath recognizes every structural level of the default
+// jornal/AAAA/MM/DD hierarchy, including the root, year and month nodes.
+// A topical note such as jornal/2026/12/mameluco is not considered a date path.
 func isJournalDatePath(path []string) bool {
-	if len(path) < 4 || !strings.EqualFold(strings.TrimSpace(path[0]), "jornal") {
+	if len(path) == 0 || len(path) > 4 || !strings.EqualFold(strings.TrimSpace(path[0]), "jornal") {
 		return false
 	}
-	return len(path[1]) == 4 && len(path[2]) == 2 && len(path[3]) == 2
+	if len(path) == 1 {
+		return true
+	}
+	if !isFixedDigitPathPart(path[1], 4) {
+		return false
+	}
+	if len(path) == 2 {
+		return true
+	}
+	month := strings.TrimSpace(path[2])
+	if !isFixedDigitPathPart(month, 2) || month < "01" || month > "12" {
+		return false
+	}
+	if len(path) == 3 {
+		return true
+	}
+	day := strings.TrimSpace(path[3])
+	return isFixedDigitPathPart(day, 2) && day >= "01" && day <= "31"
+}
+
+func isFixedDigitPathPart(value string, length int) bool {
+	if len(value) != length {
+		return false
+	}
+	for _, char := range value {
+		if char < '0' || char > '9' {
+			return false
+		}
+	}
+	return true
 }
 
 func (s *Server) noteTitlePath(ctx context.Context, noteID string) ([]string, error) {
