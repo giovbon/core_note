@@ -195,6 +195,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /api/limbo", s.limboTree)
 	s.mux.HandleFunc("POST /api/branches", s.createBranch)
 	s.mux.HandleFunc("PATCH /api/branches/{id}", s.updateBranch)
+	s.mux.HandleFunc("GET /api/branches/{id}/organize", s.organizeSuggestions)
 	s.mux.HandleFunc("DELETE /api/branches/{id}", s.deleteBranch)
 	s.mux.HandleFunc("GET /api/notes/{id}/backlinks", s.backlinks)
 	s.mux.HandleFunc("GET /api/notes/{id}/links", s.outgoingLinks)
