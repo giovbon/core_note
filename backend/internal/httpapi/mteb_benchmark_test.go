@@ -266,7 +266,8 @@ func runMTEBDataset(t *testing.T, name string, files mtebDatasetFiles, workerPat
 	indexingRSS := processRSSMiB()
 	waitForMTEBIndex(t, handler.server, len(files.Corpus), 45*time.Minute)
 	indexingSeconds := time.Since(indexStarted).Seconds()
-	indexedRSS := processRSSMiB()
+	goProcessRSSAfterIndex := processRSSMiB()
+	workerRSSAfterIndex := handler.server.indexer.WorkerRSSMiB()
 
 	qrelsByQuery := make(map[string]map[string]float64, len(files.Queries))
 	for _, qrel := range files.Qrels {
@@ -378,8 +379,9 @@ func runMTEBDataset(t *testing.T, name string, files mtebDatasetFiles, workerPat
 		DenseVectorBytes:      denseBytes,
 		SQLitePageBytes:       int64(pageCount) * int64(pageSize),
 		IndexingSeconds:       indexingSeconds,
-		IndexingRSSMiB:        indexingRSS,
-		IndexedRSSMiB:         indexedRSS,
+		GoProcessRSSBeforeIndexMiB: indexingRSS,
+		GoProcessRSSAfterIndexMiB: goProcessRSSAfterIndex,
+		WorkerRSSAfterIndexMiB: workerRSSAfterIndex,
 		TextOnly:              mtebExperimentResult{Metrics: accumulators[0].average(), Latency: summarizeLatency(textLatencies)},
 		DenseHybrid:           mtebExperimentResult{Metrics: accumulators[1].average(), Latency: summarizeLatency(denseLatencies)},
 		SparseHybrid:          mtebExperimentResult{Metrics: accumulators[2].average(), Latency: summarizeLatency(sparseLatencies)},
