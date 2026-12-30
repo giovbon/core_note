@@ -406,6 +406,9 @@ export const api = {
       body: JSON.stringify({ parentId, childId }),
     });
   },
+  organizeSuggestions(branchId: string): Promise<CaptureSuggestions> {
+    return request<CaptureSuggestions>(`/api/branches/${encodeURIComponent(branchId)}/organize`);
+  },
   updateBranch(branchId: string, parentId: string | null, position?: number): Promise<{ branchId: string; status: string }> {
     return request<{ branchId: string; status: string }>(`/api/branches/${encodeURIComponent(branchId)}`, {
       method: "PATCH",
