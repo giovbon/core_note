@@ -3,6 +3,7 @@ use model2vec_rs::model::StaticModel;
 use model2vec_rs::sparse::SparseStaticModel;
 use serde::{Deserialize, Serialize};
 use std::io::{self, BufRead, BufReader, BufWriter, Read, Write};
+use std::time::Instant;
 
 const DEFAULT_MODEL_ID: &str = "altomar-br/pititinga-1";
 const DEFAULT_SPARSE_MODEL_ID: &str = "altomar-br/ambore-1";
@@ -74,7 +75,8 @@ fn run() -> Result<()> {
         [] => false,
         [arg] if arg == "--serve" => true,
         [arg] if arg == "--probe-sparse" => return probe_sparse_model(),
-        _ => bail!("usage: notes-embeddings [--serve|--probe-sparse]"),
+        [arg] if arg == "--benchmark-sparse" => return benchmark_sparse_model(),
+        _ => bail!("usage: notes-embeddings [--serve|--probe-sparse|--benchmark-sparse]"),
     };
     if serve {
         serve_requests()
@@ -369,6 +371,180 @@ fn probe_sparse_model() -> Result<()> {
         documents.indices.len()
     );
     Ok(())
+}
+
+
+// A tiny labelled Portuguese fixture is a smoke benchmark, not a substitute
+// for evaluation on the user's own notes. It measures load/encoding costs and
+// whether sparse scores retrieve the hand-labelled documents for each query.
+fn benchmark_sparse_model() -> Result<()> {
+    const REPEATS: usize = 30;
+    const TOP_K: usize = 5;
+
+    let load_started = Instant::now();
+    let loaded = load_sparse_model()?;
+    let load_ms = load_started.elapsed().as_secs_f64() * 1000.0;
+    let config = *loaded
+        .model
+        .config()
+        .context("sparse model config is unavailable")?;
+
+    let documents = vec![
+        "Docker usa volumes para persistir dados mesmo depois que o container é removido.",
+        "Containers executam aplicações isoladas a partir de imagens e dependências.",
+        "SQLite usa WAL para melhorar a concorrência entre leitores e escritores.",
+        "Embeddings densos ajudam a encontrar notas semanticamente relacionadas pelo significado.",
+        "A recuperação esparsa expande termos e melhora a busca lexical em português brasileiro.",
+        "Git organiza versões de arquivos usando commits, branches e merges.",
+        "GitHub Actions executa integração contínua, testes automatizados e publicação de imagens.",
+        "Uma API em Go recebe requisições HTTP e persiste dados em um banco de dados.",
+    ];
+    let queries = vec![
+        ("armazenamento persistente de dados em containers", vec![0]),
+        ("concorrência entre leitura e escrita no SQLite", vec![2]),
+        ("encontrar notas com significado parecido", vec![3]),
+        ("pesquisa lexical por palavras relacionadas em português", vec![4]),
+        ("histórico de versões com commits e ramificações", vec![5]),
+        ("pipeline automatizado de integração contínua", vec![6]),
+        ("serviço HTTP escrito em Go com persistência", vec![7]),
+    ];
+
+    let document_started = Instant::now();
+    let encoded_documents = loaded
+        .model
+        .encode_document(
+            &documents,
+            config.max_length,
+            config.k1,
+            config.length_exponent,
+            config.pool_exponent,
+        )
+        .context("encode benchmark documents")?;
+    let document_encode_ms = document_started.elapsed().as_secs_f64() * 1000.0;
+
+    let query_texts: Vec<&str> = queries.iter().map(|(query, _)| *query).collect();
+    let query_started = Instant::now();
+    let encoded_queries = loaded
+        .model
+        .encode_query(&query_texts, config.max_length, config.norm_coefficient)
+        .context("encode benchmark queries")?;
+    let query_encode_ms = query_started.elapsed().as_secs_f64() * 1000.0;
+
+    let mut reciprocal_rank = 0.0;
+    let mut recall = 0.0;
+    let mut ndcg = 0.0;
+    let mut evaluated_queries = 0usize;
+    for (query_index, (_, relevant_documents)) in queries.iter().enumerate() {
+        let mut ranked: Vec<(usize, f32)> = (0..documents.len())
+            .map(|document_index| {
+                (
+                    document_index,
+                    sparse_row_dot(&encoded_queries, query_index, &encoded_documents, document_index),
+                )
+            })
+            .filter(|(_, score)| *score > 0.0)
+            .collect();
+        ranked.sort_by(|left, right| {
+            right
+                .1
+                .total_cmp(&left.1)
+                .then_with(|| left.0.cmp(&right.0))
+        });
+
+        let top: Vec<usize> = ranked.iter().take(TOP_K).map(|(index, _)| *index).collect();
+        let hits = top
+            .iter()
+            .filter(|index| relevant_documents.contains(index))
+            .count();
+        recall += hits as f64 / relevant_documents.len() as f64;
+
+        let first_relevant = top
+            .iter()
+            .position(|index| relevant_documents.contains(index));
+        if let Some(rank) = first_relevant {
+            reciprocal_rank += 1.0 / (rank + 1) as f64;
+            ndcg += 1.0 / ((rank + 2) as f64).log2();
+        }
+        evaluated_queries += 1;
+    }
+
+    let mut repeated_document_time = 0.0;
+    let repeat_started = Instant::now();
+    for _ in 0..REPEATS {
+        let _ = loaded
+            .model
+            .encode_document(
+                &documents,
+                config.max_length,
+                config.k1,
+                config.length_exponent,
+                config.pool_exponent,
+            )
+            .context("repeat document encoding benchmark")?;
+    }
+    repeated_document_time = repeat_started.elapsed().as_secs_f64() * 1000.0 / REPEATS as f64;
+
+    let repeat_query_started = Instant::now();
+    for _ in 0..REPEATS {
+        let _ = loaded
+            .model
+            .encode_query(&query_texts, config.max_length, config.norm_coefficient)
+            .context("repeat query encoding benchmark")?;
+    }
+    let repeated_query_time =
+        repeat_query_started.elapsed().as_secs_f64() * 1000.0 / REPEATS as f64;
+
+    let document_nonzeros = encoded_documents.indices.len();
+    let query_nonzeros = encoded_queries.indices.len();
+    let result = serde_json::json!({
+        "model_id": loaded.id,
+        "vocabulary_dimensions": loaded.model.dim(),
+        "documents": documents.len(),
+        "queries": evaluated_queries,
+        "load_ms": load_ms,
+        "document_encode_batch_ms": document_encode_ms,
+        "query_encode_batch_ms": query_encode_ms,
+        "document_encode_mean_ms": repeated_document_time,
+        "query_encode_mean_ms": repeated_query_time,
+        "document_nonzeros": document_nonzeros,
+        "query_nonzeros": query_nonzeros,
+        "average_document_nonzeros": document_nonzeros as f64 / documents.len() as f64,
+        "average_query_nonzeros": query_nonzeros as f64 / query_texts.len() as f64,
+        "recall_at_5": recall / evaluated_queries as f64,
+        "mrr_at_5": reciprocal_rank / evaluated_queries as f64,
+        "ndcg_at_5": ndcg / evaluated_queries as f64,
+        "fixture_note": "small hand-labelled smoke fixture; not a general quality benchmark"
+    });
+    println!("{result}");
+    Ok(())
+}
+
+fn sparse_row_dot(
+    queries: &model2vec_rs::sparse::SparseRows,
+    query_index: usize,
+    documents: &model2vec_rs::sparse::SparseRows,
+    document_index: usize,
+) -> f32 {
+    let mut query_position = queries.indptr[query_index];
+    let query_end = queries.indptr[query_index + 1];
+    let mut document_position = documents.indptr[document_index];
+    let document_end = documents.indptr[document_index + 1];
+    let mut score = 0.0;
+
+    while query_position < query_end && document_position < document_end {
+        let query_term = queries.indices[query_position];
+        let document_term = documents.indices[document_position];
+        if query_term == document_term {
+            score += queries.data[query_position] * documents.data[document_position];
+            query_position += 1;
+            document_position += 1;
+        } else if query_term < document_term {
+            query_position += 1;
+        } else {
+            document_position += 1;
+        }
+    }
+    score
 }
 
 fn write_response<W: Write>(writer: &mut W, response: &Response) -> Result<()> {
