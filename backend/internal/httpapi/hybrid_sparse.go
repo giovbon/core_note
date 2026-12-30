@@ -259,7 +259,7 @@ func mergeHybridExperimentResults(
 	if !denseReady && !sparseReady {
 		textWeight, semanticWeight = 100, 0
 	}
-	denseWeight, sparseWeight := 0, 0
+	denseWeight, sparseWeight := int64(0), int64(0)
 	switch {
 	case denseReady && sparseReady:
 		denseWeight = semanticWeight / 2
