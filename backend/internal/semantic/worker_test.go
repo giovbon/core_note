@@ -216,7 +216,7 @@ func countLogPrefix(entries []string, prefix string) int {
 
 func TestEmbedSparseQueryContextUsesSparseWorkerMode(t *testing.T) {
 	indexer := &Indexer{
-		workerPath: fakeWorkerScript(t, nil),
+		workerPath:     fakeWorkerScript(t, nil),
 		requestTimeout: 5 * time.Second,
 	}
 	t.Cleanup(indexer.disposeWorker)
