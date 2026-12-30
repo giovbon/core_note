@@ -8,7 +8,6 @@ import (
 	"testing"
 
 	"example.com/notes-core/backend/internal/database"
-	"example.com/notes-core/backend/internal/semantic"
 )
 
 func TestCaptureSuggestionsEndpointUnavailableWithoutWorker(t *testing.T) {
