@@ -578,7 +578,6 @@ func (i *Indexer) EmbedTextsContext(ctx context.Context, texts []string) ([][]fl
 	return vectors, nil
 }
 
- 
 // EmbedSparseQueryContext encodes one search query using the configured sparse
 // model. The result contains only nonzero vocabulary terms and their weights.
 func (i *Indexer) EmbedSparseQueryContext(ctx context.Context, text string) ([]SparseTerm, error) {
@@ -590,7 +589,7 @@ func (i *Indexer) EmbedSparseQueryContext(ctx context.Context, text string) ([]S
 		return nil, errors.New("sparse query text is empty")
 	}
 	input := workerRequest{
-		Mode: "sparse_query",
+		Mode:  "sparse_query",
 		Items: []workerInput{{ID: "sparse-query", Text: text}},
 	}
 	payload, err := json.Marshal(input)
