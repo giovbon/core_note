@@ -37,7 +37,6 @@ jobs:
         working-directory: backend
         run: go test -race ./...
 
-
   semantic-quality:
     name: Semantic recommendation quality
     runs-on: ubuntu-latest
