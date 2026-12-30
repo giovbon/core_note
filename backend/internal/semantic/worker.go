@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -199,4 +200,37 @@ func readLineLimited(reader *bufio.Reader, limit int) ([]byte, error) {
 			return line[:len(line)-1], nil
 		}
 	}
+}
+
+
+// WorkerRSSMiB reports the resident memory of the Rust embedding worker.
+// It returns zero when the worker is not running or /proc is unavailable.
+func (i *Indexer) WorkerRSSMiB() float64 {
+	if i == nil {
+		return 0
+	}
+	i.workerMu.Lock()
+	defer i.workerMu.Unlock()
+	if i.worker == nil || i.worker.cmd == nil || i.worker.cmd.Process == nil {
+		return 0
+	}
+	status, err := os.ReadFile(fmt.Sprintf("/proc/%d/status", i.worker.cmd.Process.Pid))
+	if err != nil {
+		return 0
+	}
+	for _, line := range strings.Split(string(status), "\n") {
+		if !strings.HasPrefix(line, "VmRSS:") {
+			continue
+		}
+		fields := strings.Fields(line)
+		if len(fields) < 2 {
+			return 0
+		}
+		kib, err := strconv.ParseInt(fields[1], 10, 64)
+		if err != nil {
+			return 0
+		}
+		return float64(kib) / 1024
+	}
+	return 0
 }
