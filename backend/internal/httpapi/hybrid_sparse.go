@@ -14,15 +14,15 @@ type hybridExperimentResultSet struct {
 }
 
 type HybridSearchExperimentResponse struct {
-	DenseModel        string                    `json:"denseModel"`
-	SparseModel       string                    `json:"sparseModel"`
-	DenseStatus       string                    `json:"denseStatus"`
-	SparseStatus      string                    `json:"sparseStatus"`
-	IndexedSparse     int64                     `json:"indexedSparseNotes"`
-	PendingSparse     int64                     `json:"pendingSparseNotes"`
-	Baseline          hybridExperimentResultSet `json:"baseline"`
-	SparseOnly        hybridExperimentResultSet `json:"sparseOnly"`
-	Triple            hybridExperimentResultSet `json:"triple"`
+	DenseModel    string                    `json:"denseModel"`
+	SparseModel   string                    `json:"sparseModel"`
+	DenseStatus   string                    `json:"denseStatus"`
+	SparseStatus  string                    `json:"sparseStatus"`
+	IndexedSparse int64                     `json:"indexedSparseNotes"`
+	PendingSparse int64                     `json:"pendingSparseNotes"`
+	Baseline      hybridExperimentResultSet `json:"baseline"`
+	SparseOnly    hybridExperimentResultSet `json:"sparseOnly"`
+	Triple        hybridExperimentResultSet `json:"triple"`
 }
 
 type hybridExperimentRank struct {
@@ -119,9 +119,9 @@ func (s *Server) hybridSearchExperiment(w http.ResponseWriter, r *http.Request) 
 		DenseModel: semantic.ModelID, SparseModel: semantic.SparseModelID,
 		DenseStatus: denseStatus, SparseStatus: sparseStatus,
 		IndexedSparse: indexed, PendingSparse: pending,
-		Baseline: paginateHybridExperimentResults(baseline, page),
+		Baseline:   paginateHybridExperimentResults(baseline, page),
 		SparseOnly: paginateHybridExperimentResults(sparseOnly, page),
-		Triple: paginateHybridExperimentResults(triple, page),
+		Triple:     paginateHybridExperimentResults(triple, page),
 	}
 	writePageHeaders(w, page, int64(len(triple)))
 	writeJSON(w, http.StatusOK, response)
