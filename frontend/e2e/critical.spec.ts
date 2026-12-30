@@ -157,7 +157,7 @@ test("anexos podem ser reordenados, baixados e excluídos com confirmação", as
   expect(await page.locator(".attachment-row .tree-title").allTextContents()).toEqual([secondName, firstName]);
 
   await page.locator(".attachment-row .tree-label").filter({ hasText: secondName }).click();
-  await expect(page.locator(".file-note-title")).toHaveText(secondName);
+  await expect(page.locator(".attachment-workspace-title")).toHaveText(secondName);
 
   const downloadPromise = page.waitForEvent("download");
   await page.getByRole("link", { name: "Baixar" }).click();
@@ -167,7 +167,7 @@ test("anexos podem ser reordenados, baixados e excluídos com confirmação", as
   expect(downloadedPath).not.toBeNull();
   expect(fs.readFileSync(downloadedPath!, "utf8")).toBe(secondContent);
 
-  await page.getByRole("button", { name: "Excluir anexo" }).click();
+  await page.getByRole("button", { name: "Excluir", exact: true }).click();
   const confirmDialog = page.locator(".confirm-dialog");
   await expect(confirmDialog).toContainText(secondName);
   const deletion = page.waitForResponse((response) => {
@@ -211,8 +211,8 @@ test("renomeia anexos e abre imagens ampliadas em tela cheia", async ({ page }) 
   const imageRow = page.locator(".attachment-row .tree-label").filter({ hasText: imageName });
   await expect(imageRow).toBeVisible();
   await imageRow.click();
-  await expect(page.locator(".file-note-title")).toHaveText(imageName);
-  await expect(page.locator(".file-preview img")).toBeVisible();
+  await expect(page.locator(".attachment-workspace-title")).toHaveText(imageName);
+  await expect(page.locator(".attachment-image-preview img")).toBeVisible();
 
   await page.getByRole("button", { name: "Ampliar", exact: true }).click();
   const viewer = page.locator(".image-viewer-dialog");
@@ -227,13 +227,13 @@ test("renomeia anexos e abre imagens ampliadas em tela cheia", async ({ page }) 
   await viewer.getByRole("button", { name: "Fechar imagem ampliada" }).click();
   await expect(viewer).toBeHidden();
 
-  await page.locator(".file-note-title-button").click();
+  await page.getByRole("button", { name: "Renomear", exact: true }).click();
   const nameInput = page.getByLabel("Nome do anexo");
   await expect(nameInput).toBeVisible();
   const newName = `renomeada-${stamp}.png`;
   await nameInput.fill(newName);
   await page.getByRole("button", { name: "Salvar nome" }).click();
-  await expect(page.locator(".file-note-title")).toHaveText(newName);
+  await expect(page.locator(".attachment-workspace-title")).toHaveText(newName);
   await expect(page.locator(".attachment-row .tree-title").filter({ hasText: newName })).toBeVisible();
 
   await page.reload();
