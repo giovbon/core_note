@@ -12,8 +12,8 @@ import (
 )
 
 const (
-	tagSuggestionLimit  = 5
-	tagSourceNotesLimit = 10
+	tagSuggestionLimit     = 5
+	tagSourceNotesLimit    = 10
 	tagSourceMinScoreRatio = 0.6
 )
 
