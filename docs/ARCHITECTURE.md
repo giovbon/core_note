@@ -36,6 +36,8 @@ O worker Rust de embeddings é mantido como processo persistente pelo backend, c
 
 A entrada de cada embedding combina título, tipo, texto extraído de acordo com o tipo da nota e tags locais (nome e valor). Tags herdadas não são incluídas: representam contexto da hierarquia e não alteram o significado próprio da nota. Anexos, dados binários e propriedades de apresentação não são processados. Alterações no nome ou valor das tags locais atualizam a versão semântica da nota e disparam nova indexação.
 
+Na branch experimental `experiment/ambore-sparse-retrieval`, o mesmo worker também carrega sob demanda `altomar-br/ambore-1` como modelo de recuperação esparsa. O indexador mantém um índice invertido separado em `note_sparse_documents` e `note_sparse_terms`, com os pesos dos termos ativados por nota. A busca `/api/search/hybrid/experiment` compara FTS5 + Pititinga, FTS5 + Amborê e a combinação tripla; a busca híbrida normal permanece inalterada. O índice esparso usa modelo e timestamp próprios e é atualizado em segundo plano junto com o índice denso. A opção de descarregamento ocioso termina o processo compartilhado e libera ambos os modelos.
+
 ## Processo de desenvolvimento
 
 No WSL, Vite funciona como servidor de desenvolvimento e encaminha `/api` ao Go. Na build, Vite escreve diretamente em `backend/internal/web/dist`; `go:embed` inclui esses assets no executável.
