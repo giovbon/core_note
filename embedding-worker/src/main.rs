@@ -156,7 +156,11 @@ fn configured_model_id(value: Option<String>, default: &str, variable: &str) -> 
 }
 
 fn load_dense_model() -> Result<LoadedDenseModel> {
-    let model_id = configured_model_id(std::env::var("EMBEDDING_MODEL").ok(), DEFAULT_MODEL_ID, "EMBEDDING_MODEL")?;
+    let model_id = configured_model_id(
+        std::env::var("EMBEDDING_MODEL").ok(),
+        DEFAULT_MODEL_ID,
+        "EMBEDDING_MODEL",
+    )?;
     let model = StaticModel::from_pretrained(&model_id, None, None, None)
         .context("load dense Model2Vec model from Hugging Face cache or Hub")?
         .quantize_int8();
@@ -202,7 +206,10 @@ fn encode_dense_request(request: Request, models: &mut LoadedModels) -> Result<R
     if models.dense.is_none() {
         models.dense = Some(load_dense_model()?);
     }
-    let loaded = models.dense.as_ref().context("dense model was not initialized")?;
+    let loaded = models
+        .dense
+        .as_ref()
+        .context("dense model was not initialized")?;
     let dimensions = loaded.model.dim();
     let texts: Vec<String> = request.items.iter().map(|item| item.text.clone()).collect();
     let embeddings = loaded.model.encode(&texts);
@@ -225,7 +232,10 @@ fn encode_dense_request(request: Request, models: &mut LoadedModels) -> Result<R
             );
         }
         if embedding.iter().any(|value| !value.is_finite()) {
-            bail!("dense model returned a non-finite embedding for note {}", source.id);
+            bail!(
+                "dense model returned a non-finite embedding for note {}",
+                source.id
+            );
         }
         items.push(OutputItem {
             id: source.id,
@@ -247,12 +257,22 @@ enum SparseMode {
     Document,
 }
 
-fn encode_sparse_request(request: Request, models: &mut LoadedModels, mode: SparseMode) -> Result<Response> {
+fn encode_sparse_request(
+    request: Request,
+    models: &mut LoadedModels,
+    mode: SparseMode,
+) -> Result<Response> {
     if models.sparse.is_none() {
         models.sparse = Some(load_sparse_model()?);
     }
-    let loaded = models.sparse.as_ref().context("sparse model was not initialized")?;
-    let config = *loaded.model.config().context("sparse model config is unavailable")?;
+    let loaded = models
+        .sparse
+        .as_ref()
+        .context("sparse model was not initialized")?;
+    let config = *loaded
+        .model
+        .config()
+        .context("sparse model config is unavailable")?;
     let dimensions = loaded.model.dim();
     let texts: Vec<String> = request.items.iter().map(|item| item.text.clone()).collect();
 
@@ -282,12 +302,17 @@ fn encode_sparse_request(request: Request, models: &mut LoadedModels, mode: Spar
         let start = rows.indptr[index];
         let end = rows.indptr[index + 1];
         if start > end || end > rows.indices.len() {
-            bail!("sparse model returned invalid row offsets for {}", source.id);
+            bail!(
+                "sparse model returned invalid row offsets for {}",
+                source.id
+            );
         }
         let indices = rows.indices[start..end].to_vec();
         let weights = rows.data[start..end].to_vec();
         if indices.iter().any(|&column| column as usize >= dimensions)
-            || weights.iter().any(|value| !value.is_finite() || *value < 0.0)
+            || weights
+                .iter()
+                .any(|value| !value.is_finite() || *value < 0.0)
         {
             bail!("sparse model returned invalid values for {}", source.id);
         }
@@ -308,10 +333,17 @@ fn encode_sparse_request(request: Request, models: &mut LoadedModels, mode: Spar
 
 fn probe_sparse_model() -> Result<()> {
     let loaded = load_sparse_model()?;
-    let config = *loaded.model.config().context("sparse model config is unavailable")?;
+    let config = *loaded
+        .model
+        .config()
+        .context("sparse model config is unavailable")?;
     let query = loaded
         .model
-        .encode_query(&["busca semântica em português brasileiro"], config.max_length, config.norm_coefficient)
+        .encode_query(
+            &["busca semântica em português brasileiro"],
+            config.max_length,
+            config.norm_coefficient,
+        )
         .context("probe sparse query encoding")?;
     let documents = loaded
         .model
@@ -412,18 +444,31 @@ mod tests {
             "altomar-br/ambore-1"
         );
         assert_eq!(
-            configured_model_id(Some("  owner/model  ".to_string()), DEFAULT_MODEL_ID, "EMBEDDING_MODEL").unwrap(),
+            configured_model_id(
+                Some("  owner/model  ".to_string()),
+                DEFAULT_MODEL_ID,
+                "EMBEDDING_MODEL"
+            )
+            .unwrap(),
             "owner/model"
         );
-        assert!(configured_model_id(Some("   ".to_string()), DEFAULT_MODEL_ID, "EMBEDDING_MODEL").is_err());
+        assert!(
+            configured_model_id(Some("   ".to_string()), DEFAULT_MODEL_ID, "EMBEDDING_MODEL")
+                .is_err()
+        );
     }
 
     #[test]
     fn request_mode_defaults_to_dense_and_accepts_sparse_modes() {
-        let dense = parse_request(r#"{"items":[{"id":"n1","text":"ola"}]}"#).expect("valid dense request");
+        let dense =
+            parse_request(r#"{"items":[{"id":"n1","text":"ola"}]}"#).expect("valid dense request");
         assert_eq!(dense.mode, None);
-        assert!(parse_request(r#"{"mode":"sparse_query","items":[{"id":"q","text":"ola"}]}"#).is_ok());
-        assert!(parse_request(r#"{"mode":"sparse_document","items":[{"id":"n","text":"ola"}]}"#).is_ok());
+        assert!(
+            parse_request(r#"{"mode":"sparse_query","items":[{"id":"q","text":"ola"}]}"#).is_ok()
+        );
+        assert!(
+            parse_request(r#"{"mode":"sparse_document","items":[{"id":"n","text":"ola"}]}"#).is_ok()
+        );
         assert!(parse_request(r#"{"mode":"unknown","items":[{"id":"n","text":"ola"}]}"#).is_err());
     }
 
@@ -445,7 +490,8 @@ mod tests {
 
     #[test]
     fn parses_and_rejects_invalid_json() {
-        let request = parse_request(r#"{"items":[{"id":"n1","text":"ola"}]}"#).expect("valid request");
+        let request =
+            parse_request(r#"{"items":[{"id":"n1","text":"ola"}]}"#).expect("valid request");
         assert_eq!(request.items.len(), 1);
         assert_eq!(request.items[0].id, "n1");
         assert!(parse_request("not json").is_err());
@@ -455,10 +501,19 @@ mod tests {
     #[test]
     fn reads_line_delimited_requests_until_eof() {
         let mut reader = Cursor::new(b"{\"a\":1}\r\n\n{\"b\":2}\n{\"c\":3}".to_vec());
-        assert_eq!(read_request_line(&mut reader).unwrap().as_deref(), Some("{\"a\":1}"));
+        assert_eq!(
+            read_request_line(&mut reader).unwrap().as_deref(),
+            Some("{\"a\":1}")
+        );
         assert_eq!(read_request_line(&mut reader).unwrap().as_deref(), Some(""));
-        assert_eq!(read_request_line(&mut reader).unwrap().as_deref(), Some("{\"b\":2}"));
-        assert_eq!(read_request_line(&mut reader).unwrap().as_deref(), Some("{\"c\":3}"));
+        assert_eq!(
+            read_request_line(&mut reader).unwrap().as_deref(),
+            Some("{\"b\":2}")
+        );
+        assert_eq!(
+            read_request_line(&mut reader).unwrap().as_deref(),
+            Some("{\"c\":3}")
+        );
         assert_eq!(read_request_line(&mut reader).unwrap(), None);
     }
 
