@@ -50,10 +50,12 @@ describe("OrganizeNoteDialog", () => {
     expect(container!.textContent).toContain("2 notas semelhantes");
     expect(onMove).not.toHaveBeenCalled();
 
-    container!.querySelector<HTMLInputElement>('input[name="organize-destination"][value="go-folder"]')?.click()
-      ?? container!.querySelectorAll<HTMLInputElement>('input[name="organize-destination"]')[1].click();
-    container!.querySelector<HTMLButtonElement>("button.ds-button-primary")?.click()
-      ?? [...container!.querySelectorAll<HTMLButtonElement>("button")].find(button => button.textContent?.includes("Mover nota"))?.click();
+    const radios = container!.querySelectorAll<HTMLInputElement>('input[name="organize-destination"]');
+    radios[1].click();
+    const moveButton = [...container!.querySelectorAll<HTMLButtonElement>("button")]
+      .find(button => button.textContent?.includes("Mover nota"))!;
+    await vi.waitFor(() => expect(moveButton.disabled).toBe(false));
+    moveButton.click();
 
     await vi.waitFor(() => expect(onMove).toHaveBeenCalledWith("branch-note", "go-folder"));
     expect(onClose).toHaveBeenCalledTimes(1);
