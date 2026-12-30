@@ -357,7 +357,14 @@ func (s *Server) captureDestinations(ctx context.Context, similar []scoredRelate
 	})
 
 	for _, entry := range ranked {
-		if len(exclusions) > 0 && exclusions[0][entry.noteID] {
+		excluded := false
+		for _, ids := range exclusions {
+			if ids[entry.noteID] {
+				excluded = true
+				break
+			}
+		}
+		if excluded {
 			continue
 		}
 		if len(result) >= captureDestinationLimit {
