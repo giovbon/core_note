@@ -264,6 +264,12 @@ describe("App", () => {
       expect(api.updateNote).toHaveBeenCalledTimes(1);
       expect(vi.mocked(api.updateNote).mock.calls[0][1]).toMatchObject({ title: "Alpha autossalva" });
     }, { timeout: 2000, interval: 50 });
+    await vi.waitFor(() => {
+      expect(api.backlinks).toHaveBeenCalledTimes(2);
+      expect(api.links).toHaveBeenCalledTimes(2);
+    }, { timeout: 2000, interval: 50 });
+    expect(api.backlinks).toHaveBeenLastCalledWith("note-a");
+    expect(api.links).toHaveBeenLastCalledWith("note-a");
   });
 
   it("grava alterações pendentes antes de abrir outra nota", async () => {

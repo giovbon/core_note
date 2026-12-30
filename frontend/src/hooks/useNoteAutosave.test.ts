@@ -48,7 +48,7 @@ describe("createNoteAutosave", () => {
       const [title, setTitle] = createSignal("Título atualizado");
       const [content, setContent] = createSignal(note.content);
       const [richDocument, setRichDocument] = createSignal<ProseMirrorDocument | null>(null);
-      const [saveState, setSaveState] = createSignal<"saved" | "dirty" | "saving" | "error" | "conflict">("saved");
+      const [saveState, setSaveState] = createSignal<"saved" | "dirty" | "saving" | "error" | "conflict">("dirty");
       const [conflictRemote, setConflictRemote] = createSignal<Note | null>(null);
       const [, setMessage] = createSignal("");
       const [, setTitleOverrides] = createSignal<Record<string, string>>({});
@@ -79,7 +79,6 @@ describe("createNoteAutosave", () => {
       });
     });
 
-    controller.markDirty();
     expect(await controller.flushPendingSave()).toBe(true);
     expect(refreshNoteLinks).toHaveBeenCalledTimes(1);
     expect(refreshNoteLinks).toHaveBeenCalledWith(note.id);
