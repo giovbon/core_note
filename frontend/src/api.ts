@@ -181,6 +181,7 @@ export const DEFAULT_TEXT_NOTE_FONT_SIZE = 16;
 export interface AppSettings {
   maxAttachmentMiB: number;
   maxRelatedNotes: number;
+  relatedMinScorePercent: number;
   unloadSemanticWorkerWhenIdle: boolean;
   searchTextWeight: number;
   searchSemanticWeight: number;
