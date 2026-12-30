@@ -67,9 +67,13 @@ type mtebExperimentResult struct {
 type mtebDatasetReport struct {
 	Name                 string                         `json:"name"`
 	CorpusDocuments      int                            `json:"corpus_documents"`
-	Queries              int                            `json:"queries"`
-	JudgedPairs          int                            `json:"judged_pairs"`
-	IndexedNotes         int64                          `json:"indexed_notes"`
+	Queries                 int                            `json:"queries"`
+	QueriesEvaluated        int                            `json:"queries_evaluated"`
+	QueriesSkippedTooLong   int                            `json:"queries_skipped_over_api_limit"`
+	QueriesSkippedNoQrels   int                            `json:"queries_without_positive_qrels"`
+	JudgedPairs             int                            `json:"judged_pairs"`
+	IndexedNotes            int64                          `json:"indexed_notes"`
+	SparseIndexedNotes      int64                          `json:"sparse_indexed_notes"`
 	SparseTermRows       int64                          `json:"sparse_term_rows"`
 	DenseVectorBytes     int64                          `json:"dense_vector_bytes"`
 	SQLitePageBytes      int64                          `json:"sqlite_page_bytes"`
@@ -80,7 +84,7 @@ type mtebDatasetReport struct {
 	DenseHybrid          mtebExperimentResult           `json:"fts5_plus_pititinga"`
 	SparseHybrid         mtebExperimentResult           `json:"fts5_plus_ambore"`
 	TripleHybrid         mtebExperimentResult           `json:"fts5_plus_both"`
-	QueryStageLatency    mtebLatencyMetrics             `json:"query_stage_latency"`
+	EndToEndLatency      mtebLatencyMetrics             `json:"end_to_end_latency"`
 }
 
 type mtebExperimentSet int
@@ -276,14 +280,20 @@ func runMTEBDataset(t *testing.T, name string, files mtebDatasetFiles, workerPat
 	}
 
 	accumulators := [4]mtebMetricAccumulator{}
+	queriesSkippedTooLong, queriesSkippedNoQrels := 0, 0
 	textLatencies := make([]float64, 0, len(files.Queries))
 	denseLatencies := make([]float64, 0, len(files.Queries))
 	sparseLatencies := make([]float64, 0, len(files.Queries))
 	tripleLatencies := make([]float64, 0, len(files.Queries))
 	apiLatencies := make([]float64, 0, len(files.Queries))
 	for queryIndex, query := range files.Queries {
+		if len([]byte(query.Text)) > maxSearchQueryBytes {
+			queriesSkippedTooLong++
+			continue
+		}
 		relevant := qrelsByQuery[query.ID]
 		if len(relevant) == 0 {
+			queriesSkippedNoQrels++
 			continue
 		}
 		values := url.Values{}
@@ -336,12 +346,15 @@ func runMTEBDataset(t *testing.T, name string, files mtebDatasetFiles, workerPat
 	if err != nil {
 		t.Fatal(err)
 	}
-	var indexedNotes, sparseRows, denseBytes int64
+	var indexedNotes, sparseIndexedNotes, sparseRows, denseBytes int64
 	if err := db.QueryRow(`
 		SELECT COUNT(*) FROM note_embeddings e
 		JOIN notes n ON n.id = e.note_id
 		WHERE e.note_updated_at = n.updated_at
 	`).Scan(&indexedNotes); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.QueryRow(`SELECT COUNT(*) FROM note_sparse_documents WHERE model_id = ?`, semantic.SparseModelID).Scan(&sparseIndexedNotes); err != nil {
 		t.Fatal(err)
 	}
 	if err := db.QueryRow("SELECT COUNT(*) FROM note_sparse_terms").Scan(&sparseRows); err != nil {
@@ -355,8 +368,12 @@ func runMTEBDataset(t *testing.T, name string, files mtebDatasetFiles, workerPat
 		Name: name,
 		CorpusDocuments: len(files.Corpus),
 		Queries: len(files.Queries),
+		QueriesEvaluated: accumulators[0].queries,
+		QueriesSkippedTooLong: queriesSkippedTooLong,
+		QueriesSkippedNoQrels: queriesSkippedNoQrels,
 		JudgedPairs: len(files.Qrels),
 		IndexedNotes: indexedNotes,
+		SparseIndexedNotes: sparseIndexedNotes,
 		SparseTermRows: sparseRows,
 		DenseVectorBytes: denseBytes,
 		SQLitePageBytes: int64(pageCount) * int64(pageSize),
@@ -367,7 +384,7 @@ func runMTEBDataset(t *testing.T, name string, files mtebDatasetFiles, workerPat
 		DenseHybrid: mtebExperimentResult{Metrics: accumulators[1].average(), Latency: summarizeLatency(denseLatencies)},
 		SparseHybrid: mtebExperimentResult{Metrics: accumulators[2].average(), Latency: summarizeLatency(sparseLatencies)},
 		TripleHybrid: mtebExperimentResult{Metrics: accumulators[3].average(), Latency: summarizeLatency(tripleLatencies)},
-		QueryStageLatency: summarizeLatency(apiLatencies),
+		EndToEndLatency: summarizeLatency(apiLatencies),
 	}
 }
 
