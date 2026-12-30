@@ -1,0 +1,51 @@
+name: MTEB-BR retrieval evaluation
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [experiment/ambore-sparse-retrieval]
+
+permissions:
+  contents: read
+
+jobs:
+  retrieval-evaluation:
+    name: Quati and FAQ-BACEN retrieval
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - uses: dtolnay/rust-toolchain@1.88.0
+      - name: Build the production embedding worker
+        run: cargo build --locked --release --manifest-path embedding-worker/Cargo.toml
+      - name: Install pinned dataset reader
+        run: python -m pip install --disable-pip-version-check "datasets==3.3.2"
+      - name: Download pinned MTEB-BR corpora, queries and qrels
+        env:
+          HF_HOME: ${{ runner.temp }}/huggingface
+        run: python scripts/prepare_mteb_retrieval.py --output-dir "${{ runner.temp }}/mteb-br"
+      - name: Evaluate Notes Core retrieval against human qrels
+        working-directory: backend
+        env:
+          EMBEDDING_MODEL: altomar-br/pititinga-1
+          SPARSE_RETRIEVAL_MODEL: altomar-br/ambore-1
+          NOTES_EMBEDDING_WORKER: ${{ github.workspace }}/embedding-worker/target/release/notes-embeddings
+          MTEB_DATA_DIR: ${{ runner.temp }}/mteb-br
+          MTEB_RESULT_PATH: ${{ runner.temp }}/mteb-br-results.json
+          HF_HOME: ${{ runner.temp }}/huggingface
+        run: go test -v -count=1 -run '^TestMTEBRetrievalBenchmark$' -timeout 95m ./internal/httpapi
+      - name: Upload MTEB-BR evaluation report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mteb-br-retrieval-results
+          path: ${{ runner.temp }}/mteb-br-results.json
+          if-no-files-found: warn
+          retention-days: 30
