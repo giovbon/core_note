@@ -240,8 +240,8 @@ func TestWorkerProcessIsReusedAcrossBatches(t *testing.T) {
 	if starts := countLogPrefix(entries, "start "); starts != 1 {
 		t.Fatalf("worker starts = %d, want 1 (persistent process reused); log = %v", starts, entries)
 	}
-	if requests := countLogPrefix(entries, "request"); requests != 2 {
-		t.Fatalf("worker requests = %d, want 2; log = %v", requests, entries)
+	if requests := countLogPrefix(entries, "request"); requests != 4 {
+		t.Fatalf("worker requests = %d, want 4 (dense + sparse per batch); log = %v", requests, entries)
 	}
 
 	var count int
@@ -250,6 +250,18 @@ func TestWorkerProcessIsReusedAcrossBatches(t *testing.T) {
 	}
 	if count != 2 {
 		t.Fatalf("stored embeddings = %d, want 2", count)
+	}
+	if err := db.QueryRow(`SELECT COUNT(*) FROM note_sparse_documents`).Scan(&count); err != nil {
+		t.Fatal(err)
+	}
+	if count != 2 {
+		t.Fatalf("stored sparse documents = %d, want 2", count)
+	}
+	if err := db.QueryRow(`SELECT COUNT(*) FROM note_sparse_terms`).Scan(&count); err != nil {
+		t.Fatal(err)
+	}
+	if count != 4 {
+		t.Fatalf("stored sparse terms = %d, want 4", count)
 	}
 }
 
