@@ -213,6 +213,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("DELETE /api/attributes/{id}", s.deleteAttribute)
 	s.mux.HandleFunc("GET /api/search", s.search)
 	s.mux.HandleFunc("GET /api/search/hybrid", s.hybridSearch)
+	s.mux.HandleFunc("GET /api/search/hybrid/experiment", s.hybridSearchExperiment)
 	s.mux.HandleFunc("GET /api/tasks", s.tasks)
 	s.mux.HandleFunc("GET /api/notes/suggest", s.suggestNotes)
 	s.mux.HandleFunc("/", s.serveFrontend)
