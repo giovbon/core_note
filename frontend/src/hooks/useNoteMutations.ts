@@ -122,7 +122,7 @@ export function createNoteMutations(deps: NoteMutationDependencies) {
     }
   }
 
-  async function moveBranch(branchId: string, parentId: string | null, position?: number) {
+  async function moveBranch(branchId: string, parentId: string | null, position?: number, throwOnError = false) {
     setMessage("");
     try {
       await api.updateBranch(branchId, parentId, position);
@@ -133,6 +133,7 @@ export function createNoteMutations(deps: NoteMutationDependencies) {
       setMessage("Hierarquia atualizada");
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "Não foi possível mover a ramificação");
+      if (throwOnError) throw error;
     }
   }
 
