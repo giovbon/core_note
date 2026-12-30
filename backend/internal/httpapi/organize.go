@@ -77,16 +77,17 @@ func (s *Server) organizeSuggestions(w http.ResponseWriter, r *http.Request) {
 	}
 	// Current parent is not a useful destination, but its other children
 	// can still provide evidence for other destinations.
-	destinations, _, err := s.captureSuggestionsForVector(r.Context(), vector, excluded)
+	destinationExclusions := make(map[string]bool, len(excluded)+1)
+	for id := range excluded {
+		destinationExclusions[id] = true
+	}
+	if parentID.Valid {
+		destinationExclusions[parentID.String] = true
+	}
+	destinations, _, err := s.captureSuggestionsForVector(r.Context(), vector, excluded, destinationExclusions)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "database_error", "Could not compute organization suggestions")
 		return
 	}
-	filtered := make([]CaptureDestination, 0, len(destinations))
-	for _, destination := range destinations {
-		if !parentID.Valid || destination.NoteID != parentID.String {
-			filtered = append(filtered, destination)
-		}
-	}
-	writeJSON(w, http.StatusOK, CaptureSuggestions{Status: "ready", Destinations: filtered, SuggestedTags: []SuggestedTag{}})
+	writeJSON(w, http.StatusOK, CaptureSuggestions{Status: "ready", Destinations: destinations, SuggestedTags: []SuggestedTag{}})
 }
