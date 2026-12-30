@@ -518,3 +518,21 @@ func TestSparseWorkerFailureDoesNotBlockDenseIndex(t *testing.T) {
 		t.Fatalf("indexes after recovery = dense %d, sparse %d; want 1 each", denseCount, sparseCount)
 	}
 }
+
+
+func TestWorkerRSSReportsRunningProcess(t *testing.T) {
+	if _, err := os.Stat("/proc/self/status"); err != nil {
+		t.Skip("requires Linux /proc")
+	}
+	indexer := &Indexer{
+		workerPath: fakeWorkerScript(t, nil),
+		requestTimeout: 5 * time.Second,
+	}
+	t.Cleanup(indexer.disposeWorker)
+	if _, err := indexer.EmbedTexts([]string{"consulta para medir memória do worker"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := indexer.WorkerRSSMiB(); got <= 0 {
+		t.Fatalf("worker RSS = %.2f MiB, want a positive resident-memory measurement", got)
+	}
+}
