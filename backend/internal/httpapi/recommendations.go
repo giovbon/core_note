@@ -16,10 +16,19 @@ const (
 	tagSourceNotesLimit = 10
 	// The embedding model gives weakly positive scores even to unrelated
 	// notes, so related notes and their tags need a meaningful cutoff.
-	relatedMinScore          = 0.2
-	relatedMinScoreRatio     = 0.7
-	tagSourceMinScoreRatio   = 0.6
+	relatedMinScore        = 0.2
+	tagSourceMinScoreRatio = 0.6
 )
+
+// relatedSimilarityCutoff applies one configured percentage to both
+// related-note recommendations and capture destinations, with an absolute floor.
+func relatedSimilarityCutoff(bestScore float64, percent int64) float64 {
+	cutoff := bestScore * float64(percent) / 100
+	if cutoff < relatedMinScore {
+		return relatedMinScore
+	}
+	return cutoff
+}
 
 type RelatedNote struct {
 	NoteID string `json:"noteId"`
@@ -191,10 +200,7 @@ func (s *Server) noteRecommendations(w http.ResponseWriter, r *http.Request) {
 
 	related := make([]RelatedNote, 0, relatedLimit)
 	if len(scored) > 0 {
-		minScore := scored[0].score * relatedMinScoreRatio
-		if minScore < relatedMinScore {
-			minScore = relatedMinScore
-		}
+		minScore := relatedSimilarityCutoff(scored[0].score, settings.RelatedMinScorePercent)
 		for _, candidate := range scored {
 			if len(related) >= relatedLimit {
 				break
