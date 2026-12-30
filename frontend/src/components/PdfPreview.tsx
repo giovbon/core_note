@@ -215,7 +215,7 @@ export default function PdfPreview(props: { attachment: Accessor<Attachment> }) 
   );
 
   return (
-    <div class="pdf-preview" id="pdf-preview-content" ref={containerRef} aria-busy={status() === "loading" ? "true" : "false"}>
+    <div class="pdf-preview pdf-preview-paged" id="pdf-preview-content" ref={containerRef} aria-busy={status() === "loading" ? "true" : "false"}>
       <Show when={status() === "loading"}>
         <div class="pdf-status">Carregando PDF…</div>
       </Show>

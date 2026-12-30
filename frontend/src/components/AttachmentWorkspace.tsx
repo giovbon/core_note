@@ -1,8 +1,24 @@
 import type { Accessor, Setter } from "solid-js";
-import { Show } from "solid-js";
+import { Show, createSignal, onCleanup } from "solid-js";
 import { api, type Attachment } from "../api";
 import { Icon, type IconName } from "./Icons";
 import PdfPreview from "./PdfPreview";
+
+const MOBILE_PDF_QUERY = "(max-width: 760px)";
+
+function createMobilePdfViewport(): Accessor<boolean> {
+  const query = typeof window !== "undefined" && typeof window.matchMedia === "function"
+    ? window.matchMedia(MOBILE_PDF_QUERY)
+    : null;
+  const initial = query ? query.matches : typeof window !== "undefined" && window.innerWidth <= 760;
+  const [isMobile, setIsMobile] = createSignal(initial);
+  if (query) {
+    const onChange = (event: MediaQueryListEvent) => setIsMobile(event.matches);
+    query.addEventListener("change", onChange);
+    onCleanup(() => query.removeEventListener("change", onChange));
+  }
+  return isMobile;
+}
 
 interface AttachmentWorkspaceProps {
   attachment: Accessor<Attachment>;
@@ -25,6 +41,7 @@ interface AttachmentWorkspaceProps {
 
 export default function AttachmentWorkspace(props: AttachmentWorkspaceProps) {
   const attachment = props.attachment;
+  const mobilePdf = createMobilePdfViewport();
   return (
     <article class={props.isPdf(attachment()) ? "note-editor file-note pdf-note" : "note-editor file-note"}>
       <Show when={!props.isPdf(attachment())}>
@@ -75,7 +92,13 @@ export default function AttachmentWorkspace(props: AttachmentWorkspaceProps) {
         <div class="file-preview"><img src={api.attachmentDownloadUrl(attachment().id)} alt={attachment().fileName} title="Clique para ampliar" onClick={props.onOpenImage} /></div>
       </Show>
       <Show when={props.isPdf(attachment())}>
-        <PdfPreview attachment={attachment} />
+        <Show when={mobilePdf()} fallback={
+          <div class="pdf-preview" id="pdf-preview-content">
+            <iframe src={api.attachmentPreviewUrl(attachment().id)} title={attachment().fileName} />
+          </div>
+        }>
+          <PdfPreview attachment={attachment} />
+        </Show>
       </Show>
       <Show when={!attachment().mediaType.startsWith("image/") && !props.isPdf(attachment())}>
         <div class="file-preview file-generic-preview">

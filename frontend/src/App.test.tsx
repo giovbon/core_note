@@ -573,6 +573,7 @@ describe("App", () => {
 
     root.querySelector<HTMLButtonElement>(".attachment-row .tree-label")!.click();
     await vi.waitFor(() => expect(root.querySelector(".pdf-preview")).not.toBeNull());
+    expect(root.querySelector(".pdf-preview iframe")?.getAttribute("src")).toBe(api.attachmentPreviewUrl("att-1"));
     expect(root.querySelector(".file-note-header")).toBeNull();
     expect(root.querySelector(".pdf-header-toggle")).toBeNull();
 

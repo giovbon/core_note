@@ -98,7 +98,7 @@ function minimalPdf(text: string): Buffer {
   return Buffer.from(body, "latin1");
 }
 
-test("preview de PDF com PDF.js funciona sem violações de CSP", async ({ page }) => {
+test("preview de PDF usa leitor nativo no desktop e PDF.js no mobile sem violações de CSP", async ({ page }) => {
   const csp = await watchCsp(page);
   await login(page);
   await createRootNote(page);
@@ -125,9 +125,12 @@ test("preview de PDF com PDF.js funciona sem violações de CSP", async ({ page 
   expect(previewResponse.headers()["x-frame-options"]).toBe("SAMEORIGIN");
 
   await expect(page.locator(".pdf-preview")).toBeVisible();
+  const iframe = page.locator(".pdf-preview iframe");
+  await expect(iframe).toBeVisible();
+  await expect(iframe).toHaveAttribute("src", /\/download\?inline=1$/);
+  await page.setViewportSize({ width: 361, height: 729 });
   await expect(page.locator(".pdf-page")).toHaveCount(1);
   await expect(page.locator(".pdf-page canvas")).toBeVisible();
-  await page.setViewportSize({ width: 361, height: 729 });
   await page.waitForTimeout(800);
   const metrics = await page.evaluate(() => {
     const preview = document.querySelector<HTMLElement>(".pdf-preview");
