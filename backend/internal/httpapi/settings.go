@@ -14,6 +14,10 @@ const maxAttachmentSettingMiB int64 = 1024
 const settingMaxAttachmentMiB = "max_attachment_mib"
 const defaultRelatedNotesLimit int64 = 6
 const settingRelatedNotesLimit = "related_notes_limit"
+const settingRelatedMinScorePercent = "related_min_score_percent"
+const defaultRelatedMinScorePercent int64 = 70
+const minRelatedMinScorePercent int64 = 30
+const maxRelatedMinScorePercent int64 = 100
 const settingSearchTextWeight = "search_text_weight"
 const settingSearchSemanticWeight = "search_semantic_weight"
 const defaultSearchTextWeight int64 = 60
@@ -30,6 +34,7 @@ const maxLimboRetentionDays int64 = 3650
 type appSettings struct {
 	MaxAttachmentMiB             int64    `json:"maxAttachmentMiB"`
 	MaxRelatedNotes              int64    `json:"maxRelatedNotes"`
+	RelatedMinScorePercent       int64    `json:"relatedMinScorePercent"`
 	UnloadSemanticWorkerWhenIdle bool     `json:"unloadSemanticWorkerWhenIdle"`
 	SearchTextWeight             int64    `json:"searchTextWeight"`
 	SearchSemanticWeight         int64    `json:"searchSemanticWeight"`
@@ -41,6 +46,7 @@ type appSettings struct {
 type settingsUpdate struct {
 	MaxAttachmentMiB             *int64    `json:"maxAttachmentMiB"`
 	MaxRelatedNotes              *int64    `json:"maxRelatedNotes"`
+	RelatedMinScorePercent       *int64    `json:"relatedMinScorePercent"`
 	UnloadSemanticWorkerWhenIdle *bool     `json:"unloadSemanticWorkerWhenIdle"`
 	SearchTextWeight             *int64    `json:"searchTextWeight"`
 	SearchSemanticWeight         *int64    `json:"searchSemanticWeight"`
@@ -75,6 +81,21 @@ func (s *Server) relatedNotesLimit(r *http.Request) (int64, error) {
 	}
 	if value != 3 && value != 6 && value != 9 && value != 12 && value != 15 {
 		return 0, errors.New("invalid stored related notes limit")
+	}
+	return value, nil
+}
+
+func storedRelatedMinScorePercent(ctx context.Context, db *sql.DB) (int64, error) {
+	var value int64
+	err := db.QueryRowContext(ctx, "SELECT value FROM app_settings WHERE key = ?", settingRelatedMinScorePercent).Scan(&value)
+	if errors.Is(err, sql.ErrNoRows) {
+		return defaultRelatedMinScorePercent, nil
+	}
+	if err != nil {
+		return 0, err
+	}
+	if value < minRelatedMinScorePercent || value > maxRelatedMinScorePercent {
+		return 0, errors.New("invalid stored related similarity percentage")
 	}
 	return value, nil
 }
@@ -133,6 +154,10 @@ func (s *Server) loadSettings(r *http.Request) (appSettings, error) {
 	if err != nil {
 		return appSettings{}, err
 	}
+	relatedMinScorePercent, err := storedRelatedMinScorePercent(r.Context(), s.db)
+	if err != nil {
+		return appSettings{}, err
+	}
 	textWeight, err := storedWeight(s.db, settingSearchTextWeight, defaultSearchTextWeight)
 	if err != nil {
 		return appSettings{}, err
@@ -159,6 +184,7 @@ func (s *Server) loadSettings(r *http.Request) (appSettings, error) {
 	return appSettings{
 		MaxAttachmentMiB:             limit,
 		MaxRelatedNotes:              relatedLimit,
+		RelatedMinScorePercent:       relatedMinScorePercent,
 		UnloadSemanticWorkerWhenIdle: semantic.BoolSetting(s.db, semantic.SettingUnloadWorkerWhenIdle, true),
 		SearchTextWeight:             textWeight,
 		SearchSemanticWeight:         semanticWeight,
@@ -188,6 +214,10 @@ func (s *Server) updateSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	if update.MaxRelatedNotes != nil && *update.MaxRelatedNotes != 3 && *update.MaxRelatedNotes != 6 && *update.MaxRelatedNotes != 9 && *update.MaxRelatedNotes != 12 && *update.MaxRelatedNotes != 15 {
 		writeError(w, http.StatusBadRequest, "invalid_settings", "Related notes limit must be 3, 6, 9, 12 or 15")
+		return
+	}
+	if update.RelatedMinScorePercent != nil && (*update.RelatedMinScorePercent < minRelatedMinScorePercent || *update.RelatedMinScorePercent > maxRelatedMinScorePercent) {
+		writeError(w, http.StatusBadRequest, "invalid_settings", "Related similarity must be between 30 and 100 percent")
 		return
 	}
 	if update.SearchTextWeight != nil && (*update.SearchTextWeight < 0 || *update.SearchTextWeight > 100) {
@@ -229,6 +259,9 @@ func (s *Server) updateSettings(w http.ResponseWriter, r *http.Request) {
 	if update.MaxRelatedNotes != nil {
 		current.MaxRelatedNotes = *update.MaxRelatedNotes
 	}
+	if update.RelatedMinScorePercent != nil {
+		current.RelatedMinScorePercent = *update.RelatedMinScorePercent
+	}
 	if update.UnloadSemanticWorkerWhenIdle != nil {
 		current.UnloadSemanticWorkerWhenIdle = *update.UnloadSemanticWorkerWhenIdle
 	}
@@ -258,6 +291,7 @@ func (s *Server) updateSettings(w http.ResponseWriter, r *http.Request) {
 	for key, value := range map[string]int64{
 		settingMaxAttachmentMiB:              current.MaxAttachmentMiB,
 		settingRelatedNotesLimit:             current.MaxRelatedNotes,
+		settingRelatedMinScorePercent:        current.RelatedMinScorePercent,
 		semantic.SettingUnloadWorkerWhenIdle: boolToInt(current.UnloadSemanticWorkerWhenIdle),
 		settingSearchTextWeight:              current.SearchTextWeight,
 		settingSearchSemanticWeight:          current.SearchSemanticWeight,
