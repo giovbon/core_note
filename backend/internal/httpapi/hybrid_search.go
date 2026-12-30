@@ -351,9 +351,11 @@ func (s *Server) hybridSemanticCandidates(r *http.Request, withPrefix string, fi
 		return semanticCandidateBetter(candidates[i], candidates[j])
 	})
 	minimum := bestScore * 0.6
-	absoluteFloor := float64(floorPercent) / 100
-	if minimum < absoluteFloor {
-		minimum = absoluteFloor
+	if floorPercent > 0 {
+		absoluteFloor := float64(floorPercent) / 100
+		if minimum < absoluteFloor {
+			minimum = absoluteFloor
+		}
 	}
 	keep := 0
 	for keep < len(candidates) && candidates[keep].score >= minimum {

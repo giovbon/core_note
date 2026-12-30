@@ -40,12 +40,12 @@ const minLimboRetentionDays int64 = 1
 const maxLimboRetentionDays int64 = 3650
 
 type appSettings struct {
-	MaxAttachmentMiB             int64    `json:"maxAttachmentMiB"`
-	MaxRelatedNotes              int64    `json:"maxRelatedNotes"`
-	RelatedMinScorePercent       int64    `json:"relatedMinScorePercent"`
-	RelatedScoreFloorPercent     int64    `json:"relatedScoreFloorPercent"`
+	MaxAttachmentMiB                 int64 `json:"maxAttachmentMiB"`
+	MaxRelatedNotes                  int64 `json:"maxRelatedNotes"`
+	RelatedMinScorePercent           int64 `json:"relatedMinScorePercent"`
+	RelatedScoreFloorPercent         int64 `json:"relatedScoreFloorPercent"`
 	HybridSearchSemanticFloorPercent int64 `json:"hybridSearchSemanticFloorPercent"`
-	UnloadSemanticWorkerWhenIdle bool     `json:"unloadSemanticWorkerWhenIdle"`
+	UnloadSemanticWorkerWhenIdle     bool  `json:"unloadSemanticWorkerWhenIdle"`
 	SearchTextWeight             int64    `json:"searchTextWeight"`
 	SearchSemanticWeight         int64    `json:"searchSemanticWeight"`
 	TextNoteFontSize             int64    `json:"textNoteFontSize"`
@@ -54,12 +54,12 @@ type appSettings struct {
 }
 
 type settingsUpdate struct {
-	MaxAttachmentMiB             *int64    `json:"maxAttachmentMiB"`
-	MaxRelatedNotes              *int64    `json:"maxRelatedNotes"`
-	RelatedMinScorePercent       *int64    `json:"relatedMinScorePercent"`
-	RelatedScoreFloorPercent     *int64    `json:"relatedScoreFloorPercent"`
+	MaxAttachmentMiB                 *int64 `json:"maxAttachmentMiB"`
+	MaxRelatedNotes                  *int64 `json:"maxRelatedNotes"`
+	RelatedMinScorePercent           *int64 `json:"relatedMinScorePercent"`
+	RelatedScoreFloorPercent         *int64 `json:"relatedScoreFloorPercent"`
 	HybridSearchSemanticFloorPercent *int64 `json:"hybridSearchSemanticFloorPercent"`
-	UnloadSemanticWorkerWhenIdle *bool     `json:"unloadSemanticWorkerWhenIdle"`
+	UnloadSemanticWorkerWhenIdle     *bool  `json:"unloadSemanticWorkerWhenIdle"`
 	SearchTextWeight             *int64    `json:"searchTextWeight"`
 	SearchSemanticWeight         *int64    `json:"searchSemanticWeight"`
 	TextNoteFontSize             *int64    `json:"textNoteFontSize"`
@@ -232,12 +232,12 @@ func (s *Server) loadSettings(r *http.Request) (appSettings, error) {
 		return appSettings{}, err
 	}
 	return appSettings{
-		MaxAttachmentMiB:             limit,
-		MaxRelatedNotes:              relatedLimit,
-		RelatedMinScorePercent:       relatedMinScorePercent,
-		RelatedScoreFloorPercent:     relatedScoreFloorPercent,
+		MaxAttachmentMiB:                 limit,
+		MaxRelatedNotes:                  relatedLimit,
+		RelatedMinScorePercent:           relatedMinScorePercent,
+		RelatedScoreFloorPercent:         relatedScoreFloorPercent,
 		HybridSearchSemanticFloorPercent: hybridSearchSemanticFloorPercent,
-		UnloadSemanticWorkerWhenIdle: semantic.BoolSetting(s.db, semantic.SettingUnloadWorkerWhenIdle, true),
+		UnloadSemanticWorkerWhenIdle:     semantic.BoolSetting(s.db, semantic.SettingUnloadWorkerWhenIdle, true),
 		SearchTextWeight:             textWeight,
 		SearchSemanticWeight:         semanticWeight,
 		TextNoteFontSize:             fontSize,
@@ -355,12 +355,12 @@ func (s *Server) updateSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	defer tx.Rollback()
 	for key, value := range map[string]int64{
-		settingMaxAttachmentMiB:              current.MaxAttachmentMiB,
-		settingRelatedNotesLimit:             current.MaxRelatedNotes,
-		settingRelatedMinScorePercent:        current.RelatedMinScorePercent,
-		settingRelatedScoreFloorPercent:      current.RelatedScoreFloorPercent,
+		settingMaxAttachmentMiB:                 current.MaxAttachmentMiB,
+		settingRelatedNotesLimit:                current.MaxRelatedNotes,
+		settingRelatedMinScorePercent:           current.RelatedMinScorePercent,
+		settingRelatedScoreFloorPercent:         current.RelatedScoreFloorPercent,
 		settingHybridSearchSemanticFloorPercent: current.HybridSearchSemanticFloorPercent,
-		semantic.SettingUnloadWorkerWhenIdle: boolToInt(current.UnloadSemanticWorkerWhenIdle),
+		semantic.SettingUnloadWorkerWhenIdle:    boolToInt(current.UnloadSemanticWorkerWhenIdle),
 		settingSearchTextWeight:              current.SearchTextWeight,
 		settingSearchSemanticWeight:          current.SearchSemanticWeight,
 		settingTextNoteFontSize:              current.TextNoteFontSize,
