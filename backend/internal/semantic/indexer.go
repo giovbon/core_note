@@ -66,6 +66,7 @@ type noteSnapshot struct {
 }
 
 type workerRequest struct {
+	Mode  string        `json:"mode,omitempty"`
 	Items []workerInput `json:"items"`
 }
 
@@ -75,14 +76,27 @@ type workerInput struct {
 }
 
 type workerResponse struct {
-	ModelID    string         `json:"model_id"`
-	Dimensions int            `json:"dimensions"`
-	Items      []workerOutput `json:"items"`
+	ModelID     string               `json:"model_id"`
+	Dimensions  int                  `json:"dimensions"`
+	Items       []workerOutput       `json:"items"`
+	SparseItems []workerSparseOutput `json:"sparse_items,omitempty"`
 }
 
 type workerOutput struct {
 	ID        string    `json:"id"`
 	Embedding []float32 `json:"embedding"`
+}
+
+type workerSparseOutput struct {
+	ID      string    `json:"id"`
+	Indices []uint32  `json:"indices"`
+	Weights []float32 `json:"weights"`
+}
+
+// SparseTerm is a weighted vocabulary term emitted by the sparse retrieval model.
+type SparseTerm struct {
+	ID     uint32
+	Weight float32
 }
 
 func NewIndexer(db *sql.DB, workerPath string) *Indexer {
@@ -362,13 +376,17 @@ func (i *Indexer) pendingBatchContext(ctx context.Context) ([]noteSnapshot, erro
 		SELECT n.id, n.title, n.type, n.content, n.updated_at
 		FROM notes n
 		LEFT JOIN note_embeddings e ON e.note_id = n.id
+		LEFT JOIN note_sparse_documents d ON d.note_id = n.id
 		LEFT JOIN note_embedding_skips s ON s.note_id = n.id
 		WHERE n.is_deleted = 0
-		  AND (e.note_id IS NULL OR e.model_id <> ? OR e.note_updated_at <> n.updated_at)
+		  AND (
+			e.note_id IS NULL OR e.model_id <> ? OR e.note_updated_at <> n.updated_at
+			OR d.note_id IS NULL OR d.model_id <> ? OR d.note_updated_at <> n.updated_at
+		  )
 		  AND (s.note_id IS NULL OR s.note_updated_at <> n.updated_at)
 		ORDER BY n.updated_at ASC, n.id
 		LIMIT ?
-	`, ModelID, pendingScanLimit)
+	`, ModelID, SparseModelID, pendingScanLimit)
 	if err != nil {
 		return nil, err
 	}
