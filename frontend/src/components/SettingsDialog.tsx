@@ -16,7 +16,7 @@ function clampTextNoteFontSize(size: number): number {
 
 export default function SettingsDialog(props: {
   onClose: () => void;
-  onRelatedNotesLimitChange?: () => void;
+  onRelatedNotesSettingsChange?: () => void;
   onTextNoteFontSizeChange?: (size: number) => void;
   onTaskMarkersChange?: () => void;
 }) {
@@ -25,6 +25,7 @@ export default function SettingsDialog(props: {
   const [settings, setSettings] = createSignal<AppSettings>({
     maxAttachmentMiB: 16,
     maxRelatedNotes: 6,
+    relatedMinScorePercent: 70,
     unloadSemanticWorkerWhenIdle: true,
     searchTextWeight: 60,
     searchSemanticWeight: 40,
@@ -44,6 +45,7 @@ export default function SettingsDialog(props: {
       setSettings({
         ...loaded,
         maxRelatedNotes: loaded.maxRelatedNotes ?? 6,
+        relatedMinScorePercent: loaded.relatedMinScorePercent ?? 70,
         textNoteFontSize: fontSize,
         taskMarkers: loaded.taskMarkers ?? ["TODO"],
         limboRetentionDays: loaded.limboRetentionDays ?? 7,
@@ -95,6 +97,14 @@ export default function SettingsDialog(props: {
     const next = { ...settings(), maxRelatedNotes: limit };
     setSettings(next);
     persist(next, () => props.onRelatedNotesLimitChange?.());
+  }
+
+  function saveRelatedMinScorePercent(raw: string) {
+    const percent = Number(raw);
+    if (!Number.isInteger(percent) || percent < 30 || percent > 100) return;
+    const next = { ...settings(), relatedMinScorePercent: percent };
+    setSettings(next);
+    persist(next, () => props.onRelatedNotesSettingsChange?.());
   }
 
   function setUnloadWhenIdle(enabled: boolean) {
@@ -322,6 +332,27 @@ export default function SettingsDialog(props: {
                 <option value="15">15 notas</option>
               </select>
               <p>Define quantas notas semelhantes podem aparecer no painel de detalhes. A alteração é aplicada imediatamente.</p>
+              <div class="related-similarity-settings">
+                <label for="related-min-score-percent">
+                  Similaridade mínima: {settings().relatedMinScorePercent}%
+                </label>
+                <input
+                  class="search-weight-slider"
+                  id="related-min-score-percent"
+                  type="range"
+                  min="30"
+                  max="100"
+                  step="5"
+                  value={String(settings().relatedMinScorePercent)}
+                  disabled={loading() || saving()}
+                  onChange={event => saveRelatedMinScorePercent(event.currentTarget.value)}
+                />
+                <div class="search-weight-labels">
+                  <span>Mais resultados</span>
+                  <span>Mais precisão</span>
+                </div>
+                <p>Controla o corte de similaridade das notas relacionadas e dos destinos sugeridos ao capturar páginas. Uma nota precisa atingir esta porcentagem da melhor correspondência para ser considerada. O padrão é 70%.</p>
+              </div>
               <div class="search-weight-settings">
                 <label for="search-text-weight">Peso da busca textual: {settings().searchTextWeight}%</label>
                 <input
