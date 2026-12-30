@@ -108,6 +108,10 @@ func (s *Server) captureSuggestions(w http.ResponseWriter, r *http.Request) {
 // stored vectors so destination ranking and tag suggestions can be tested
 // deterministically without an embedding worker.
 func (s *Server) captureSuggestionsForVector(ctx context.Context, queryVector []float32) ([]CaptureDestination, []SuggestedTag, error) {
+	dimensions := len(queryVector)
+	if dimensions == 0 {
+		return []CaptureDestination{}, []SuggestedTag{}, nil
+	}
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT n.id, n.title, n.type, n.content,
 		       EXISTS(SELECT 1 FROM attributes a WHERE a.note_id = n.id
@@ -118,7 +122,7 @@ func (s *Server) captureSuggestionsForVector(ctx context.Context, queryVector []
 		WHERE n.is_deleted = 0
 		  AND e.model_id = ? AND e.dimensions = ?
 		  AND e.note_updated_at = n.updated_at
-	`, semantic.ModelID, semantic.Dimensions)
+	`, semantic.ModelID, dimensions)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -135,7 +139,7 @@ func (s *Server) captureSuggestionsForVector(ctx context.Context, queryVector []
 		if !(semantic.HasMeaningfulContent(candidate.Type, content) || hasLabels) {
 			continue
 		}
-		vector, valid := semantic.DecodeVector(blob, semantic.Dimensions)
+		vector, valid := semantic.DecodeVector(blob, dimensions)
 		if !valid {
 			continue
 		}

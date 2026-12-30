@@ -91,11 +91,11 @@ func TestCaptureSuggestionsRankFoldersAndTagsFromNearestNotes(t *testing.T) {
 		}
 	}
 
-	similarVector := make([]float32, semantic.Dimensions)
+	similarVector := make([]float32, testEmbeddingDimensions)
 	similarVector[0], similarVector[1] = 0.9, 0.1
-	journalVector := make([]float32, semantic.Dimensions)
+	journalVector := make([]float32, testEmbeddingDimensions)
 	journalVector[0], journalVector[1] = 0.92, 0.08
-	weakVector := make([]float32, semantic.Dimensions)
+	weakVector := make([]float32, testEmbeddingDimensions)
 	weakVector[0], weakVector[2] = 0.2, 1
 	for _, item := range []struct {
 		note Note
@@ -108,7 +108,7 @@ func TestCaptureSuggestionsRankFoldersAndTagsFromNearestNotes(t *testing.T) {
 		insertTestEmbedding(t, db, item.note, item.vec)
 	}
 
-	query := make([]float32, semantic.Dimensions)
+	query := make([]float32, testEmbeddingDimensions)
 	query[0] = 1
 	server := handler.server
 	destinations, tags, err := server.captureSuggestionsForVector(context.Background(), query)
@@ -180,7 +180,7 @@ func TestCaptureSuggestionsDoNotRecommendEmptyAncestors(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	vector := make([]float32, semantic.Dimensions)
+	vector := make([]float32, testEmbeddingDimensions)
 	vector[0] = 1
 	insertTestEmbedding(t, db, related, vector)
 
@@ -246,7 +246,7 @@ func TestCaptureSuggestionsKeepRelevantEmptyJournalParentHierarchy(t *testing.T)
 		t.Fatal(err)
 	}
 
-	vector := make([]float32, semantic.Dimensions)
+	vector := make([]float32, testEmbeddingDimensions)
 	vector[0] = 1
 	insertTestEmbedding(t, db, mameluco, vector)
 
