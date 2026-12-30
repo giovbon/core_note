@@ -6,7 +6,7 @@ interface NoteAttributesDependencies {
   note: Accessor<Note | null>;
   selectedId: Accessor<string | null>;
   setMessage: Setter<string>;
-  loadNoteRecommendations: (id: string) => void;
+  loadNoteRecommendations: (id: string, preserveExisting?: boolean) => void;
 }
 
 export function createNoteAttributes(deps: NoteAttributesDependencies) {
@@ -32,7 +32,7 @@ export function createNoteAttributes(deps: NoteAttributesDependencies) {
       });
       if (selectedId() === current.id) {
         setAttributes((items) => [...items, created]);
-        loadNoteRecommendations(current.id);
+        loadNoteRecommendations(current.id, true);
       }
       setAttributeName("");
       setAttributeInheritable(false);
@@ -48,7 +48,7 @@ export function createNoteAttributes(deps: NoteAttributesDependencies) {
       if (selectedId() === updated.noteId) {
         setAttributes((items) => items.map((item) => item.id === attributeId ? updated : item));
         if (input.name !== undefined || input.value !== undefined) {
-          loadNoteRecommendations(updated.noteId);
+          loadNoteRecommendations(updated.noteId, true);
         }
       }
       setMessage("Tag atualizada");
@@ -64,7 +64,7 @@ export function createNoteAttributes(deps: NoteAttributesDependencies) {
       await api.deleteAttribute(attributeId);
       setAttributes((items) => items.filter((item) => item.id !== attributeId));
       const currentId = selectedId();
-      if (currentId) loadNoteRecommendations(currentId);
+      if (currentId) loadNoteRecommendations(currentId, true);
       setMessage("Tag removida");
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "Não foi possível remover a tag");
@@ -85,7 +85,7 @@ export function createNoteAttributes(deps: NoteAttributesDependencies) {
       const created = await api.createAttribute(current.id, { name: suggestedTag, value: "", isInheritable: false });
       if (selectedId() !== current.id) return;
       setAttributes((items) => [...items, created]);
-      loadNoteRecommendations(current.id);
+      loadNoteRecommendations(current.id, true);
       setMessage("Tag adicionada");
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "Não foi possível adicionar a tag sugerida");

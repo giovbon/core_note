@@ -21,7 +21,8 @@ interface NoteAutosaveDependencies {
   setConflictRemote: Setter<Note | null>;
   setDrawingRevision: Setter<number>;
   sidebarMode: Accessor<"notes" | "search" | "tasks" | "limbo">;
-  loadNoteRecommendations: (id: string) => void;
+  scheduleNoteRecommendationsRefresh: (id: string) => void;
+  cancelNoteRecommendationsRefresh: () => void;
   loadTasks: () => void | Promise<void>;
 }
 
@@ -30,7 +31,7 @@ export function createNoteAutosave(deps: NoteAutosaveDependencies) {
     note, setNote, title, setTitle, content, setContent, richDocument, setRichDocument,
     selectedId, saveState, setSaveState, setMessage, setTitleOverrides,
     conflictRemote, setConflictRemote, setDrawingRevision, sidebarMode,
-    loadNoteRecommendations, loadTasks,
+    scheduleNoteRecommendationsRefresh, cancelNoteRecommendationsRefresh, loadTasks,
   } = deps;
   let debounceTimer: number | undefined;
   let activeSave: Promise<void> | null = null;
@@ -56,6 +57,7 @@ export function createNoteAutosave(deps: NoteAutosaveDependencies) {
 
   function markDirty() {
     editRevision += 1;
+    cancelNoteRecommendationsRefresh();
     setMessage("");
     if (saveState() === "conflict") return;
     setSaveState("dirty");
@@ -99,11 +101,11 @@ export function createNoteAutosave(deps: NoteAutosaveDependencies) {
         const saved = await api.updateNote(current.id, payload);
         if (session === noteSession && selectedId() === current.id) {
           setNote(saved);
-          loadNoteRecommendations(saved.id);
           setTitleOverrides((items) => ({ ...items, [saved.id]: saved.title }));
           if (editRevision === revision) {
             setSaveState("saved");
             setMessage("");
+            scheduleNoteRecommendationsRefresh(saved.id);
           } else {
             setSaveState("dirty");
           }
@@ -158,6 +160,7 @@ export function createNoteAutosave(deps: NoteAutosaveDependencies) {
     const remote = conflictRemote();
     if (!remote) return;
     // This is an explicit choice to overwrite the newer server version.
+    cancelNoteRecommendationsRefresh();
     setNote(remote);
     setConflictRemote(null);
     setSaveState("dirty");
@@ -168,6 +171,7 @@ export function createNoteAutosave(deps: NoteAutosaveDependencies) {
   function useRemoteVersion() {
     const remote = conflictRemote();
     if (!remote) return;
+    cancelNoteRecommendationsRefresh();
     setNote(remote);
     setTitle(remote.title);
     setContent(remote.content);
@@ -184,6 +188,7 @@ export function createNoteAutosave(deps: NoteAutosaveDependencies) {
 
   function beginNoteSession() {
     cancelAutoSaveTimer();
+    cancelNoteRecommendationsRefresh();
     noteSession += 1;
     editRevision = 0;
   }

@@ -120,7 +120,8 @@ export default function App(props: { onLogout?: () => void } = {}) {
   let searchInput: HTMLInputElement | undefined;
 
   const {
-    noteRecommendations, recommendationError, loadNoteRecommendations, invalidateNoteRecommendations,
+    noteRecommendations, recommendationError, loadNoteRecommendations,
+    scheduleNoteRecommendationsRefresh, cancelNoteRecommendationsRefresh, invalidateNoteRecommendations,
   } = createNoteRecommendations({ selectedId });
   const {
     tasks, tasksLoading, tasksError, taskReveal, setTaskReveal, loadTasks, taskExcerptParts, nextTaskReveal,
@@ -159,7 +160,7 @@ export default function App(props: { onLogout?: () => void } = {}) {
     note, setNote, title, setTitle, content, setContent, richDocument, setRichDocument,
     selectedId, saveState, setSaveState, setMessage, setTitleOverrides,
     conflictRemote, setConflictRemote, setDrawingRevision, sidebarMode,
-    loadNoteRecommendations, loadTasks,
+    scheduleNoteRecommendationsRefresh, cancelNoteRecommendationsRefresh, loadTasks,
   });
   const {
     cancelAutoSaveTimer, scheduleAutoSave, markDirty, updateTitle, noteUpdatedAt,
@@ -462,7 +463,7 @@ export default function App(props: { onLogout?: () => void } = {}) {
           onClose={() => setSettingsOpen(false)}
           onRelatedNotesSettingsChange={() => {
             const currentId = selectedId();
-            if (currentId) loadNoteRecommendations(currentId);
+            if (currentId) loadNoteRecommendations(currentId, true);
           }}
           onTextNoteFontSizeChange={(size) => setTextNoteFontSize(clampTextNoteFontSize(size))}
           onTaskMarkersChange={() => {
