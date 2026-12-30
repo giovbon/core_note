@@ -44,8 +44,8 @@ func TestSemanticWorkerIdleSettingsDefaultsAndPersistence(t *testing.T) {
 	}
 
 	defaults := read()
-	if defaults.MaxAttachmentMiB != 16 || defaults.MaxRelatedNotes != 6 || defaults.TextNoteFontSize != 16 || !defaults.UnloadSemanticWorkerWhenIdle {
-		t.Fatalf("default settings = %#v, want 16 MiB, 6 related notes, 16 px note text and idle unload enabled", defaults)
+	if defaults.MaxAttachmentMiB != 16 || defaults.MaxRelatedNotes != 6 || defaults.RelatedScoreFloorPercent != 30 || defaults.TextNoteFontSize != 16 || !defaults.UnloadSemanticWorkerWhenIdle {
+		t.Fatalf("default settings = %#v, want 16 MiB, 6 related notes, 30%% absolute similarity floor, 16 px note text and idle unload enabled", defaults)
 	}
 
 	// Older clients that only send maxAttachmentMiB must keep the default.
@@ -64,6 +64,22 @@ func TestSemanticWorkerIdleSettingsDefaultsAndPersistence(t *testing.T) {
 	}
 	if got := read().MaxRelatedNotes; got != 12 {
 		t.Fatalf("related notes limit = %d, want 12", got)
+	}
+	recorder = call(http.MethodPut, `{"maxAttachmentMiB":8,"relatedScoreFloorPercent":45}`)
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("save absolute similarity floor: %d %s", recorder.Code, recorder.Body.String())
+	}
+	if got := read().RelatedScoreFloorPercent; got != 45 {
+		t.Fatalf("absolute similarity floor = %d, want 45", got)
+	}
+	for _, invalid := range []string{
+		`{"maxAttachmentMiB":8,"relatedScoreFloorPercent":-1}`,
+		`{"maxAttachmentMiB":8,"relatedScoreFloorPercent":101}`,
+		`{"maxAttachmentMiB":8,"relatedScoreFloorPercent":45.5}`,
+	} {
+		if recorder = call(http.MethodPut, invalid); recorder.Code != http.StatusBadRequest {
+			t.Fatalf("invalid absolute similarity floor %s: %d", invalid, recorder.Code)
+		}
 	}
 	for _, invalid := range []string{`{"maxAttachmentMiB":8,"maxRelatedNotes":2}`, `{"maxAttachmentMiB":8,"maxRelatedNotes":16}`} {
 		if recorder = call(http.MethodPut, invalid); recorder.Code != http.StatusBadRequest {

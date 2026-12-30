@@ -15,7 +15,11 @@ const settingMaxAttachmentMiB = "max_attachment_mib"
 const defaultRelatedNotesLimit int64 = 6
 const settingRelatedNotesLimit = "related_notes_limit"
 const settingRelatedMinScorePercent = "related_min_score_percent"
+const settingRelatedScoreFloorPercent = "related_score_floor_percent"
 const defaultRelatedMinScorePercent int64 = 70
+const defaultRelatedScoreFloorPercent int64 = 30
+const minRelatedScoreFloorPercent int64 = 0
+const maxRelatedScoreFloorPercent int64 = 100
 const minRelatedMinScorePercent int64 = 30
 const maxRelatedMinScorePercent int64 = 100
 const settingSearchTextWeight = "search_text_weight"
@@ -35,6 +39,7 @@ type appSettings struct {
 	MaxAttachmentMiB             int64    `json:"maxAttachmentMiB"`
 	MaxRelatedNotes              int64    `json:"maxRelatedNotes"`
 	RelatedMinScorePercent       int64    `json:"relatedMinScorePercent"`
+	RelatedScoreFloorPercent     int64    `json:"relatedScoreFloorPercent"`
 	UnloadSemanticWorkerWhenIdle bool     `json:"unloadSemanticWorkerWhenIdle"`
 	SearchTextWeight             int64    `json:"searchTextWeight"`
 	SearchSemanticWeight         int64    `json:"searchSemanticWeight"`
@@ -47,6 +52,7 @@ type settingsUpdate struct {
 	MaxAttachmentMiB             *int64    `json:"maxAttachmentMiB"`
 	MaxRelatedNotes              *int64    `json:"maxRelatedNotes"`
 	RelatedMinScorePercent       *int64    `json:"relatedMinScorePercent"`
+	RelatedScoreFloorPercent     *int64    `json:"relatedScoreFloorPercent"`
 	UnloadSemanticWorkerWhenIdle *bool     `json:"unloadSemanticWorkerWhenIdle"`
 	SearchTextWeight             *int64    `json:"searchTextWeight"`
 	SearchSemanticWeight         *int64    `json:"searchSemanticWeight"`
@@ -96,6 +102,21 @@ func storedRelatedMinScorePercent(ctx context.Context, db *sql.DB) (int64, error
 	}
 	if value < minRelatedMinScorePercent || value > maxRelatedMinScorePercent {
 		return 0, errors.New("invalid stored related similarity percentage")
+	}
+	return value, nil
+}
+
+func storedRelatedScoreFloorPercent(ctx context.Context, db *sql.DB) (int64, error) {
+	var value int64
+	err := db.QueryRowContext(ctx, "SELECT value FROM app_settings WHERE key = ?", settingRelatedScoreFloorPercent).Scan(&value)
+	if errors.Is(err, sql.ErrNoRows) {
+		return defaultRelatedScoreFloorPercent, nil
+	}
+	if err != nil {
+		return 0, err
+	}
+	if value < minRelatedScoreFloorPercent || value > maxRelatedScoreFloorPercent {
+		return 0, errors.New("invalid stored absolute similarity floor")
 	}
 	return value, nil
 }
@@ -158,6 +179,10 @@ func (s *Server) loadSettings(r *http.Request) (appSettings, error) {
 	if err != nil {
 		return appSettings{}, err
 	}
+	relatedScoreFloorPercent, err := storedRelatedScoreFloorPercent(r.Context(), s.db)
+	if err != nil {
+		return appSettings{}, err
+	}
 	textWeight, err := storedWeight(s.db, settingSearchTextWeight, defaultSearchTextWeight)
 	if err != nil {
 		return appSettings{}, err
@@ -185,6 +210,7 @@ func (s *Server) loadSettings(r *http.Request) (appSettings, error) {
 		MaxAttachmentMiB:             limit,
 		MaxRelatedNotes:              relatedLimit,
 		RelatedMinScorePercent:       relatedMinScorePercent,
+		RelatedScoreFloorPercent:     relatedScoreFloorPercent,
 		UnloadSemanticWorkerWhenIdle: semantic.BoolSetting(s.db, semantic.SettingUnloadWorkerWhenIdle, true),
 		SearchTextWeight:             textWeight,
 		SearchSemanticWeight:         semanticWeight,
@@ -218,6 +244,10 @@ func (s *Server) updateSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	if update.RelatedMinScorePercent != nil && (*update.RelatedMinScorePercent < minRelatedMinScorePercent || *update.RelatedMinScorePercent > maxRelatedMinScorePercent) {
 		writeError(w, http.StatusBadRequest, "invalid_settings", "Related similarity must be between 30 and 100 percent")
+		return
+	}
+	if update.RelatedScoreFloorPercent != nil && (*update.RelatedScoreFloorPercent < minRelatedScoreFloorPercent || *update.RelatedScoreFloorPercent > maxRelatedScoreFloorPercent) {
+		writeError(w, http.StatusBadRequest, "invalid_settings", "Absolute similarity floor must be between 0 and 100 percent")
 		return
 	}
 	if update.SearchTextWeight != nil && (*update.SearchTextWeight < 0 || *update.SearchTextWeight > 100) {
@@ -262,6 +292,9 @@ func (s *Server) updateSettings(w http.ResponseWriter, r *http.Request) {
 	if update.RelatedMinScorePercent != nil {
 		current.RelatedMinScorePercent = *update.RelatedMinScorePercent
 	}
+	if update.RelatedScoreFloorPercent != nil {
+		current.RelatedScoreFloorPercent = *update.RelatedScoreFloorPercent
+	}
 	if update.UnloadSemanticWorkerWhenIdle != nil {
 		current.UnloadSemanticWorkerWhenIdle = *update.UnloadSemanticWorkerWhenIdle
 	}
@@ -292,6 +325,7 @@ func (s *Server) updateSettings(w http.ResponseWriter, r *http.Request) {
 		settingMaxAttachmentMiB:              current.MaxAttachmentMiB,
 		settingRelatedNotesLimit:             current.MaxRelatedNotes,
 		settingRelatedMinScorePercent:        current.RelatedMinScorePercent,
+		settingRelatedScoreFloorPercent:      current.RelatedScoreFloorPercent,
 		semantic.SettingUnloadWorkerWhenIdle: boolToInt(current.UnloadSemanticWorkerWhenIdle),
 		settingSearchTextWeight:              current.SearchTextWeight,
 		settingSearchSemanticWeight:          current.SearchSemanticWeight,

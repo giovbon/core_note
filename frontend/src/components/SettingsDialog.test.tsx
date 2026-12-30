@@ -19,6 +19,7 @@ const defaults: AppSettings = {
   maxAttachmentMiB: 16,
   maxRelatedNotes: 6,
   relatedMinScorePercent: 70,
+  relatedScoreFloorPercent: 30,
   unloadSemanticWorkerWhenIdle: true,
   searchTextWeight: 60,
   searchSemanticWeight: 40,
@@ -142,6 +143,27 @@ describe("SettingsDialog", () => {
     });
   });
 
+  it("persists the absolute similarity floor for recommendations and capture suggestions", async () => {
+    const changed = vi.fn();
+    const root = await renderDialog(vi.fn(), changed);
+    await openSemanticsTab(root);
+
+    const slider = root.querySelector<HTMLInputElement>("#related-score-floor-percent");
+    expect(slider).not.toBeNull();
+    expect(slider!.value).toBe("30");
+    expect(root.querySelector("label[for='related-score-floor-percent']")?.textContent).toContain("30%");
+
+    slider!.value = "50";
+    slider!.dispatchEvent(new Event("change", { bubbles: true }));
+    await vi.waitFor(() => {
+      expect(api.updateSettings).toHaveBeenCalledWith({
+        ...defaults,
+        relatedScoreFloorPercent: 50,
+      });
+      expect(changed).toHaveBeenCalled();
+    });
+  });
+
   it("mantém o descarregamento por ociosidade ativo por padrão e permite desativar", async () => {
     const root = await renderDialog();
     await openSemanticsTab(root);
@@ -157,6 +179,7 @@ describe("SettingsDialog", () => {
         maxAttachmentMiB: 16,
         maxRelatedNotes: 6,
         relatedMinScorePercent: 70,
+        relatedScoreFloorPercent: 30,
         unloadSemanticWorkerWhenIdle: false,
         searchTextWeight: 60,
         searchSemanticWeight: 40,
@@ -172,6 +195,7 @@ describe("SettingsDialog", () => {
       maxAttachmentMiB: 16,
       maxRelatedNotes: 6,
       relatedMinScorePercent: 70,
+      relatedScoreFloorPercent: 30,
       unloadSemanticWorkerWhenIdle: false,
       searchTextWeight: 60,
       searchSemanticWeight: 40,
@@ -194,6 +218,7 @@ describe("SettingsDialog", () => {
         maxAttachmentMiB: 8,
         maxRelatedNotes: 6,
         relatedMinScorePercent: 70,
+        relatedScoreFloorPercent: 30,
         unloadSemanticWorkerWhenIdle: false,
         searchTextWeight: 60,
         searchSemanticWeight: 40,
@@ -216,6 +241,7 @@ describe("SettingsDialog", () => {
         maxAttachmentMiB: 16,
         maxRelatedNotes: 12,
         relatedMinScorePercent: 70,
+        relatedScoreFloorPercent: 30,
         unloadSemanticWorkerWhenIdle: true,
         searchTextWeight: 60,
         searchSemanticWeight: 40,
@@ -267,6 +293,7 @@ describe("SettingsDialog", () => {
       maxAttachmentMiB: 16,
       maxRelatedNotes: 6,
       relatedMinScorePercent: 70,
+      relatedScoreFloorPercent: 30,
       unloadSemanticWorkerWhenIdle: false,
       searchTextWeight: 60,
       searchSemanticWeight: 40,

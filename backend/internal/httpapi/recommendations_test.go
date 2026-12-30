@@ -211,6 +211,58 @@ func TestNoteRecommendationsUsesConfiguredSimilarityPercent(t *testing.T) {
 	}
 }
 
+func TestNoteRecommendationsUsesConfiguredAbsoluteSimilarityFloor(t *testing.T) {
+	db, err := database.Open(filepath.Join(t.TempDir(), "recommendations-floor.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	handler := New(db, nil)
+
+	current := createTestNote(t, handler, "Topic", nil)
+	strong := createTestNote(t, handler, "Strong related", nil)
+	weak := createTestNote(t, handler, "Weak related", nil)
+	currentVector := make([]float32, testEmbeddingDimensions)
+	strongVector := make([]float32, testEmbeddingDimensions)
+	weakVector := make([]float32, testEmbeddingDimensions)
+	currentVector[0] = 1
+	strongVector[0], strongVector[1] = 0.9, 0.4358899
+	weakVector[0], weakVector[1] = 0.4, 0.9165151
+	for _, item := range []struct {
+		note Note
+		vec  []float32
+	}{{current, currentVector}, {strong, strongVector}, {weak, weakVector}} {
+		insertTestEmbedding(t, db, item.note, item.vec)
+	}
+
+	if response := doJSONRequest(t, handler, http.MethodPut, "/api/settings", map[string]any{
+		"maxAttachmentMiB": 16, "relatedMinScorePercent": 30, "relatedScoreFloorPercent": 30,
+	}); response.Code != http.StatusOK {
+		t.Fatalf("save low floor: %d %s", response.Code, response.Body.String())
+	}
+	response := doJSONRequest(t, handler, http.MethodGet, "/api/notes/"+current.ID+"/recommendations", nil)
+	var result NoteRecommendations
+	if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &result) != nil {
+		t.Fatalf("recommendations with 30%% floor: %d %s", response.Code, response.Body.String())
+	}
+	if len(result.RelatedNotes) != 2 {
+		t.Fatalf("30%% floor returned %d notes, want both matches", len(result.RelatedNotes))
+	}
+
+	if response := doJSONRequest(t, handler, http.MethodPut, "/api/settings", map[string]any{
+		"maxAttachmentMiB": 16, "relatedMinScorePercent": 30, "relatedScoreFloorPercent": 50,
+	}); response.Code != http.StatusOK {
+		t.Fatalf("raise absolute floor: %d %s", response.Code, response.Body.String())
+	}
+	response = doJSONRequest(t, handler, http.MethodGet, "/api/notes/"+current.ID+"/recommendations", nil)
+	if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &result) != nil {
+		t.Fatalf("recommendations with 50%% floor: %d %s", response.Code, response.Body.String())
+	}
+	if len(result.RelatedNotes) != 1 || result.RelatedNotes[0].NoteID != strong.ID {
+		t.Fatalf("50%% floor related notes = %#v, want only strong match", result.RelatedNotes)
+	}
+}
+
 func TestNoteRecommendationsReportsUnavailableWithoutWorkerOrEmbedding(t *testing.T) {
 	db, err := database.Open(filepath.Join(t.TempDir(), "recommendations-unavailable.db"))
 	if err != nil {

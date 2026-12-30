@@ -14,19 +14,16 @@ import (
 const (
 	tagSuggestionLimit  = 5
 	tagSourceNotesLimit = 10
-	// Model2Vec/Pititinga gives weakly positive scores even to unrelated notes.
-	// Compact embeddings keep real matches well above this floor while lexical
-	// neighbors (for example clima/climatização) stay below it.
-	relatedMinScore        = 0.3
 	tagSourceMinScoreRatio = 0.6
 )
 
 // relatedSimilarityCutoff applies one configured percentage to both
 // related-note recommendations and capture destinations, with an absolute floor.
-func relatedSimilarityCutoff(bestScore float64, percent int64) float64 {
-	cutoff := bestScore * float64(percent) / 100
-	if cutoff < relatedMinScore {
-		return relatedMinScore
+func relatedSimilarityCutoff(bestScore float64, relativePercent, floorPercent int64) float64 {
+	cutoff := bestScore * float64(relativePercent) / 100
+	floor := float64(floorPercent) / 100
+	if cutoff < floor {
+		return floor
 	}
 	return cutoff
 }
@@ -201,7 +198,7 @@ func (s *Server) noteRecommendations(w http.ResponseWriter, r *http.Request) {
 
 	related := make([]RelatedNote, 0, relatedLimit)
 	if len(scored) > 0 {
-		minScore := relatedSimilarityCutoff(scored[0].score, settings.RelatedMinScorePercent)
+		minScore := relatedSimilarityCutoff(scored[0].score, settings.RelatedMinScorePercent, settings.RelatedScoreFloorPercent)
 		for _, candidate := range scored {
 			if len(related) >= relatedLimit {
 				break
@@ -213,7 +210,7 @@ func (s *Server) noteRecommendations(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	suggested, err := s.suggestTagsFromRelated(r, noteID, scored)
+	suggested, err := s.suggestTagsFromScoredNotes(r.Context(), noteID, scored, float64(settings.RelatedScoreFloorPercent)/100)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "database_error", "Could not suggest note tags")
 		return
@@ -266,23 +263,19 @@ func (s *Server) countIndexedNotes(r *http.Request) int {
 	return count
 }
 
-func (s *Server) suggestTagsFromRelated(r *http.Request, noteID string, related []scoredRelatedNote) ([]SuggestedTag, error) {
-	return s.suggestTagsFromScoredNotes(r.Context(), noteID, related)
-}
-
 // suggestTagsFromScoredNotes proposes tags used by the nearest notes. When
 // excludeNoteID is non-empty, tags already present on that note are omitted.
-func (s *Server) suggestTagsFromScoredNotes(ctx context.Context, excludeNoteID string, related []scoredRelatedNote) ([]SuggestedTag, error) {
+func (s *Server) suggestTagsFromScoredNotes(ctx context.Context, excludeNoteID string, related []scoredRelatedNote, scoreFloor float64) ([]SuggestedTag, error) {
 	sourceCount := len(related)
 	if sourceCount > tagSourceNotesLimit {
 		sourceCount = tagSourceNotesLimit
 	}
-	if sourceCount == 0 || related[0].score < relatedMinScore {
+	if sourceCount == 0 || related[0].score < scoreFloor {
 		return []SuggestedTag{}, nil
 	}
 	minSourceScore := related[0].score * tagSourceMinScoreRatio
-	if minSourceScore < relatedMinScore {
-		minSourceScore = relatedMinScore
+	if minSourceScore < scoreFloor {
+		minSourceScore = scoreFloor
 	}
 
 	existing := make(map[tagKey]struct{})

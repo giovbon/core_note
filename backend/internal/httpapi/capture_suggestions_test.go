@@ -201,6 +201,49 @@ func TestCaptureSuggestionsUsesConfiguredRelatedSimilarityPercent(t *testing.T) 
 	}
 }
 
+func TestCaptureSuggestionsUsesConfiguredAbsoluteSimilarityFloor(t *testing.T) {
+	db, err := database.Open(filepath.Join(t.TempDir(), "capture-floor.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	handler := New(db, nil)
+	defer func() { _ = handler.Close(context.Background()) }()
+
+	strongFolder := createTestNote(t, handler, "Strong folder", nil)
+	strong := createTestNote(t, handler, "Strong note", &strongFolder.ID)
+	weakFolder := createTestNote(t, handler, "Weak folder", nil)
+	weak := createTestNote(t, handler, "Weak note", &weakFolder.ID)
+	for _, note := range []Note{strong, weak} {
+		if _, err := db.Exec("UPDATE notes SET content = ? WHERE id = ?", "Conteúdo suficientemente descritivo para indexação semântica.", note.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	query := make([]float32, testEmbeddingDimensions)
+	strongVector := make([]float32, testEmbeddingDimensions)
+	weakVector := make([]float32, testEmbeddingDimensions)
+	query[0] = 1
+	strongVector[0], strongVector[1] = 0.9, 0.4358899
+	weakVector[0], weakVector[1] = 0.4, 0.9165151
+	insertTestEmbedding(t, db, strong, strongVector)
+	insertTestEmbedding(t, db, weak, weakVector)
+
+	if response := doJSONRequest(t, handler, http.MethodPut, "/api/settings", map[string]any{
+		"maxAttachmentMiB": 16, "relatedMinScorePercent": 30, "relatedScoreFloorPercent": 50,
+	}); response.Code != http.StatusOK {
+		t.Fatalf("save floor: %d %s", response.Code, response.Body.String())
+	}
+
+	destinations, _, err := handler.server.captureSuggestionsForVector(context.Background(), query)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(destinations) != 1 || destinations[0].NoteID != strongFolder.ID {
+		t.Fatalf("destinations = %#v, want only strong folder with 50%% floor", destinations)
+	}
+}
+
 func TestCaptureSuggestionsRankByBestMatchInsteadOfSummingWeakMatches(t *testing.T) {
 	db, err := database.Open(filepath.Join(t.TempDir(), "capture-destination-ranking.db"))
 	if err != nil {

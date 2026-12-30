@@ -26,6 +26,7 @@ export default function SettingsDialog(props: {
     maxAttachmentMiB: 16,
     maxRelatedNotes: 6,
     relatedMinScorePercent: 70,
+    relatedScoreFloorPercent: 30,
     unloadSemanticWorkerWhenIdle: true,
     searchTextWeight: 60,
     searchSemanticWeight: 40,
@@ -46,6 +47,7 @@ export default function SettingsDialog(props: {
         ...loaded,
         maxRelatedNotes: loaded.maxRelatedNotes ?? 6,
         relatedMinScorePercent: loaded.relatedMinScorePercent ?? 70,
+        relatedScoreFloorPercent: loaded.relatedScoreFloorPercent ?? 30,
         textNoteFontSize: fontSize,
         taskMarkers: loaded.taskMarkers ?? ["TODO"],
         limboRetentionDays: loaded.limboRetentionDays ?? 7,
@@ -103,6 +105,14 @@ export default function SettingsDialog(props: {
     const percent = Number(raw);
     if (!Number.isInteger(percent) || percent < 30 || percent > 100) return;
     const next = { ...settings(), relatedMinScorePercent: percent };
+    setSettings(next);
+    persist(next, () => props.onRelatedNotesSettingsChange?.());
+  }
+
+  function saveRelatedScoreFloorPercent(raw: string) {
+    const percent = Number(raw);
+    if (!Number.isInteger(percent) || percent < 0 || percent > 100) return;
+    const next = { ...settings(), relatedScoreFloorPercent: percent };
     setSettings(next);
     persist(next, () => props.onRelatedNotesSettingsChange?.());
   }
@@ -334,7 +344,7 @@ export default function SettingsDialog(props: {
               <p>Define quantas notas semelhantes podem aparecer no painel de detalhes. A alteração é aplicada imediatamente.</p>
               <div class="related-similarity-settings">
                 <label for="related-min-score-percent">
-                  Similaridade mínima: {settings().relatedMinScorePercent}%
+                  Corte relativo à melhor correspondência: {settings().relatedMinScorePercent}%
                 </label>
                 <input
                   class="search-weight-slider"
@@ -351,7 +361,28 @@ export default function SettingsDialog(props: {
                   <span>Mais resultados</span>
                   <span>Mais precisão</span>
                 </div>
-                <p>Controla o corte de similaridade das notas relacionadas e dos destinos sugeridos ao capturar páginas. Uma nota precisa atingir esta porcentagem da melhor correspondência para ser considerada. O padrão é 70%.</p>
+                <p>Uma candidata precisa alcançar esta porcentagem do score da melhor correspondência. O padrão é 70%.</p>
+              </div>
+              <div class="related-similarity-settings">
+                <label for="related-score-floor-percent">
+                  Piso absoluto de similaridade: {settings().relatedScoreFloorPercent}%
+                </label>
+                <input
+                  class="search-weight-slider"
+                  id="related-score-floor-percent"
+                  type="range"
+                  min="0"
+                  max="100"
+                  step="5"
+                  value={String(settings().relatedScoreFloorPercent)}
+                  disabled={loading() || saving()}
+                  onChange={event => saveRelatedScoreFloorPercent(event.currentTarget.value)}
+                />
+                <div class="search-weight-labels">
+                  <span>Mais resultados</span>
+                  <span>Mais precisão</span>
+                </div>
+                <p>Exige que a similaridade de cosseno alcance pelo menos este valor, independentemente do score da melhor candidata. Aplica-se às notas relacionadas, às sugestões de tags e aos destinos de captura. Em 0%, o piso absoluto fica desativado. O padrão é 30%.</p>
               </div>
               <div class="search-weight-settings">
                 <label for="search-text-weight">Peso da busca textual: {settings().searchTextWeight}%</label>

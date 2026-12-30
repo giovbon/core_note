@@ -127,6 +127,7 @@ function setupDefaults() {
     maxAttachmentMiB: 16,
     maxRelatedNotes: 6,
     relatedMinScorePercent: 70,
+    relatedScoreFloorPercent: 30,
     unloadSemanticWorkerWhenIdle: true,
     searchTextWeight: 60,
     searchSemanticWeight: 40,

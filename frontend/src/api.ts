@@ -182,6 +182,7 @@ export interface AppSettings {
   maxAttachmentMiB: number;
   maxRelatedNotes: number;
   relatedMinScorePercent: number;
+  relatedScoreFloorPercent: number;
   unloadSemanticWorkerWhenIdle: boolean;
   searchTextWeight: number;
   searchSemanticWeight: number;

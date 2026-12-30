@@ -116,6 +116,10 @@ func (s *Server) captureSuggestionsForVector(ctx context.Context, queryVector []
 	if err != nil {
 		return nil, nil, err
 	}
+	relatedScoreFloorPercent, err := storedRelatedScoreFloorPercent(ctx, s.db)
+	if err != nil {
+		return nil, nil, err
+	}
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT n.id, n.title, n.type, n.content,
 		       EXISTS(SELECT 1 FROM attributes a WHERE a.note_id = n.id
@@ -177,7 +181,7 @@ func (s *Server) captureSuggestionsForVector(ctx context.Context, queryVector []
 	}
 	rows.Close()
 	if len(similar) > 0 {
-		minScore := relatedSimilarityCutoff(similar[0].score, relatedMinScorePercent)
+		minScore := relatedSimilarityCutoff(similar[0].score, relatedMinScorePercent, relatedScoreFloorPercent)
 		for i, candidate := range similar {
 			if candidate.score < minScore {
 				similar = similar[:i]
@@ -190,7 +194,7 @@ func (s *Server) captureSuggestionsForVector(ctx context.Context, queryVector []
 	if err != nil {
 		return nil, nil, err
 	}
-	tags, err := s.suggestTagsFromScoredNotes(ctx, "", similar)
+	tags, err := s.suggestTagsFromScoredNotes(ctx, "", similar, float64(relatedScoreFloorPercent)/100)
 	if err != nil {
 		return nil, nil, err
 	}
