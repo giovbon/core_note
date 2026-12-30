@@ -32,6 +32,7 @@ type createNoteRequest struct {
 	Content  string          `json:"content"`
 	Document json.RawMessage `json:"document"`
 	ParentID *string         `json:"parentId"`
+	Tags []string `json:"tags"`
 }
 
 type updateNoteRequest struct {
@@ -155,6 +156,33 @@ func (s *Server) createNote(w http.ResponseWriter, r *http.Request) {
 		VALUES(?, ?, ?, ?, ?)`, branchID, nullableParent(req.ParentID), id, position, now); err != nil {
 		writeError(w, http.StatusInternalServerError, "database_error", "Could not add note to tree")
 		return
+	}
+	// Save tags atomically with the note and branch.
+	if len(req.Tags) > 100 {
+		writeError(w, http.StatusBadRequest, "invalid_tags", "Too many tags")
+		return
+	}
+	seen := make(map[string]bool)
+	for _, raw := range req.Tags {
+		tag := strings.TrimSpace(raw)
+		if !validAttributeValues(tag, "") {
+			writeError(w, http.StatusBadRequest, "invalid_attribute", "Invalid tag")
+			return
+		}
+		key := strings.ToLower(tag)
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		tagID, err := newID()
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "id_error", "Could not generate tag ID")
+			return
+		}
+		if _, err := tx.ExecContext(r.Context(), `INSERT INTO attributes(id,note_id,name,value,is_inheritable,position,created_at,updated_at) VALUES(?,?,?,'',0,?,?,?)`, tagID, id, tag, len(seen)-1, now, now); err != nil {
+			writeError(w, http.StatusInternalServerError, "database_error", "Could not save tags")
+			return
+		}
 	}
 	if err := tx.Commit(); err != nil {
 		writeError(w, http.StatusInternalServerError, "database_error", "Could not save note")

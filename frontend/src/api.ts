@@ -343,6 +343,7 @@ export const api = {
     title: string;
     type: string;
     parentId: string | null;
+    tags?: string[];
   } & NoteContentPayload): Promise<Note> {
     return request<Note>("/api/notes", {
       method: "POST",
@@ -456,7 +457,7 @@ export const api = {
   noteRecommendations(noteId: string): Promise<NoteRecommendations> {
     return request<NoteRecommendations>(`/api/notes/${encodeURIComponent(noteId)}/recommendations`);
   },
-  captureSuggestions(input: { title: string; content: string }): Promise<CaptureSuggestions> {
+  captureSuggestions(input: { title: string; content?: string; document?: ProseMirrorDocument }): Promise<CaptureSuggestions> {
     return request<CaptureSuggestions>("/api/web/capture/suggestions", {
       method: "POST",
       body: JSON.stringify(input),

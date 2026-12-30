@@ -2,6 +2,9 @@ package httpapi
 
 import (
 	"context"
+	"encoding/json"
+	"math"
+	"time"
 	"database/sql"
 	"errors"
 	"net/http"
@@ -21,6 +24,7 @@ const (
 type captureSuggestionRequest struct {
 	Title   string `json:"title"`
 	Content string `json:"content"`
+	Document json.RawMessage `json:"document"`
 }
 
 type CaptureDestination struct {
@@ -50,6 +54,18 @@ func (s *Server) captureSuggestions(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid_title", "Title is too long")
 		return
 	}
+	if len(req.Document) > 0 {
+		if req.Content != "" {
+			writeError(w, http.StatusBadRequest, "ambiguous_note_content", "Send either content or document")
+			return
+		}
+		_, projection, err := validateAndProjectDocument(req.Document)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "invalid_document", err.Error())
+			return
+		}
+		req.Content = projection
+	}
 	if strings.TrimSpace(req.Content) == "" {
 		writeError(w, http.StatusBadRequest, "capture_content_required", "Captured content is empty")
 		return
@@ -66,7 +82,9 @@ func (s *Server) captureSuggestions(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	text := semantic.TextForEmbedding(req.Title, "text", req.Content, nil)
-	vectors, err := s.indexer.EmbedTextsContext(r.Context(), []string{text})
+	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+	defer cancel()
+	vectors, err := s.indexer.EmbedTextsContext(ctx, []string{text})
 	if err != nil || len(vectors) != 1 {
 		writeJSON(w, http.StatusOK, unavailable)
 		return
@@ -104,7 +122,7 @@ func (s *Server) captureSuggestionsForVector(ctx context.Context, queryVector []
 	if err != nil {
 		return nil, nil, err
 	}
-	scored := make([]scoredRelatedNote, 0)
+	similar := make([]scoredRelatedNote, 0, captureSimilarNotesLimit)
 	for rows.Next() {
 		var candidate scoredRelatedNote
 		var content string
@@ -122,174 +140,44 @@ func (s *Server) captureSuggestionsForVector(ctx context.Context, queryVector []
 			continue
 		}
 		candidate.score = semantic.CosineSimilarity(queryVector, vector)
-		scored = append(scored, candidate)
+		// Insert into a bounded, sorted top-K rather than sorting all notes.
+		if math.IsNaN(candidate.score) || math.IsInf(candidate.score, 0) {
+			continue
+		}
+		i := sort.Search(len(similar), func(i int) bool {
+			other := similar[i]
+			if candidate.score != other.score {
+				return candidate.score > other.score
+			}
+			a, b := strings.ToLower(candidate.Title), strings.ToLower(other.Title)
+			if a != b {
+				return a < b
+			}
+			return candidate.NoteID < other.NoteID
+		})
+		if i < captureSimilarNotesLimit {
+			if len(similar) < captureSimilarNotesLimit {
+				similar = append(similar, scoredRelatedNote{})
+			}
+			copy(similar[i+1:], similar[i:len(similar)-1])
+			similar[i] = candidate
+		}
 	}
 	if err := rows.Err(); err != nil {
 		rows.Close()
 		return nil, nil, err
 	}
 	rows.Close()
-
-	sort.Slice(scored, func(i, j int) bool {
-		if scored[i].score == scored[j].score {
-			return strings.ToLower(scored[i].Title) < strings.ToLower(scored[j].Title)
-		}
-		return scored[i].score > scored[j].score
-	})
-
-	similar := make([]scoredRelatedNote, 0, captureSimilarNotesLimit)
-	if len(scored) > 0 {
-		minScore := scored[0].score * relatedMinScoreRatio
+	if len(similar) > 0 {
+		minScore := similar[0].score * relatedMinScoreRatio
 		if minScore < relatedMinScore {
 			minScore = relatedMinScore
 		}
-		for _, candidate := range scored {
-			if len(similar) >= captureSimilarNotesLimit {
-				break
-			}
+		for i, candidate := range similar {
 			if candidate.score < minScore {
+				similar = similar[:i]
 				break
 			}
-			similar = append(similar, candidate)
 		}
 	}
-	destinations, err := s.captureDestinations(ctx, similar)
-	if err != nil {
-		return nil, nil, err
-	}
-	tags, err := s.suggestTagsFromScoredNotes(ctx, "", similar)
-	if err != nil {
-		return nil, nil, err
-	}
-	return destinations, tags, nil
-}
 
-type captureDestinationScore struct {
-	noteID    string
-	title     string
-	score     float64
-	noteCount int
-}
-
-// captureDestinations aggregates the parents of the nearest notes. A folder
-// containing several related notes ranks above one containing a single weakly
-// related note, and journal date folders created by the default capture flow
-// are skipped because they are not useful filing destinations.
-func (s *Server) captureDestinations(ctx context.Context, similar []scoredRelatedNote) ([]CaptureDestination, error) {
-	result := make([]CaptureDestination, 0, captureDestinationLimit)
-	if len(similar) == 0 {
-		return result, nil
-	}
-	args := make([]any, 0, len(similar))
-	placeholders := make([]string, 0, len(similar))
-	similarScore := make(map[string]float64, len(similar))
-	for _, item := range similar {
-		args = append(args, item.NoteID)
-		placeholders = append(placeholders, "?")
-		similarScore[item.NoteID] = item.score
-	}
-	rows, err := s.db.QueryContext(ctx, `
-		SELECT b.child_id, p.id, p.title
-		FROM branches b
-		JOIN notes p ON p.id = b.parent_id AND p.is_deleted = 0
-		WHERE b.parent_id IS NOT NULL AND b.child_id IN (`+strings.Join(placeholders, ",")+`)
-	`, args...)
-	if err != nil {
-		return nil, err
-	}
-	byID := make(map[string]*captureDestinationScore)
-	for rows.Next() {
-		var childID, parentID, parentTitle string
-		if err := rows.Scan(&childID, &parentID, &parentTitle); err != nil {
-			rows.Close()
-			return nil, err
-		}
-		score, ok := similarScore[childID]
-		if !ok {
-			continue
-		}
-		entry := byID[parentID]
-		if entry == nil {
-			entry = &captureDestinationScore{noteID: parentID, title: parentTitle}
-			byID[parentID] = entry
-		}
-		entry.score += score
-		entry.noteCount++
-	}
-	if err := rows.Err(); err != nil {
-		rows.Close()
-		return nil, err
-	}
-	rows.Close()
-
-	ranked := make([]captureDestinationScore, 0, len(byID))
-	for _, entry := range byID {
-		ranked = append(ranked, *entry)
-	}
-	sort.Slice(ranked, func(i, j int) bool {
-		if ranked[i].score != ranked[j].score {
-			return ranked[i].score > ranked[j].score
-		}
-		if ranked[i].noteCount != ranked[j].noteCount {
-			return ranked[i].noteCount > ranked[j].noteCount
-		}
-		return strings.ToLower(ranked[i].title) < strings.ToLower(ranked[j].title)
-	})
-
-	for _, entry := range ranked {
-		if len(result) >= captureDestinationLimit {
-			break
-		}
-		path, err := s.noteTitlePath(ctx, entry.noteID)
-		if err != nil {
-			return nil, err
-		}
-		if isJournalDatePath(path) {
-			continue
-		}
-		title := entry.title
-		if len(path) > 0 {
-			title = path[len(path)-1]
-		}
-		result = append(result, CaptureDestination{
-			NoteID: entry.noteID, Title: title, Path: path,
-			NoteCount: entry.noteCount, Score: entry.score,
-		})
-	}
-	return result, nil
-}
-
-// isJournalDatePath recognizes the default jornal/AAAA/MM/DD hierarchy so
-// automatic capture folders do not crowd out topical destinations.
-func isJournalDatePath(path []string) bool {
-	if len(path) < 4 || !strings.EqualFold(strings.TrimSpace(path[0]), "jornal") {
-		return false
-	}
-	return len(path[1]) == 4 && len(path[2]) == 2 && len(path[3]) == 2
-}
-
-func (s *Server) noteTitlePath(ctx context.Context, noteID string) ([]string, error) {
-	var titles string
-	err := s.db.QueryRowContext(ctx, `
- WITH RECURSIVE paths(note_id,parent_id,titles,visited,depth) AS (
-   SELECT b.child_id,b.parent_id,n.title,'|'||b.child_id||'|',1
-   FROM branches b JOIN notes n ON n.id=b.child_id
-   WHERE b.child_id=? AND n.is_deleted=0
-   UNION ALL
-   SELECT b.child_id,b.parent_id,n.title||char(31)||p.titles,
-          p.visited||b.child_id||'|',p.depth+1
-   FROM paths p JOIN branches b ON b.child_id=p.parent_id
-   JOIN notes n ON n.id=b.child_id
-   WHERE n.is_deleted=0 AND p.depth<256 AND instr(p.visited,'|'||b.child_id||'|')=0
- )
- SELECT titles FROM paths WHERE parent_id IS NULL
- ORDER BY depth,titles LIMIT 1
- `, noteID).Scan(&titles)
-	if errors.Is(err, sql.ErrNoRows) {
-		return []string{}, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	return strings.Split(titles, "\x1f"), nil
-}

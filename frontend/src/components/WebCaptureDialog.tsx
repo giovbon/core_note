@@ -60,7 +60,7 @@ export default function WebCaptureDialog(props: { onClose: () => void; onCapture
       setBusyLabel("Analisando página...");
       let nextSuggestions = unavailableSuggestions();
       try {
-        nextSuggestions = await api.captureSuggestions({ title, content: article.markdown });
+        nextSuggestions = await api.captureSuggestions({ title, document: markdownDocument(article.markdown, payload.url, title) });
       } catch (e) {
         console.error("Falha ao buscar sugestões para a captura", e);
       }
@@ -103,20 +103,12 @@ export default function WebCaptureDialog(props: { onClose: () => void; onCapture
     setError("");
     try {
       const parentId = selectedDestination() ?? await ensureJournalParent(current.defaultPath);
-      const note = await api.createNote({
-        title: current.title,
-        type: "text",
-        parentId,
-        document: markdownDocument(current.markdown, current.url, current.title),
-      });
       const chosen = suggestions().suggestedTags.filter((tag) => selectedTags().has(tagKey(tag)));
-      for (const tag of chosen) {
-        try {
-          await api.createAttribute(note.id, { name: tag.name, value: tag.value, isInheritable: false });
-        } catch (e) {
-          console.error("Falha ao aplicar tag sugerida na captura", e);
-        }
-      }
+      const note = await api.createNote({
+        title: current.title, type: "text", parentId,
+        document: markdownDocument(current.markdown, current.url, current.title),
+        tags: chosen.map(tag => tagText(tag.name, tag.value)),
+      });
       setBusy(false);
       flush();
       close();
