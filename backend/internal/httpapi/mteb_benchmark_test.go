@@ -65,27 +65,27 @@ type mtebExperimentResult struct {
 }
 
 type mtebDatasetReport struct {
-	Name                  string               `json:"name"`
-	CorpusDocuments       int                  `json:"corpus_documents"`
-	Queries               int                  `json:"queries"`
-	QueriesEvaluated      int                  `json:"queries_evaluated"`
-	QueriesSkippedTooLong int                  `json:"queries_skipped_over_api_limit"`
-	QueriesSkippedNoQrels int                  `json:"queries_without_positive_qrels"`
-	JudgedPairs           int                  `json:"judged_pairs"`
-	IndexedNotes          int64                `json:"indexed_notes"`
-	SparseIndexedNotes    int64                `json:"sparse_indexed_notes"`
-	SparseTermRows        int64                `json:"sparse_term_rows"`
-	DenseVectorBytes      int64                `json:"dense_vector_bytes"`
-	SQLitePageBytes       int64                `json:"sqlite_page_bytes"`
-	IndexingSeconds       float64              `json:"indexing_seconds"`
+	Name                       string               `json:"name"`
+	CorpusDocuments            int                  `json:"corpus_documents"`
+	Queries                    int                  `json:"queries"`
+	QueriesEvaluated           int                  `json:"queries_evaluated"`
+	QueriesSkippedTooLong      int                  `json:"queries_skipped_over_api_limit"`
+	QueriesSkippedNoQrels      int                  `json:"queries_without_positive_qrels"`
+	JudgedPairs                int                  `json:"judged_pairs"`
+	IndexedNotes               int64                `json:"indexed_notes"`
+	SparseIndexedNotes         int64                `json:"sparse_indexed_notes"`
+	SparseTermRows             int64                `json:"sparse_term_rows"`
+	DenseVectorBytes           int64                `json:"dense_vector_bytes"`
+	SQLitePageBytes            int64                `json:"sqlite_page_bytes"`
+	IndexingSeconds            float64              `json:"indexing_seconds"`
 	GoProcessRSSBeforeIndexMiB float64              `json:"go_process_rss_before_index_mib"`
 	GoProcessRSSAfterIndexMiB  float64              `json:"go_process_rss_after_index_mib"`
 	WorkerRSSAfterIndexMiB     float64              `json:"rust_worker_rss_after_index_mib"`
-	TextOnly              mtebExperimentResult `json:"fts5_only"`
-	DenseHybrid           mtebExperimentResult `json:"fts5_plus_pititinga"`
-	SparseHybrid          mtebExperimentResult `json:"fts5_plus_ambore"`
-	TripleHybrid          mtebExperimentResult `json:"fts5_plus_both"`
-	EndToEndLatency       mtebLatencyMetrics   `json:"end_to_end_latency"`
+	TextOnly                   mtebExperimentResult `json:"fts5_only"`
+	DenseHybrid                mtebExperimentResult `json:"fts5_plus_pititinga"`
+	SparseHybrid               mtebExperimentResult `json:"fts5_plus_ambore"`
+	TripleHybrid               mtebExperimentResult `json:"fts5_plus_both"`
+	EndToEndLatency            mtebLatencyMetrics   `json:"end_to_end_latency"`
 }
 
 type mtebExperimentSet int
