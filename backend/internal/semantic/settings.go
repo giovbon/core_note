@@ -11,17 +11,25 @@ import (
 const (
 	SettingUnloadWorkerWhenIdle = "unload_semantic_worker_when_idle"
 	defaultModelID              = "altomar-br/pititinga-1"
+	defaultSparseModelID        = "altomar-br/ambore-1"
 )
 
 // ModelID is resolved once at process startup. The worker inherits the same
 // environment, so the backend and encoder always agree on the active model.
-var ModelID = modelIDFromEnvironment(os.Getenv("EMBEDDING_MODEL"))
+var (
+	ModelID       = modelIDFromEnvironment(os.Getenv("EMBEDDING_MODEL"))
+	SparseModelID = modelIDFromEnvironmentWithDefault(os.Getenv("SPARSE_RETRIEVAL_MODEL"), defaultSparseModelID)
+)
 
 func modelIDFromEnvironment(value string) string {
+	return modelIDFromEnvironmentWithDefault(value, defaultModelID)
+}
+
+func modelIDFromEnvironmentWithDefault(value, fallback string) string {
 	if value = strings.TrimSpace(value); value != "" {
 		return value
 	}
-	return defaultModelID
+	return fallback
 }
 
 // BoolSetting reads a boolean setting stored in app_settings. Missing rows or
