@@ -497,6 +497,7 @@ export default function App(props: { onLogout?: () => void } = {}) {
           linkSelectedNote={linkSelectedNote}
           retryTreeCollection={retryTreeCollection}
           openAttachment={openAttachment}
+          requestDeleteAttachment={requestDeleteAttachment}
           attachmentIcon={attachmentIcon}
           refreshAfterLimboRestore={refreshAfterLimboRestore}
           taskExcerptParts={taskExcerptParts}
@@ -577,11 +578,6 @@ export default function App(props: { onLogout?: () => void } = {}) {
                     onOpenImage={() => setImageViewerOpen(true)}
                     onOpenNote={(id) => void openNote(id)}
                     onTogglePdfHeader={togglePdfHeader}
-                    onClose={() => {
-                      setSelectedAttachment(null);
-                      setRenamingAttachment(false);
-                      setImageViewerOpen(false);
-                    }}
                   />
                 </>
               )}
