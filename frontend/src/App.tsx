@@ -449,7 +449,7 @@ export default function App(props: { onLogout?: () => void } = {}) {
       <Show when={settingsOpen()}>
         <SettingsDialog
           onClose={() => setSettingsOpen(false)}
-          onRelatedNotesLimitChange={() => {
+          onRelatedNotesSettingsChange={() => {
             const currentId = selectedId();
             if (currentId) loadNoteRecommendations(currentId);
           }}
