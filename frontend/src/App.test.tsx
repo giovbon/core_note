@@ -491,7 +491,7 @@ describe("App", () => {
     });
   });
 
-  it("mantém excluir, abrir e baixar no modal do anexo, com confirmação ao excluir", async () => {
+  it("exclui anexo pela árvore com confirmação modal", async () => {
     const attachments: Attachment[] = [
       { id: "att-1", noteId: "note-a", parentId: null, sha256: "a".repeat(64), fileName: "primeiro.txt", mediaType: "text/plain", size: 10, createdAt: UPDATED_AT, position: 0 },
     ];
@@ -500,29 +500,9 @@ describe("App", () => {
     const root = await renderApp();
     await vi.waitFor(() => expect(root.querySelectorAll(".attachment-row")).toHaveLength(1));
 
-    const row = root.querySelector<HTMLElement>(".attachment-row")!;
-    expect(row.querySelector('[title="Excluir anexo"]')).toBeNull();
-    row.querySelector<HTMLButtonElement>(".tree-label")!.click();
-
-    const modal = await vi.waitFor(() => {
-      const element = root.querySelector<HTMLDialogElement>(".attachment-workspace-dialog");
-      expect(element).not.toBeNull();
-      return element!;
-    });
-    const actions = modal.querySelector(".attachment-workspace-actions")!;
-    const openLink = Array.from(actions.querySelectorAll<HTMLAnchorElement>("a"))
-      .find((link) => link.textContent?.trim() === "Abrir");
-    const downloadLink = Array.from(actions.querySelectorAll<HTMLAnchorElement>("a"))
-      .find((link) => link.textContent?.trim() === "Baixar");
-    expect(openLink?.getAttribute("href")).toBe(api.attachmentDownloadUrl("att-1"));
-    expect(downloadLink?.getAttribute("href")).toBe(api.attachmentDownloadUrl("att-1"));
-    expect(actions.textContent).toContain("Renomear");
-
-    const deleteButton = Array.from(actions.querySelectorAll<HTMLButtonElement>("button"))
-      .find((button) => button.textContent?.trim() === "Excluir");
-    expect(deleteButton).toBeTruthy();
-    deleteButton!.click();
-
+    const deleteIcon = root.querySelector<HTMLButtonElement>('.attachment-row button[title="Excluir anexo"]')!;
+    expect(deleteIcon).toBeTruthy();
+    deleteIcon.click();
     await vi.waitFor(() => expect(root.querySelector(".confirm-dialog")).not.toBeNull());
     expect(root.querySelector(".confirm-dialog")?.textContent).toContain("primeiro.txt");
     expect(root.querySelector(".confirm-dialog")?.textContent).toContain("não pode ser desfeita");
@@ -534,7 +514,7 @@ describe("App", () => {
     await vi.waitFor(() => expect(api.deleteAttachment).toHaveBeenCalledWith("att-1"));
   });
 
-  it("renomeia anexo a partir das ações do modal de arquivo", async () => {
+  it("renomeia anexo clicando diretamente no título, sem botão Renomear", async () => {
     const attachment: Attachment = {
       id: "att-1",
       noteId: "note-a",
@@ -552,20 +532,15 @@ describe("App", () => {
     await vi.waitFor(() => expect(root.querySelectorAll(".attachment-row")).toHaveLength(1));
 
     root.querySelector<HTMLButtonElement>(".attachment-row .tree-label")!.click();
-    const modal = await vi.waitFor(() => {
-      const element = root.querySelector<HTMLDialogElement>(".attachment-workspace-dialog");
-      expect(element).not.toBeNull();
-      return element!;
-    });
-    expect(modal.querySelector("#attachment-workspace-title")?.textContent).toBe(attachment.fileName);
+    await vi.waitFor(() => expect(root.querySelector(".file-note-title")?.textContent).toBe(attachment.fileName));
 
-    const renameButton = Array.from(modal.querySelectorAll<HTMLButtonElement>(".attachment-workspace-actions button"))
-      .find((button) => button.textContent?.trim() === "Renomear");
-    expect(renameButton).toBeTruthy();
-    renameButton!.click();
+    const actionLabels = Array.from(root.querySelectorAll<HTMLButtonElement>(".file-note-actions button"))
+      .map((button) => button.textContent?.trim() ?? "");
+    expect(actionLabels).not.toContain("Renomear");
 
+    root.querySelector<HTMLButtonElement>(".file-note-title-button")!.click();
     const input = await vi.waitFor(() => {
-      const field = modal.querySelector<HTMLInputElement>(".attachment-workspace-rename");
+      const field = root.querySelector<HTMLInputElement>(".file-note-rename-input");
       expect(field?.value).toBe(attachment.fileName);
       return field!;
     });
@@ -574,7 +549,7 @@ describe("App", () => {
     input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
 
     await vi.waitFor(() => expect(api.renameAttachment).toHaveBeenCalledWith("att-1", "foto-renomeada.png"));
-    await vi.waitFor(() => expect(modal.querySelector("#attachment-workspace-title")?.textContent).toBe("foto-renomeada.png"));
+    await vi.waitFor(() => expect(root.querySelector(".file-note-title")?.textContent).toBe("foto-renomeada.png"));
   });
 
   it("lista links de saída no painel de detalhes e abre o destino", async () => {
