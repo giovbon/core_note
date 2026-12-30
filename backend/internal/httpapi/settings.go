@@ -46,11 +46,11 @@ type appSettings struct {
 	RelatedScoreFloorPercent         int64 `json:"relatedScoreFloorPercent"`
 	HybridSearchSemanticFloorPercent int64 `json:"hybridSearchSemanticFloorPercent"`
 	UnloadSemanticWorkerWhenIdle     bool  `json:"unloadSemanticWorkerWhenIdle"`
-	SearchTextWeight             int64    `json:"searchTextWeight"`
-	SearchSemanticWeight         int64    `json:"searchSemanticWeight"`
-	TextNoteFontSize             int64    `json:"textNoteFontSize"`
-	TaskMarkers                  []string `json:"taskMarkers"`
-	LimboRetentionDays           int64    `json:"limboRetentionDays"`
+	SearchTextWeight                 int64    `json:"searchTextWeight"`
+	SearchSemanticWeight             int64    `json:"searchSemanticWeight"`
+	TextNoteFontSize                 int64    `json:"textNoteFontSize"`
+	TaskMarkers                      []string `json:"taskMarkers"`
+	LimboRetentionDays               int64    `json:"limboRetentionDays"`
 }
 
 type settingsUpdate struct {
@@ -60,11 +60,11 @@ type settingsUpdate struct {
 	RelatedScoreFloorPercent         *int64 `json:"relatedScoreFloorPercent"`
 	HybridSearchSemanticFloorPercent *int64 `json:"hybridSearchSemanticFloorPercent"`
 	UnloadSemanticWorkerWhenIdle     *bool  `json:"unloadSemanticWorkerWhenIdle"`
-	SearchTextWeight             *int64    `json:"searchTextWeight"`
-	SearchSemanticWeight         *int64    `json:"searchSemanticWeight"`
-	TextNoteFontSize             *int64    `json:"textNoteFontSize"`
-	TaskMarkers                  *[]string `json:"taskMarkers"`
-	LimboRetentionDays           *int64    `json:"limboRetentionDays"`
+	SearchTextWeight                 *int64    `json:"searchTextWeight"`
+	SearchSemanticWeight             *int64    `json:"searchSemanticWeight"`
+	TextNoteFontSize                 *int64    `json:"textNoteFontSize"`
+	TaskMarkers                      *[]string `json:"taskMarkers"`
+	LimboRetentionDays               *int64    `json:"limboRetentionDays"`
 }
 
 func (s *Server) attachmentLimitMiB(r *http.Request) (int64, error) {
@@ -238,11 +238,11 @@ func (s *Server) loadSettings(r *http.Request) (appSettings, error) {
 		RelatedScoreFloorPercent:         relatedScoreFloorPercent,
 		HybridSearchSemanticFloorPercent: hybridSearchSemanticFloorPercent,
 		UnloadSemanticWorkerWhenIdle:     semantic.BoolSetting(s.db, semantic.SettingUnloadWorkerWhenIdle, true),
-		SearchTextWeight:             textWeight,
-		SearchSemanticWeight:         semanticWeight,
-		TextNoteFontSize:             fontSize,
-		TaskMarkers:                  taskMarkers,
-		LimboRetentionDays:           limboRetentionDays,
+		SearchTextWeight:                 textWeight,
+		SearchSemanticWeight:             semanticWeight,
+		TextNoteFontSize:                 fontSize,
+		TaskMarkers:                      taskMarkers,
+		LimboRetentionDays:               limboRetentionDays,
 	}, nil
 }
 
@@ -361,10 +361,10 @@ func (s *Server) updateSettings(w http.ResponseWriter, r *http.Request) {
 		settingRelatedScoreFloorPercent:         current.RelatedScoreFloorPercent,
 		settingHybridSearchSemanticFloorPercent: current.HybridSearchSemanticFloorPercent,
 		semantic.SettingUnloadWorkerWhenIdle:    boolToInt(current.UnloadSemanticWorkerWhenIdle),
-		settingSearchTextWeight:              current.SearchTextWeight,
-		settingSearchSemanticWeight:          current.SearchSemanticWeight,
-		settingTextNoteFontSize:              current.TextNoteFontSize,
-		settingLimboRetentionDays:            current.LimboRetentionDays,
+		settingSearchTextWeight:                 current.SearchTextWeight,
+		settingSearchSemanticWeight:             current.SearchSemanticWeight,
+		settingTextNoteFontSize:                 current.TextNoteFontSize,
+		settingLimboRetentionDays:               current.LimboRetentionDays,
 	} {
 		if _, err := tx.ExecContext(r.Context(), `INSERT INTO app_settings(key, value) VALUES(?, ?)
 			ON CONFLICT(key) DO UPDATE SET value = excluded.value`, key, value); err != nil {
