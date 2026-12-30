@@ -934,9 +934,46 @@ func (i *Indexer) storeSparseDocuments(ctx context.Context, notes []noteSnapshot
 		return fmt.Errorf("begin sparse index transaction: %w", err)
 	}
 	defer tx.Rollback()
+
+	checkNote, err := tx.PrepareContext(ctx, `SELECT updated_at FROM notes WHERE id = ? AND is_deleted = 0`)
+	if err != nil {
+		return fmt.Errorf("prepare sparse note validation: %w", err)
+	}
+	defer checkNote.Close()
+
+	deleteDocument, err := tx.PrepareContext(ctx, `DELETE FROM note_sparse_documents WHERE note_id = ?`)
+	if err != nil {
+		return fmt.Errorf("prepare sparse document replacement: %w", err)
+	}
+	defer deleteDocument.Close()
+
+	insertDocument, err := tx.PrepareContext(ctx, `
+		INSERT INTO note_sparse_documents(note_id, model_id, vocabulary_size, note_updated_at, indexed_at)
+		VALUES(?, ?, ?, ?, ?)
+	`)
+	if err != nil {
+		return fmt.Errorf("prepare sparse document insert: %w", err)
+	}
+	defer insertDocument.Close()
+
+	insertTerm, err := tx.PrepareContext(ctx, `
+		INSERT INTO note_sparse_terms(note_id, term_id, weight)
+		VALUES(?, ?, ?)
+	`)
+	if err != nil {
+		return fmt.Errorf("prepare sparse term insert: %w", err)
+	}
+	defer insertTerm.Close()
+
+	clearSkip, err := tx.PrepareContext(ctx, `DELETE FROM note_embedding_skips WHERE note_id = ?`)
+	if err != nil {
+		return fmt.Errorf("prepare sparse skip cleanup: %w", err)
+	}
+	defer clearSkip.Close()
+
 	for _, note := range notes {
 		var currentUpdatedAt string
-		err := tx.QueryRowContext(ctx, `SELECT updated_at FROM notes WHERE id = ? AND is_deleted = 0`, note.ID).Scan(&currentUpdatedAt)
+		err := checkNote.QueryRowContext(ctx, note.ID).Scan(&currentUpdatedAt)
 		if errors.Is(err, sql.ErrNoRows) {
 			continue
 		}
@@ -951,25 +988,19 @@ func (i *Indexer) storeSparseDocuments(ctx context.Context, notes []noteSnapshot
 		if !ok {
 			return fmt.Errorf("sparse worker omitted note %s", note.ID)
 		}
-		if _, err := tx.ExecContext(ctx, `DELETE FROM note_sparse_documents WHERE note_id = ?`, note.ID); err != nil {
+		if _, err := deleteDocument.ExecContext(ctx, note.ID); err != nil {
 			return fmt.Errorf("replace sparse document for note %s: %w", note.ID, err)
 		}
 		indexedAt := time.Now().UTC().Format(time.RFC3339Nano)
-		if _, err := tx.ExecContext(ctx, `
-			INSERT INTO note_sparse_documents(note_id, model_id, vocabulary_size, note_updated_at, indexed_at)
-			VALUES(?, ?, ?, ?, ?)
-		`, note.ID, SparseModelID, dimensions, note.UpdatedAt, indexedAt); err != nil {
+		if _, err := insertDocument.ExecContext(ctx, note.ID, SparseModelID, dimensions, note.UpdatedAt, indexedAt); err != nil {
 			return fmt.Errorf("store sparse document for note %s: %w", note.ID, err)
 		}
 		for index, termID := range document.Indices {
-			if _, err := tx.ExecContext(ctx, `
-				INSERT INTO note_sparse_terms(note_id, term_id, weight)
-				VALUES(?, ?, ?)
-			`, note.ID, termID, document.Weights[index]); err != nil {
+			if _, err := insertTerm.ExecContext(ctx, note.ID, termID, document.Weights[index]); err != nil {
 				return fmt.Errorf("store sparse term %d for note %s: %w", termID, note.ID, err)
 			}
 		}
-		if _, err := tx.ExecContext(ctx, `DELETE FROM note_embedding_skips WHERE note_id = ?`, note.ID); err != nil {
+		if _, err := clearSkip.ExecContext(ctx, note.ID); err != nil {
 			return fmt.Errorf("clear skip for note %s: %w", note.ID, err)
 		}
 	}
