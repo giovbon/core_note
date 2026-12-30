@@ -72,7 +72,17 @@ func TestFakeEmbeddingWorkerProcess(t *testing.T) {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(2)
 		}
-		response := workerResponse{ModelID: ModelID, Dimensions: testEmbeddingDimensions}
+		response := workerResponse{Dimensions: testEmbeddingDimensions}
+		if request.Mode == "sparse_document" || request.Mode == "sparse_query" {
+			response.ModelID = SparseModelID
+			response.Dimensions = 100
+			response.SparseItems = make([]workerSparseOutput, 0, len(request.Items))
+			for _, item := range request.Items {
+				response.SparseItems = append(response.SparseItems, workerSparseOutput{ID: item.ID, Indices: []uint32{2, 7}, Weights: []float32{1.5, 0.75}})
+			}
+		} else {
+			response.ModelID = ModelID
+		}
 		response.Items = make([]workerOutput, 0, len(request.Items))
 		for _, item := range request.Items {
 			vector := make([]float32, testEmbeddingDimensions)
