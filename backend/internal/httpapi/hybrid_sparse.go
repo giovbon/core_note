@@ -15,10 +15,10 @@ type hybridExperimentResultSet struct {
 }
 
 type HybridSearchExperimentTimings struct {
-	TextSearchMS  float64 `json:"textSearchMs"`
-	DenseQueryMS  float64 `json:"denseQueryMs"`
-	SparseQueryMS float64 `json:"sparseQueryMs"`
-	DenseSearchMS float64 `json:"denseSearchMs"`
+	TextSearchMS   float64 `json:"textSearchMs"`
+	DenseQueryMS   float64 `json:"denseQueryMs"`
+	SparseQueryMS  float64 `json:"sparseQueryMs"`
+	DenseSearchMS  float64 `json:"denseSearchMs"`
 	SparseSearchMS float64 `json:"sparseSearchMs"`
 }
 
@@ -148,10 +148,10 @@ func (s *Server) hybridSearchExperiment(w http.ResponseWriter, r *http.Request) 
 			TextSearchMS: textSearchMS, DenseQueryMS: denseQueryMS, SparseQueryMS: sparseQueryMS,
 			DenseSearchMS: denseSearchMS, SparseSearchMS: sparseSearchMS,
 		},
-		TextOnly:  paginateHybridExperimentResults(textOnly, page),
-		Baseline:  paginateHybridExperimentResults(baseline, page),
+		TextOnly:   paginateHybridExperimentResults(textOnly, page),
+		Baseline:   paginateHybridExperimentResults(baseline, page),
 		SparseOnly: paginateHybridExperimentResults(sparseOnly, page),
-		Triple:    paginateHybridExperimentResults(triple, page),
+		Triple:     paginateHybridExperimentResults(triple, page),
 	}
 	writePageHeaders(w, page, int64(len(triple)))
 	writeJSON(w, http.StatusOK, response)
