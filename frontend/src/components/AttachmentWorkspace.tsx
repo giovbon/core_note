@@ -1,8 +1,9 @@
 import type { Accessor, Setter } from "solid-js";
 import { Show } from "solid-js";
 import { api, type Attachment } from "../api";
-import { Dialog } from "../ui";
+import { Dialog, IconButton } from "../ui";
 import { Icon } from "./Icons";
+import "./AttachmentWorkspace.css";
 
 interface AttachmentWorkspaceProps {
   attachment: Accessor<Attachment>;
@@ -29,24 +30,27 @@ interface AttachmentWorkspaceProps {
 
 export default function AttachmentWorkspace(props: AttachmentWorkspaceProps) {
   const attachment = props.attachment;
+  const isImage = () => attachment().mediaType.startsWith("image/");
+  const pdf = () => props.isPdf(attachment());
   return (
     <Dialog
       class="attachment-workspace-dialog"
+      placement="right"
       labelledBy="attachment-workspace-title"
       onClose={props.onClose}
       render={(dialog) => (
         <div class="attachment-workspace-panel">
-          <article class={props.isPdf(attachment()) ? "note-editor file-note pdf-note" : "note-editor file-note"}>
-            <header class={props.isPdf(attachment()) ? (props.pdfHeaderCollapsed() ? "file-note-header pdf-header collapsed" : "file-note-header pdf-header") : "file-note-header"}>
-              <div class="file-note-header-info">
+          <header class="attachment-workspace-header">
+            <div class="attachment-workspace-heading">
+              <Show when={!pdf() || !props.pdfHeaderCollapsed()}>
                 <Show when={props.renaming()} fallback={
-                  <h2 id="attachment-workspace-title" class="file-note-title">{attachment().fileName}</h2>
+                  <h2 id="attachment-workspace-title" class="ds-dialog-title attachment-workspace-title">{attachment().fileName}</h2>
                 }>
                   <input
                     ref={(element) => queueMicrotask(() => {
                       if (document.activeElement !== element) { element.focus(); element.select(); }
                     })}
-                    class="ds-input file-note-rename-input"
+                    class="ds-input attachment-workspace-rename"
                     id="attachment-workspace-title"
                     aria-label="Nome do anexo"
                     value={props.nameDraft()}
@@ -59,8 +63,10 @@ export default function AttachmentWorkspace(props: AttachmentWorkspaceProps) {
                     }}
                   />
                 </Show>
-                <p class="note-meta">{props.kindLabel(attachment())} · {props.formatSize(attachment().size)} · {new Date(attachment().createdAt).toLocaleString("pt-BR")}</p>
-                <p class="file-note-origin">
+                <p class="ds-dialog-subtitle attachment-workspace-meta">
+                  {props.kindLabel(attachment())} · {props.formatSize(attachment().size)} · {new Date(attachment().createdAt).toLocaleString("pt-BR")}
+                </p>
+                <p class="attachment-workspace-origin">
                   <Show when={attachment().parentId} fallback={<>Na raiz · origem{" "}
                     <button class="link-button" type="button" onClick={() => props.onOpenNote(attachment().noteId)}>{props.noteTitleById(attachment().noteId)}</button>
                   </>}>
@@ -69,60 +75,69 @@ export default function AttachmentWorkspace(props: AttachmentWorkspaceProps) {
                     </>}
                   </Show>
                 </p>
+              </Show>
+            </div>
+            <div class="attachment-workspace-header-actions">
+              <Show when={pdf()}>
+                <IconButton
+                  label={props.pdfHeaderCollapsed() ? "Mostrar informações do PDF" : "Recolher informações do PDF"}
+                  onClick={props.onTogglePdfHeader}
+                >
+                  <Icon name={props.pdfHeaderCollapsed() ? "chevron-down" : "chevron-up"} size={17} />
+                </IconButton>
+              </Show>
+              <IconButton label="Fechar arquivo" onClick={() => dialog.close()}>
+                <Icon name="x" size={18} />
+              </IconButton>
+            </div>
+          </header>
+
+          <div class={`attachment-workspace-preview${pdf() ? " is-pdf" : ""}`}>
+            <Show when={isImage()}>
+              <div class="attachment-image-preview">
+                <img src={api.attachmentDownloadUrl(attachment().id)} alt={attachment().fileName} title="Clique para ampliar" onClick={props.onOpenImage} />
               </div>
-              <div class="file-note-actions">
-                <Show when={props.message()}><span class="save-message">{props.message()}</span></Show>
-                <Show when={props.renaming()} fallback={
-                  <button class="button button-ghost" type="button" title="Renomear arquivo" onClick={() => props.onStartRename(attachment())}>
-                    <Icon name="edit" size={14} /><span>Renomear</span>
-                  </button>
-                }>
-                  <button class="button button-primary" type="button" disabled={props.renameBusy()} onClick={props.onSaveRename}>
-                    <Icon name="check" size={14} /><span>Salvar nome</span>
-                  </button>
-                  <button class="button button-ghost" type="button" disabled={props.renameBusy()} onClick={props.onCancelRename}>Cancelar</button>
-                </Show>
-                <Show when={attachment().mediaType.startsWith("image/")}>
-                  <button class="button button-ghost" type="button" title="Ver imagem ampliada em tela cheia" onClick={props.onOpenImage}>
-                    <Icon name="maximize" size={14} /><span>Ampliar</span>
-                  </button>
-                </Show>
-                <button class="button button-ghost danger" type="button" disabled={props.renameBusy()} onClick={() => props.onDelete(attachment())}>
-                  <Icon name="trash" size={14} /><span>Excluir</span>
-                </button>
-                <a class="button button-ghost" href={props.isPdf(attachment()) ? api.attachmentPreviewUrl(attachment().id) : api.attachmentDownloadUrl(attachment().id)} target="_blank" rel="noreferrer">
-                  <Icon name="external" size={14} /><span>Abrir</span>
-                </a>
-                <a class="button button-primary" href={api.attachmentDownloadUrl(attachment().id)} download={attachment().fileName}>
-                  <Icon name="download" size={14} /><span>Baixar</span>
-                </a>
-                <button class="icon-button" type="button" title="Fechar arquivo" aria-label="Fechar arquivo" onClick={() => dialog.close()}>
-                  <Icon name="x" size={16} />
-                </button>
-                <Show when={props.isPdf(attachment())}>
-                  <button class="pdf-header-toggle" type="button"
-                    title={props.pdfHeaderCollapsed() ? "Mostrar informações do PDF" : "Recolher informações do PDF"}
-                    aria-label={props.pdfHeaderCollapsed() ? "Mostrar informações do PDF" : "Recolher informações do PDF"}
-                    aria-expanded={props.pdfHeaderCollapsed() ? "false" : "true"} aria-controls="pdf-preview-content"
-                    onClick={props.onTogglePdfHeader}>
-                    <Icon name={props.pdfHeaderCollapsed() ? "chevron-down" : "chevron-up"} size={14} />
-                  </button>
-                </Show>
-              </div>
-            </header>
-            <Show when={attachment().mediaType.startsWith("image/")}>
-              <div class="file-preview"><img src={api.attachmentDownloadUrl(attachment().id)} alt={attachment().fileName} title="Clique para ampliar" onClick={props.onOpenImage} /></div>
             </Show>
-            <Show when={props.isPdf(attachment())}>
-              <div class="pdf-preview" id="pdf-preview-content"><iframe src={api.attachmentPreviewUrl(attachment().id)} title={attachment().fileName} /></div>
+            <Show when={pdf()}>
+              <iframe src={api.attachmentPreviewUrl(attachment().id)} title={attachment().fileName} />
             </Show>
-            <Show when={!attachment().mediaType.startsWith("image/") && !props.isPdf(attachment())}>
-              <div class="file-preview file-generic-preview">
-                <div class="file-note-icon"><Icon name={props.attachmentIcon(attachment())} size={24} /></div>
+            <Show when={!isImage() && !pdf()}>
+              <div class="attachment-generic-preview">
+                <span class="attachment-generic-icon"><Icon name={props.attachmentIcon(attachment())} size={28} /></span>
                 <p>Pré-visualização não disponível para este tipo de arquivo.</p>
               </div>
             </Show>
-          </article>
+          </div>
+
+          <footer class="attachment-workspace-footer">
+            <div class="attachment-workspace-status" role="status">{props.message()}</div>
+            <div class="attachment-workspace-actions">
+              <Show when={props.renaming()} fallback={
+                <button class="button button-ghost" type="button" disabled={props.renameBusy()} onClick={() => props.onStartRename(attachment())}>
+                  <Icon name="edit" size={14} /><span>Renomear</span>
+                </button>
+              }>
+                <button class="button button-ghost" type="button" disabled={props.renameBusy()} onClick={props.onCancelRename}>Cancelar</button>
+                <button class="button button-primary" type="button" disabled={props.renameBusy()} onClick={props.onSaveRename}>
+                  <Icon name="check" size={14} /><span>Salvar nome</span>
+                </button>
+              </Show>
+              <Show when={isImage()}>
+                <button class="button button-ghost" type="button" title="Ampliar imagem" onClick={props.onOpenImage}>
+                  <Icon name="maximize" size={14} /><span>Ampliar</span>
+                </button>
+              </Show>
+              <button class="button button-ghost danger" type="button" disabled={props.renameBusy()} onClick={() => props.onDelete(attachment())}>
+                <Icon name="trash" size={14} /><span>Excluir</span>
+              </button>
+              <a class="button button-ghost" href={pdf() ? api.attachmentPreviewUrl(attachment().id) : api.attachmentDownloadUrl(attachment().id)} target="_blank" rel="noreferrer">
+                <Icon name="external" size={14} /><span>Abrir</span>
+              </a>
+              <a class="button button-primary" href={api.attachmentDownloadUrl(attachment().id)} download={attachment().fileName}>
+                <Icon name="download" size={14} /><span>Baixar</span>
+              </a>
+            </div>
+          </footer>
         </div>
       )}
     />
