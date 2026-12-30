@@ -12,13 +12,14 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"runtime"
+	"strconv"
 	"sort"
 	"strings"
 	"testing"
 	"time"
 
 	"example.com/notes-core/backend/internal/database"
+	"example.com/notes-core/backend/internal/semantic"
 )
 
 type mtebCorpusRow struct {
@@ -80,7 +81,6 @@ type mtebDatasetReport struct {
 	SparseHybrid         mtebExperimentResult           `json:"fts5_plus_ambore"`
 	TripleHybrid         mtebExperimentResult           `json:"fts5_plus_both"`
 	QueryStageLatency    mtebLatencyMetrics             `json:"query_stage_latency"`
-	DatabaseFile         string                         `json:"database_file"`
 }
 
 type mtebExperimentSet int
@@ -276,7 +276,11 @@ func runMTEBDataset(t *testing.T, name string, files mtebDatasetFiles, workerPat
 	}
 
 	accumulators := [4]mtebMetricAccumulator{}
-	stageLatency := make([]float64, 0, len(files.Queries))
+	textLatencies := make([]float64, 0, len(files.Queries))
+	denseLatencies := make([]float64, 0, len(files.Queries))
+	sparseLatencies := make([]float64, 0, len(files.Queries))
+	tripleLatencies := make([]float64, 0, len(files.Queries))
+	apiLatencies := make([]float64, 0, len(files.Queries))
 	for queryIndex, query := range files.Queries {
 		relevant := qrelsByQuery[query.ID]
 		if len(relevant) == 0 {
@@ -313,12 +317,15 @@ func runMTEBDataset(t *testing.T, name string, files mtebDatasetFiles, workerPat
 		for index, resultSet := range sets {
 			accumulators[index].add(mtebMetricsAt10(resultSet.Results, name, relevant))
 		}
-		stageLatency = append(stageLatency,
-			response.Timings.TextSearchMS+
-				response.Timings.DenseQueryMS+
-				response.Timings.SparseQueryMS+
-				response.Timings.DenseSearchMS+
-				response.Timings.SparseSearchMS)
+		textTime := response.Timings.TextSearchMS
+		denseTime := textTime + response.Timings.DenseQueryMS + response.Timings.DenseSearchMS
+		sparseTime := textTime + response.Timings.SparseQueryMS + response.Timings.SparseSearchMS
+		tripleTime := denseTime + response.Timings.SparseQueryMS + response.Timings.SparseSearchMS
+		textLatencies = append(textLatencies, textTime)
+		denseLatencies = append(denseLatencies, denseTime)
+		sparseLatencies = append(sparseLatencies, sparseTime)
+		tripleLatencies = append(tripleLatencies, tripleTime)
+		apiLatencies = append(apiLatencies, totalMS)
 		if (queryIndex+1)%25 == 0 || queryIndex+1 == len(files.Queries) {
 			t.Logf("%s: evaluated %d/%d queries; last request %.2f ms",
 				name, queryIndex+1, len(files.Queries), totalMS)
@@ -356,22 +363,11 @@ func runMTEBDataset(t *testing.T, name string, files mtebDatasetFiles, workerPat
 		IndexingSeconds: indexingSeconds,
 		IndexingRSSMiB: indexingRSS,
 		IndexedRSSMiB: indexedRSS,
-		TextOnly: mtebExperimentResult{Metrics: accumulators[0].average(), Latency: mtebLatencyMetrics{P50MS: percentile(stageLatency, 0.50)}},
-		DenseHybrid: mtebExperimentResult{Metrics: accumulators[1].average(), Latency: mtebLatencyMetrics{
-			P50MS: percentile(stageLatency, 0.50),
-		}},
-		SparseHybrid: mtebExperimentResult{Metrics: accumulators[2].average(), Latency: mtebLatencyMetrics{
-			P50MS: percentile(stageLatency, 0.50),
-		}},
-		TripleHybrid: mtebExperimentResult{Metrics: accumulators[3].average(), Latency: mtebLatencyMetrics{
-			P50MS: percentile(stageLatency, 0.50),
-		}},
-		QueryStageLatency: mtebLatencyMetrics{
-			P50MS: percentile(stageLatency, 0.50),
-			P95MS: percentile(stageLatency, 0.95),
-			MeanMS: mean(stageLatency),
-		},
-		DatabaseFile: dbPath,
+		TextOnly: mtebExperimentResult{Metrics: accumulators[0].average(), Latency: summarizeLatency(textLatencies)},
+		DenseHybrid: mtebExperimentResult{Metrics: accumulators[1].average(), Latency: summarizeLatency(denseLatencies)},
+		SparseHybrid: mtebExperimentResult{Metrics: accumulators[2].average(), Latency: summarizeLatency(sparseLatencies)},
+		TripleHybrid: mtebExperimentResult{Metrics: accumulators[3].average(), Latency: summarizeLatency(tripleLatencies)},
+		QueryStageLatency: summarizeLatency(apiLatencies),
 	}
 }
 
@@ -406,18 +402,18 @@ func (a mtebMetricAccumulator) average() mtebRetrievalMetrics {
 }
 
 func mtebMetricsAt10(results []HybridSearchResult, dataset string, relevant map[string]float64) mtebRetrievalMetrics {
-	graded := make([]float64, len(results))
-	hits := 0
 	firstRelevantRank := 0
+	topTenHits := 0
 	dcg := 0.0
 	for rank, item := range results {
 		corpusID := strings.TrimPrefix(item.NoteID, dataset+"_")
 		score := relevant[corpusID]
-		graded[rank] = score
 		if score <= 0 {
 			continue
 		}
-		hits++
+		if rank < 10 {
+			topTenHits++
+		}
 		if firstRelevantRank == 0 && rank < 10 {
 			firstRelevantRank = rank + 1
 		}
@@ -444,13 +440,12 @@ func mtebMetricsAt10(results []HybridSearchResult, dataset string, relevant map[
 	if firstRelevantRank > 0 {
 		mrr = 1 / float64(firstRelevantRank)
 	}
-	_ = graded
 	return mtebRetrievalMetrics{
 		Queries: 1,
 		NDCGAt10: safeDivide(dcg, idcg),
 		MRRAt10: mrr,
-		RecallAt10: float64(hitsInTopTen(results, dataset, relevant)) / float64(len(relevant)),
-		Precision10: float64(hitsInTopTen(results, dataset, relevant)) / 10,
+		RecallAt10: float64(topTenHits) / float64(len(relevant)),
+		Precision10: float64(topTenHits) / 10,
 	}
 }
 
@@ -472,6 +467,14 @@ func safeDivide(numerator, denominator float64) float64 {
 		return 0
 	}
 	return numerator / denominator
+}
+
+func summarizeLatency(values []float64) mtebLatencyMetrics {
+	return mtebLatencyMetrics{
+		P50MS: percentile(values, 0.50),
+		P95MS: percentile(values, 0.95),
+		MeanMS: mean(values),
+	}
 }
 
 func percentile(values []float64, p float64) float64 {
@@ -517,7 +520,7 @@ func waitForMTEBIndex(t *testing.T, server *Server, wanted int, timeout time.Dur
 			WHERE n.is_deleted = 0
 			  AND e.model_id = ? AND e.note_updated_at = n.updated_at
 			  AND d.model_id = ? AND d.note_updated_at = n.updated_at
-		`, semanticModelIDForBenchmark(), sparseModelIDForBenchmark()).Scan(&indexed)
+		`, semantic.ModelID, semantic.SparseModelID).Scan(&indexed)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -555,23 +558,13 @@ func processRSSMiB() float64 {
 		if strings.HasPrefix(line, "VmRSS:") {
 			fields := strings.Fields(line)
 			if len(fields) >= 2 {
-				value, _ := fmt.Sscanf(fields[1], "%d")
-				_ = value
-				var kib int64
-				_, _ = fmt.Sscanf(fields[1], "%d", &kib)
-				return float64(kib) / 1024
+				kib, parseErr := strconv.ParseInt(fields[1], 10, 64)
+				if parseErr == nil {
+					return float64(kib) / 1024
+				}
 			}
 		}
 	}
-	var stats runtime.MemStats
-	runtime.ReadMemStats(&stats)
-	return float64(stats.Sys) / (1024 * 1024)
+	return 0
 }
 
-func semanticModelIDForBenchmark() string {
-	return strings.TrimSpace(os.Getenv("EMBEDDING_MODEL"))
-}
-
-func sparseModelIDForBenchmark() string {
-	return strings.TrimSpace(os.Getenv("SPARSE_RETRIEVAL_MODEL"))
-}
