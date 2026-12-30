@@ -44,7 +44,7 @@ export interface CaptureDestination {
 }
 
 export interface CaptureSuggestions {
-  status: "ready" | "unavailable";
+  status: "ready" | "unavailable" | "empty";
   destinations: CaptureDestination[];
   suggestedTags: SuggestedTag[];
 }
