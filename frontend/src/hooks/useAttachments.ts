@@ -22,8 +22,11 @@ interface AttachmentDependencies {
   selectedAttachment: Accessor<Attachment | null>;
   setSelectedAttachment: Setter<Attachment | null>;
   setRenamingAttachment: Setter<boolean>;
+  renamingAttachmentTarget: Accessor<Attachment | null>;
+  setRenamingAttachmentTarget: Setter<Attachment | null>;
   attachmentRenameBusy: Accessor<boolean>;
   setAttachmentRenameBusy: Setter<boolean>;
+  setAttachmentRenameError: Setter<string>;
   attachmentNameDraft: Accessor<string>;
   setAttachmentNameDraft: Setter<string>;
   setImageViewerOpen: Setter<boolean>;
@@ -36,7 +39,9 @@ export function createAttachments(deps: AttachmentDependencies) {
     refreshTree, loadTreePage, loadTreeAttachments, setMessage, setPendingAttachmentNoteId,
     setTreeMenu, contextAttachmentInput, setPendingAttachmentDelete,
     selectedAttachment, setSelectedAttachment, setRenamingAttachment,
-    attachmentRenameBusy, setAttachmentRenameBusy, attachmentNameDraft,
+    renamingAttachmentTarget, setRenamingAttachmentTarget,
+    attachmentRenameBusy, setAttachmentRenameBusy,
+    setAttachmentRenameError, attachmentNameDraft,
     setAttachmentNameDraft, setImageViewerOpen,
   } = deps;
 
@@ -73,8 +78,24 @@ export function createAttachments(deps: AttachmentDependencies) {
     setPendingAttachmentDelete(item);
   }
 
+  function applyRenamedAttachment(renamed: Attachment) {
+    setAttachmentsByParent((currentMap) => {
+      const next: Record<string, Attachment[]> = {};
+      for (const [key, items] of Object.entries(currentMap)) {
+        next[key] = items.map((entry) => entry.id === renamed.id ? renamed : entry);
+      }
+      return next;
+    });
+    if (selectedAttachment()?.id === renamed.id) {
+      setSelectedAttachment(renamed);
+    }
+    setChildOrderRevision((revision) => revision + 1);
+    setMessage(`Anexo renomeado para "${renamed.fileName}".`);
+  }
+
   function startRenamingAttachment(item: Attachment) {
     setAttachmentNameDraft(item.fileName);
+    setAttachmentRenameError("");
     setRenamingAttachment(true);
     setMessage("");
   }
@@ -82,6 +103,7 @@ export function createAttachments(deps: AttachmentDependencies) {
   function cancelRenamingAttachment() {
     setRenamingAttachment(false);
     setAttachmentNameDraft("");
+    setAttachmentRenameError("");
   }
 
   async function saveAttachmentName() {
@@ -93,24 +115,50 @@ export function createAttachments(deps: AttachmentDependencies) {
       return;
     }
     setAttachmentRenameBusy(true);
+    setAttachmentRenameError("");
     try {
       const renamed = await api.renameAttachment(current.id, name);
-      setAttachmentsByParent((currentMap) => {
-        const next: Record<string, Attachment[]> = {};
-        for (const [key, items] of Object.entries(currentMap)) {
-          next[key] = items.map((entry) => entry.id === renamed.id ? renamed : entry);
-        }
-        return next;
-      });
-      if (selectedAttachment()?.id === renamed.id) {
-        setSelectedAttachment(renamed);
-      }
+      applyRenamedAttachment(renamed);
       setRenamingAttachment(false);
       setAttachmentNameDraft("");
-      setChildOrderRevision((revision) => revision + 1);
-      setMessage(`Anexo renomeado para "${renamed.fileName}".`);
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "Não foi possível renomear o anexo");
+    } finally {
+      setAttachmentRenameBusy(false);
+    }
+  }
+
+  function requestRenameAttachment(item: Attachment) {
+    setTreeMenu(null);
+    setAttachmentNameDraft(item.fileName);
+    setAttachmentRenameError("");
+    setRenamingAttachmentTarget(item);
+    setMessage("");
+  }
+
+  function cancelAttachmentRenameDialog() {
+    setRenamingAttachmentTarget(null);
+    setAttachmentNameDraft("");
+    setAttachmentRenameError("");
+  }
+
+  async function saveAttachmentRenameDialog() {
+    const target = renamingAttachmentTarget();
+    if (!target || attachmentRenameBusy()) return;
+    const name = attachmentNameDraft().trim();
+    if (!name) {
+      setAttachmentRenameError("Informe um nome para o anexo");
+      return;
+    }
+    setAttachmentRenameBusy(true);
+    setAttachmentRenameError("");
+    try {
+      const renamed = await api.renameAttachment(target.id, name);
+      applyRenamedAttachment(renamed);
+      setRenamingAttachmentTarget(null);
+      setAttachmentNameDraft("");
+    } catch (error) {
+      setAttachmentRenameError(error instanceof Error ? error.message : "Não foi possível renomear o anexo");
     } finally {
       setAttachmentRenameBusy(false);
     }
@@ -166,6 +214,7 @@ export function createAttachments(deps: AttachmentDependencies) {
   return {
     uploadNoteAttachment, requestUploadToNote, requestDeleteAttachment,
     startRenamingAttachment, cancelRenamingAttachment, saveAttachmentName,
+    requestRenameAttachment, cancelAttachmentRenameDialog, saveAttachmentRenameDialog,
     removeNoteAttachment, formatAttachmentSize, attachmentIcon,
     attachmentKindLabel, isPdfAttachment,
   };

@@ -516,6 +516,87 @@ describe("App", () => {
     await vi.waitFor(() => expect(api.deleteAttachment).toHaveBeenCalledWith("att-1"));
   });
 
+  it("abre menu de contexto do anexo com renomear, abrir, baixar e excluir", async () => {
+    const attachment: Attachment = {
+      id: "att-1",
+      noteId: "note-a",
+      parentId: null,
+      sha256: "a".repeat(64),
+      fileName: "documento.pdf",
+      mediaType: "application/pdf",
+      size: 1024,
+      createdAt: UPDATED_AT,
+      position: 0,
+    };
+    vi.mocked(api.attachmentsAt).mockImplementation(async (parentId) => parentId === null ? [{ ...attachment }] : []);
+    vi.mocked(api.deleteAttachment).mockResolvedValue(undefined);
+    const root = await renderApp();
+    await vi.waitFor(() => expect(root.querySelectorAll(".attachment-row")).toHaveLength(1));
+
+    const row = root.querySelector<HTMLElement>(".attachment-row")!;
+    row.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 40, clientY: 80 }));
+    await vi.waitFor(() => expect(root.querySelector(".context-menu")).not.toBeNull());
+
+    const labels = Array.from(root.querySelectorAll<HTMLElement>(".context-menu-item"))
+      .map((item) => item.textContent?.trim() ?? "");
+    expect(labels).toEqual(["Renomear", "Abrir", "Baixar", "Excluir anexo"]);
+    const openLink = Array.from(root.querySelectorAll<HTMLAnchorElement>(".context-menu-item"))
+      .find((item) => item.textContent?.trim() === "Abrir")!;
+    expect(openLink.getAttribute("href")).toBe(api.attachmentPreviewUrl("att-1"));
+    const downloadLink = Array.from(root.querySelectorAll<HTMLAnchorElement>(".context-menu-item"))
+      .find((item) => item.textContent?.trim() === "Baixar")!;
+    expect(downloadLink.getAttribute("href")).toBe(api.attachmentDownloadUrl("att-1"));
+
+    const deleteButton = Array.from(root.querySelectorAll<HTMLButtonElement>(".context-menu-item"))
+      .find((button) => button.textContent?.trim() === "Excluir anexo")!;
+    deleteButton.click();
+    await vi.waitFor(() => expect(root.querySelector(".confirm-dialog")).not.toBeNull());
+    expect(root.querySelector(".context-menu")).toBeNull();
+  });
+
+  it("renomeia anexo pelo menu de contexto e não exibe cabeçalho em PDF", async () => {
+    const attachment: Attachment = {
+      id: "att-1",
+      noteId: "note-a",
+      parentId: null,
+      sha256: "a".repeat(64),
+      fileName: "antigo.pdf",
+      mediaType: "application/pdf",
+      size: 2048,
+      createdAt: UPDATED_AT,
+      position: 0,
+    };
+    vi.mocked(api.attachmentsAt).mockImplementation(async (parentId) => parentId === null ? [{ ...attachment }] : []);
+    vi.mocked(api.renameAttachment).mockImplementation(async (id, fileName) => ({ ...attachment, id, fileName }));
+    const root = await renderApp();
+    await vi.waitFor(() => expect(root.querySelectorAll(".attachment-row")).toHaveLength(1));
+
+    root.querySelector<HTMLButtonElement>(".attachment-row .tree-label")!.click();
+    await vi.waitFor(() => expect(root.querySelector(".pdf-preview")).not.toBeNull());
+    expect(root.querySelector(".file-note-header")).toBeNull();
+    expect(root.querySelector(".pdf-header-toggle")).toBeNull();
+
+    const row = root.querySelector<HTMLElement>(".attachment-row")!;
+    row.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 40, clientY: 80 }));
+    await vi.waitFor(() => expect(root.querySelector(".context-menu")).not.toBeNull());
+    const renameButton = Array.from(root.querySelectorAll<HTMLButtonElement>(".context-menu-item"))
+      .find((button) => button.textContent?.trim() === "Renomear")!;
+    renameButton.click();
+
+    await vi.waitFor(() => expect(root.querySelector(".rename-attachment-dialog")).not.toBeNull());
+    const input = root.querySelector<HTMLInputElement>(".rename-input")!;
+    expect(input.value).toBe("antigo.pdf");
+    changeInput(input, "renomeado.pdf");
+    await Promise.resolve();
+    root.querySelector<HTMLFormElement>(".rename-panel")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+
+    await vi.waitFor(() => expect(api.renameAttachment).toHaveBeenCalledWith("att-1", "renomeado.pdf"));
+    await vi.waitFor(() => {
+      expect(root.querySelector(".rename-attachment-dialog")).toBeNull();
+      expect(root.querySelector(".attachment-row .tree-title")?.textContent).toBe("renomeado.pdf");
+    });
+  });
+
   it("renomeia anexo clicando diretamente no título, sem botão Renomear", async () => {
     const attachment: Attachment = {
       id: "att-1",

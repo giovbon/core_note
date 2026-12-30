@@ -1,5 +1,5 @@
 import { createSignal, Show } from "solid-js";
-import { type TreeItem as TreeNodeData } from "../api";
+import { type Attachment, type TreeItem as TreeNodeData } from "../api";
 import { Icon } from "./Icons";
 
 export const ATTACHMENT_DRAG_MIME = "application/x-notes-attachment";
@@ -7,6 +7,12 @@ export const ATTACHMENT_DRAG_MIME = "application/x-notes-attachment";
 export interface TreeMenuAnchor {
   node: TreeNodeData;
   parentId: string | null;
+  x: number;
+  y: number;
+}
+
+export interface AttachmentMenuAnchor {
+  attachment: Attachment;
   x: number;
   y: number;
 }

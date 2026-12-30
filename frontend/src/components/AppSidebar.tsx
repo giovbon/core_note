@@ -6,7 +6,7 @@ import { Icon, type IconName } from "./Icons";
 import LimboPanel from "./LimboPanel";
 import type { SearchSession } from "./SearchWorkspace";
 import TaskPanel from "./TaskPanel";
-import TreeItem, { ATTACHMENT_DRAG_MIME, type TreeMenuAnchor } from "./TreeItem";
+import TreeItem, { ATTACHMENT_DRAG_MIME, type AttachmentMenuAnchor, type TreeMenuAnchor } from "./TreeItem";
 
 export interface TreeWindow {
   items: FlatTreeEntry[];
@@ -43,6 +43,7 @@ interface AppSidebarProps {
   toggleTreeBranch: (branchId: string, noteId: string, expanded: boolean) => void;
   openNote: (id: string, branchId?: string) => Promise<void>;
   setTreeMenu: (anchor: TreeMenuAnchor | null) => void;
+  setAttachmentMenu: (anchor: AttachmentMenuAnchor | null) => void;
   moveBranch: (branchId: string, parentId: string | null, position?: number) => Promise<void>;
   moveAttachment: (attachmentId: string, parentId: string | null, position?: number) => Promise<void>;
   requestDeleteNote: (noteId: string, noteTitle: string) => void;
@@ -134,6 +135,15 @@ export default function AppSidebar(props: AppSidebarProps) {
                           style={{ "--depth": entry.depth }}
                           data-depth={entry.depth}
                           draggable="true"
+                          onContextMenu={(event) => {
+                            event.preventDefault();
+                            event.stopPropagation();
+                            props.setAttachmentMenu({
+                              attachment: entry.attachment,
+                              x: event.clientX,
+                              y: event.clientY,
+                            });
+                          }}
                           onDragStart={(event) => {
                             if (!event.dataTransfer) return;
                             event.dataTransfer.setData(ATTACHMENT_DRAG_MIME, entry.attachment.id);
@@ -145,7 +155,10 @@ export default function AppSidebar(props: AppSidebarProps) {
                             class="tree-label"
                             type="button"
                             title={`${entry.attachment.fileName} — arraste para mover entre notas`}
-                            onClick={() => void props.openAttachment(entry.attachment)}
+                            onClick={() => {
+                              props.setAttachmentMenu(null);
+                              void props.openAttachment(entry.attachment);
+                            }}
                           >
                             <span class="tree-icon attachment-icon"><Icon name={props.attachmentIcon(entry.attachment)} size={14} /></span>
                             <span class="tree-title">{entry.attachment.fileName}</span>
@@ -188,6 +201,23 @@ export default function AppSidebar(props: AppSidebarProps) {
                               }}
                             ><Icon name="trash" size={12} /></button>
                           </div>
+                          <button
+                            class="tree-more"
+                            type="button"
+                            title="Ações do anexo"
+                            aria-label={`Ações de "${entry.attachment.fileName}"`}
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              const rect = event.currentTarget.getBoundingClientRect();
+                              props.setAttachmentMenu({
+                                attachment: entry.attachment,
+                                x: rect.right,
+                                y: rect.bottom + 4,
+                              });
+                            }}
+                          >
+                            <Icon name="more" size={15} />
+                          </button>
                         </div>
                       </li>
                     ) : (

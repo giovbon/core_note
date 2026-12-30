@@ -1,6 +1,6 @@
 import { createSignal, createEffect, onCleanup, onSettled, Show } from "solid-js";
 import { api, DEFAULT_TEXT_NOTE_FONT_SIZE, TEXT_NOTE_FONT_SIZE_MAX, TEXT_NOTE_FONT_SIZE_MIN, type Attachment, type Note, type SearchResult, type TaskItem } from "./api";
-import type { TreeMenuAnchor } from "./components/TreeItem";
+import type { AttachmentMenuAnchor, TreeMenuAnchor } from "./components/TreeItem";
 import { Icon } from "./components/Icons";
 import SettingsDialog from "./components/SettingsDialog";
 import NoteTypeDialog, { type NoteType } from "./components/NoteTypeDialog";
@@ -13,6 +13,8 @@ import NoteEditorHeader from "./components/NoteEditorHeader";
 import NoteEditorBody from "./components/NoteEditorBody";
 import MobileBottomNav from "./components/MobileBottomNav";
 import TreeContextMenu from "./components/TreeContextMenu";
+import AttachmentContextMenu from "./components/AttachmentContextMenu";
+import RenameAttachmentDialog from "./components/RenameAttachmentDialog";
 import AttachmentWorkspace from "./components/AttachmentWorkspace";
 import AppSidebar from "./components/AppSidebar";
 import { createNoteTree } from "./hooks/useNoteTree";
@@ -38,19 +40,22 @@ export default function App(props: { onLogout?: () => void } = {}) {
   const [childOrderRevision, setChildOrderRevision] = createSignal(0);
   const sidebarLayout = createSidebarLayout();
   const {
-    sidebarWidth, sidebarCollapsed, setSidebarCollapsed, pdfHeaderCollapsed,
+    sidebarWidth, sidebarCollapsed, setSidebarCollapsed,
     toggleSidebar, closeMobileSidebar, resetSidebarPreferenceForViewport,
-    startSidebarResize, handleResizerKeyDown, togglePdfHeader,
+    startSidebarResize, handleResizerKeyDown,
   } = sidebarLayout;
   const [inspectorOpen, setInspectorOpen] = createSignal(false);
   const [selectedId, setSelectedId] = createSignal<string | null>(null);
   const [selectedBranchId, setSelectedBranchId] = createSignal<string | null>(null);
   const [selectedAttachment, setSelectedAttachment] = createSignal<Attachment | null>(null);
   const [renamingAttachment, setRenamingAttachment] = createSignal(false);
+  const [renamingAttachmentTarget, setRenamingAttachmentTarget] = createSignal<Attachment | null>(null);
   const [attachmentNameDraft, setAttachmentNameDraft] = createSignal("");
   const [attachmentRenameBusy, setAttachmentRenameBusy] = createSignal(false);
+  const [attachmentRenameError, setAttachmentRenameError] = createSignal("");
   const [imageViewerOpen, setImageViewerOpen] = createSignal(false);
   const [treeMenu, setTreeMenu] = createSignal<TreeMenuAnchor | null>(null);
+  const [attachmentMenu, setAttachmentMenu] = createSignal<AttachmentMenuAnchor | null>(null);
   const [pendingAttachmentNoteId, setPendingAttachmentNoteId] = createSignal<string | null>(null);
   const [showFloatingDetails, setShowFloatingDetails] = createSignal(false);
   const [pendingDelete, setPendingDelete] = createSignal<{ noteId: string; noteTitle: string } | null>(null);
@@ -226,12 +231,14 @@ export default function App(props: { onLogout?: () => void } = {}) {
     refreshTree, loadTreePage, loadTreeAttachments, setMessage, setPendingAttachmentNoteId,
     setTreeMenu, contextAttachmentInput: () => contextAttachmentInput,
     setPendingAttachmentDelete, selectedAttachment, setSelectedAttachment,
-    setRenamingAttachment, attachmentRenameBusy, setAttachmentRenameBusy,
+    setRenamingAttachment, renamingAttachmentTarget, setRenamingAttachmentTarget,
+    attachmentRenameBusy, setAttachmentRenameBusy, setAttachmentRenameError,
     attachmentNameDraft, setAttachmentNameDraft, setImageViewerOpen,
   });
   const {
     uploadNoteAttachment, requestUploadToNote, requestDeleteAttachment,
     startRenamingAttachment, cancelRenamingAttachment, saveAttachmentName,
+    requestRenameAttachment, cancelAttachmentRenameDialog, saveAttachmentRenameDialog,
     removeNoteAttachment, formatAttachmentSize, attachmentIcon,
     attachmentKindLabel, isPdfAttachment,
   } = attachments;
@@ -292,10 +299,14 @@ export default function App(props: { onLogout?: () => void } = {}) {
     }
   };
   const closeMenuOnEscape = (event: KeyboardEvent) => {
-    if (event.key === "Escape") setTreeMenu(null);
+    if (event.key === "Escape") {
+      setTreeMenu(null);
+      setAttachmentMenu(null);
+    }
   };
   const closeMenuOnResize = () => {
     setTreeMenu(null);
+    setAttachmentMenu(null);
     // Crossing the mobile breakpoint restores the preference for that layout
     // without overwriting the desktop sidebar state.
     resetSidebarPreferenceForViewport();
@@ -491,6 +502,7 @@ export default function App(props: { onLogout?: () => void } = {}) {
           toggleTreeBranch={toggleTreeBranch}
           openNote={openNote}
           setTreeMenu={setTreeMenu}
+          setAttachmentMenu={setAttachmentMenu}
           moveBranch={moveBranch}
           moveAttachment={moveAttachmentById}
           requestDeleteNote={requestDeleteNote}
@@ -565,7 +577,6 @@ export default function App(props: { onLogout?: () => void } = {}) {
                     nameDraft={attachmentNameDraft}
                     setNameDraft={setAttachmentNameDraft}
                     renameBusy={attachmentRenameBusy}
-                    pdfHeaderCollapsed={pdfHeaderCollapsed}
                     isPdf={isPdfAttachment}
                     kindLabel={attachmentKindLabel}
                     formatSize={formatAttachmentSize}
@@ -574,10 +585,8 @@ export default function App(props: { onLogout?: () => void } = {}) {
                     onStartRename={startRenamingAttachment}
                     onSaveRename={() => void saveAttachmentName()}
                     onCancelRename={cancelRenamingAttachment}
-                    onDelete={requestDeleteAttachment}
                     onOpenImage={() => setImageViewerOpen(true)}
                     onOpenNote={(id) => void openNote(id)}
-                    onTogglePdfHeader={togglePdfHeader}
                   />
                 </>
               )}
@@ -697,6 +706,33 @@ export default function App(props: { onLogout?: () => void } = {}) {
         onUnlink={(branchId) => { void runMenuAction(() => unlinkBranch(branchId)); }}
         onDelete={(noteId, title) => { void runMenuAction(() => requestDeleteNote(noteId, title)); }}
       />
+      <AttachmentContextMenu
+        menu={attachmentMenu}
+        attachmentBusy={attachmentBusy}
+        isPdf={isPdfAttachment}
+        onClose={() => setAttachmentMenu(null)}
+        onRename={(item) => {
+          setAttachmentMenu(null);
+          requestRenameAttachment(item);
+        }}
+        onDelete={(item) => {
+          setAttachmentMenu(null);
+          requestDeleteAttachment(item);
+        }}
+      />
+      <Show when={renamingAttachmentTarget()}>
+        {(item) => (
+          <RenameAttachmentDialog
+            attachment={item()}
+            draft={attachmentNameDraft()}
+            error={attachmentRenameError()}
+            busy={attachmentRenameBusy()}
+            onDraftChange={setAttachmentNameDraft}
+            onSave={() => void saveAttachmentRenameDialog()}
+            onClose={cancelAttachmentRenameDialog}
+          />
+        )}
+      </Show>
       <input
         ref={contextAttachmentInput}
         class="visually-hidden-input"

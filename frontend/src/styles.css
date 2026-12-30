@@ -838,42 +838,7 @@ kbd {
   overflow: hidden;
 }
 .note-editor.file-note.pdf-note > * { max-width: none; margin-left: 0; margin-right: 0; }
-.note-editor.file-note.pdf-note .file-note-header {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  flex: none;
-  gap: 12px;
-  padding: 18px 24px 14px;
-  border-bottom: 1px solid var(--border);
-}
 .file-note-header-info { min-width: 0; flex: 1 1 320px; }
-.pdf-header-toggle {
-  display: grid;
-  place-items: center;
-  flex: none;
-  width: 26px;
-  height: 26px;
-  padding: 0;
-  border: 0;
-  border-radius: 6px;
-  color: var(--muted);
-  background: transparent;
-  cursor: pointer;
-  transition: background 0.15s, color 0.15s;
-}
-.pdf-header-toggle:hover,
-.pdf-header-toggle:focus-visible { color: var(--text); background: var(--panel-2); }
-.note-editor.file-note.pdf-note .file-note-header.collapsed {
-  align-items: center;
-  justify-content: flex-end;
-  padding: 6px 12px;
-  border-bottom-color: transparent;
-}
-.note-editor.file-note.pdf-note .file-note-header.collapsed .file-note-header-info { display: none; }
-.note-editor.file-note.pdf-note .file-note-title { font-size: clamp(24px, 2.5vw, 32px); }
-.note-editor.file-note.pdf-note .file-note-header .note-meta { margin-top: 6px; }
-.note-editor.file-note.pdf-note .file-note-origin { margin-top: 4px; }
 .pdf-preview {
   flex: 1;
   width: 100%;
@@ -938,6 +903,7 @@ kbd {
   background: transparent;
   font-size: 12px;
   text-align: left;
+  text-decoration: none;
   cursor: pointer;
   transition: background var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard);
 }

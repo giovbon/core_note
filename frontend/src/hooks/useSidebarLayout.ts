@@ -6,7 +6,6 @@ export const SIDEBAR_MIN_WIDTH = 228;
 export const SIDEBAR_MAX_WIDTH = 540;
 const SIDEBAR_STORAGE_KEY = "notes-core.sidebar-width";
 const SIDEBAR_COLLAPSED_STORAGE_KEY = "notes-core.sidebar-collapsed";
-const PDF_HEADER_COLLAPSED_STORAGE_KEY = "notes-core.pdf-header-collapsed";
 
 export function initialStoredBoolean(key: string): boolean {
   if (typeof window === "undefined") return false;
@@ -65,7 +64,6 @@ function persistSidebarCollapsed(value: boolean) {
 export function createSidebarLayout() {
   const [sidebarWidth, setSidebarWidth] = createSignal(initialSidebarWidth());
   const [sidebarCollapsed, setSidebarCollapsed] = createSignal(initialSidebarCollapsed());
-  const [pdfHeaderCollapsed, setPdfHeaderCollapsed] = createSignal(initialStoredBoolean(PDF_HEADER_COLLAPSED_STORAGE_KEY));
 
   function persistSidebarWidth() {
     try {
@@ -122,22 +120,14 @@ export function createSidebarLayout() {
     setSidebarCollapsed(initialSidebarCollapsed());
   }
 
-  function togglePdfHeader() {
-    const collapsed = !pdfHeaderCollapsed();
-    setPdfHeaderCollapsed(collapsed);
-    persistStoredBoolean(PDF_HEADER_COLLAPSED_STORAGE_KEY, collapsed);
-  }
-
   return {
     sidebarWidth,
     sidebarCollapsed,
     setSidebarCollapsed,
-    pdfHeaderCollapsed,
     toggleSidebar,
     closeMobileSidebar,
     resetSidebarPreferenceForViewport,
     startSidebarResize,
     handleResizerKeyDown,
-    togglePdfHeader,
   };
 }

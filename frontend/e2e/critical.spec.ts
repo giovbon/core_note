@@ -159,15 +159,19 @@ test("anexos podem ser reordenados, baixados e excluídos com confirmação", as
   await page.locator(".attachment-row .tree-label").filter({ hasText: secondName }).click();
   await expect(page.locator(".file-note-title")).toHaveText(secondName);
 
+  await secondRow.click({ button: "right" });
+  const attachmentMenu = page.locator(".context-menu");
+  await expect(attachmentMenu).toBeVisible();
   const downloadPromise = page.waitForEvent("download");
-  await page.getByRole("link", { name: "Baixar" }).click();
+  await attachmentMenu.getByRole("menuitem", { name: "Baixar" }).click();
   const download = await downloadPromise;
   expect(download.suggestedFilename()).toBe(secondName);
   const downloadedPath = await download.path();
   expect(downloadedPath).not.toBeNull();
   expect(fs.readFileSync(downloadedPath!, "utf8")).toBe(secondContent);
 
-  await page.getByRole("button", { name: "Excluir anexo" }).click();
+  await secondRow.click({ button: "right" });
+  await page.locator(".context-menu").getByRole("menuitem", { name: "Excluir anexo" }).click();
   const confirmDialog = page.locator(".confirm-dialog");
   await expect(confirmDialog).toContainText(secondName);
   const deletion = page.waitForResponse((response) => {
@@ -227,7 +231,10 @@ test("renomeia anexos e abre imagens ampliadas em tela cheia", async ({ page }) 
   await viewer.getByRole("button", { name: "Fechar imagem ampliada" }).click();
   await expect(viewer).toBeHidden();
 
-  await page.locator(".file-note-title-button").click();
+  await imageRow.click({ button: "right" });
+  const attachmentMenu = page.locator(".context-menu");
+  await expect(attachmentMenu).toBeVisible();
+  await attachmentMenu.getByRole("menuitem", { name: "Renomear" }).click();
   const nameInput = page.getByLabel("Nome do anexo");
   await expect(nameInput).toBeVisible();
   const newName = `renomeada-${stamp}.png`;
