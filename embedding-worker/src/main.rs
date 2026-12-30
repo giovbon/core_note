@@ -128,7 +128,8 @@ fn configured_model_id(value: Option<String>) -> Result<String> {
 fn load_model() -> Result<LoadedModel> {
     let model_id = configured_model_id(std::env::var("EMBEDDING_MODEL").ok())?;
     let model = StaticModel::from_pretrained(&model_id, None, None, None)
-        .context("load Model2Vec model from Hugging Face cache or Hub")?;
+        .context("load Model2Vec model from Hugging Face cache or Hub")?
+        .quantize_int8();
     if model.dim() == 0 {
         bail!("loaded model reports zero embedding dimensions");
     }
