@@ -335,12 +335,8 @@ func (s *Server) captureDestinations(ctx context.Context, similar []scoredRelate
 		if err != nil {
 			return nil, err
 		}
-		// A month folder is a usable destination only when a similar note
-		// lives directly inside it. Do not suggest the journal root, year,
-		// individual day folders, or descendants of a day folder as generic filing locations.
-		if isJournalDatePath(path) && !isJournalMonthPath(path) {
-			continue
-		}
+		// This location is the direct parent of a similar note. Its
+		// relevance comes from that child even when the container is empty.
 		title := entry.title
 		if len(path) > 0 {
 			title = path[len(path)-1]
@@ -356,18 +352,6 @@ func (s *Server) captureDestinations(ctx context.Context, similar []scoredRelate
 // isJournalDatePath recognizes every structural level of the default
 // jornal/AAAA/MM/DD hierarchy, including the root, year and month nodes.
 // A topical note such as jornal/2026/12/mameluco is not considered a date path.
-// isJournalMonthPath identifies the only generic journal level that may be
-// suggested as a destination: an existing year/month node with a similar
-// note directly inside it.
-func isJournalMonthPath(path []string) bool {
-	if len(path) != 3 || !strings.EqualFold(strings.TrimSpace(path[0]), "jornal") {
-		return false
-	}
-	month := strings.TrimSpace(path[2])
-	return isFixedDigitPathPart(path[1], 4) &&
-		isFixedDigitPathPart(month, 2) && month >= "01" && month <= "12"
-}
-
 func isJournalDatePath(path []string) bool {
 	if len(path) == 0 || !strings.EqualFold(strings.TrimSpace(path[0]), "jornal") {
 		return false

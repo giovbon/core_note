@@ -115,15 +115,30 @@ func TestCaptureSuggestionsRankFoldersAndTagsFromNearestNotes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(destinations) != 2 {
-		t.Fatalf("destinations = %#v, want Go and its ancestor", destinations)
+	if len(destinations) != 3 {
+		t.Fatalf("destinations = %#v, want Go, its ancestor and the relevant journal day folder", destinations)
 	}
-	destination := destinations[0]
-	if destination.NoteID != goFolder.ID || destination.Title != "Go" || destination.NoteCount != 1 {
-		t.Fatalf("destination = %#v, want Go folder with one similar note", destination)
+	var goDestination, dayDestination *CaptureDestination
+	for i := range destinations {
+		switch destinations[i].NoteID {
+		case goFolder.ID:
+			goDestination = &destinations[i]
+		case day.ID:
+			dayDestination = &destinations[i]
+		}
 	}
-	if len(destination.Path) != 2 || destination.Path[0] != "Estudos" || destination.Path[1] != "Go" {
-		t.Fatalf("destination path = %#v, want [Estudos Go]", destination.Path)
+	if goDestination == nil || goDestination.Title != "Go" || goDestination.NoteCount != 1 {
+		t.Fatalf("destinations = %#v, want Go folder with one similar note", destinations)
+	}
+	if len(goDestination.Path) != 2 || goDestination.Path[0] != "Estudos" || goDestination.Path[1] != "Go" {
+		t.Fatalf("Go destination path = %#v, want [Estudos Go]", goDestination.Path)
+	}
+	if dayDestination == nil || dayDestination.NoteCount != 1 {
+		t.Fatalf("destinations = %#v, want direct parent day folder for the similar journal note", destinations)
+	}
+	if len(dayDestination.Path) != 4 || dayDestination.Path[0] != "jornal" ||
+		dayDestination.Path[1] != "2026" || dayDestination.Path[2] != "12" || dayDestination.Path[3] != "29" {
+		t.Fatalf("day destination path = %#v, want [jornal 2026 12 29]", dayDestination.Path)
 	}
 
 	if len(tags) != 2 {
@@ -257,27 +272,5 @@ func TestCaptureSuggestionsKeepRelevantEmptyJournalParentHierarchy(t *testing.T)
 	}
 	if got.NoteCount != 1 {
 		t.Fatalf("destination note count = %d, want one similar note", got.NoteCount)
-	}
-}
-
-func TestIsJournalMonthPathOnlyAcceptsMonthContainers(t *testing.T) {
-	tests := []struct {
-		name string
-		path []string
-		want bool
-	}{
-		{name: "month", path: []string{"jornal", "2026", "12"}, want: true},
-		{name: "root", path: []string{"jornal"}, want: false},
-		{name: "year", path: []string{"jornal", "2026"}, want: false},
-		{name: "day", path: []string{"jornal", "2026", "12", "29"}, want: false},
-		{name: "invalid month", path: []string{"jornal", "2026", "13"}, want: false},
-		{name: "topic", path: []string{"jornal", "2026", "12", "mameluco"}, want: false},
-	}
-	for _, test := range tests {
-		t.Run(test.name, func(t *testing.T) {
-			if got := isJournalMonthPath(test.path); got != test.want {
-				t.Fatalf("isJournalMonthPath(%v) = %v, want %v", test.path, got, test.want)
-			}
-		})
 	}
 }
