@@ -102,6 +102,53 @@ func TestRelatedSimilaritySettings(t *testing.T) {
 	}
 }
 
+func TestHybridSearchSemanticFloorSettings(t *testing.T) {
+	root := t.TempDir()
+	db, err := database.Open(filepath.Join(root, "notes.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	handler := NewWithBlobDir(db, nil, filepath.Join(root, "blobs"))
+	call := func(method, body string) *httptest.ResponseRecorder {
+		t.Helper()
+		req := httptest.NewRequest(method, "/api/settings", bytes.NewBufferString(body))
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+		return rec
+	}
+
+	var settings appSettings
+	rec := call(http.MethodGet, "")
+	if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &settings) != nil {
+		t.Fatalf("load default hybrid floor: %d %s", rec.Code, rec.Body.String())
+	}
+	if settings.HybridSearchSemanticFloorPercent != 20 {
+		t.Fatalf("default hybrid floor = %d, want 20", settings.HybridSearchSemanticFloorPercent)
+	}
+
+	for _, body := range []string{
+		`{"maxAttachmentMiB":16,"hybridSearchSemanticFloorPercent":-1}`,
+		`{"maxAttachmentMiB":16,"hybridSearchSemanticFloorPercent":101}`,
+		`{"maxAttachmentMiB":16,"hybridSearchSemanticFloorPercent":20.5}`,
+	} {
+		if rec := call(http.MethodPut, body); rec.Code != http.StatusBadRequest {
+			t.Fatalf("invalid hybrid floor %s: %d %s", body, rec.Code, rec.Body.String())
+		}
+	}
+
+	if rec := call(http.MethodPut, `{"maxAttachmentMiB":16,"hybridSearchSemanticFloorPercent":35}`); rec.Code != http.StatusOK {
+		t.Fatalf("save hybrid floor: %d %s", rec.Code, rec.Body.String())
+	}
+	rec = call(http.MethodGet, "")
+	if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &settings) != nil {
+		t.Fatalf("reload hybrid floor: %d %s", rec.Code, rec.Body.String())
+	}
+	if settings.HybridSearchSemanticFloorPercent != 35 {
+		t.Fatalf("persisted hybrid floor = %d, want 35", settings.HybridSearchSemanticFloorPercent)
+	}
+}
+
 func TestRelatedScoreFloorSettings(t *testing.T) {
 	root := t.TempDir()
 	db, err := database.Open(filepath.Join(root, "notes.db"))

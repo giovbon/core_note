@@ -128,6 +128,7 @@ function setupDefaults() {
     maxRelatedNotes: 6,
     relatedMinScorePercent: 70,
     relatedScoreFloorPercent: 30,
+    hybridSearchSemanticFloorPercent: 20,
     unloadSemanticWorkerWhenIdle: true,
     searchTextWeight: 60,
     searchSemanticWeight: 40,

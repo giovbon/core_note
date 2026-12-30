@@ -145,7 +145,7 @@ func TestHybridSearchSemanticOnlyReturnsMatchingNoteWithoutWordHighlights(t *tes
 	request := httptest.NewRequest(http.MethodGet, "/api/search/hybrid?q=quantum", nil)
 	server := &Server{db: db}
 	results, err := server.hybridSearchCandidates(request, parsed, appSettings{
-		SearchTextWeight: 60, SearchSemanticWeight: 40,
+		SearchTextWeight: 60, SearchSemanticWeight: 40, HybridSearchSemanticFloorPercent: 20,
 	}, vector, true)
 	if err != nil {
 		t.Fatal(err)
@@ -158,6 +158,58 @@ func TestHybridSearchSemanticOnlyReturnsMatchingNoteWithoutWordHighlights(t *tes
 	}
 	if len(results[0].Highlights) != 0 {
 		t.Fatalf("semantic-only result highlights = %#v, want no word highlights", results[0].Highlights)
+	}
+}
+
+func TestHybridSearchUsesConfiguredAbsoluteSemanticFloor(t *testing.T) {
+	db, err := database.Open(filepath.Join(t.TempDir(), "hybrid-search-semantic-floor.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	handler := New(db, nil)
+
+	strong := createNoteWithContent(t, handler, "Semantic candidate above floor", "Conteúdo semântico suficientemente descritivo.")
+	weak := createNoteWithContent(t, handler, "Semantic candidate near floor", "Outro conteúdo semântico suficientemente descritivo.")
+
+	query := make([]float32, testEmbeddingDimensions)
+	query[0] = 1
+	makeVector := func(score, other float32) []float32 {
+		vector := make([]float32, testEmbeddingDimensions)
+		vector[0], vector[1] = score, other
+		normalized, ok := semantic.NormalizeVector(vector)
+		if !ok {
+			t.Fatal("normalize candidate vector")
+		}
+		return normalized
+	}
+	insertTestEmbedding(t, db, strong, makeVector(0.25, 0.9682458))
+	insertTestEmbedding(t, db, weak, makeVector(0.15, 0.9886860))
+
+	parsed, err := parseSearchQuery("quantum")
+	if err != nil {
+		t.Fatal(err)
+	}
+	request := httptest.NewRequest(http.MethodGet, "/api/search/hybrid?q=quantum", nil)
+	settings := appSettings{
+		SearchTextWeight: 0, SearchSemanticWeight: 100,
+		HybridSearchSemanticFloorPercent: 20,
+	}
+	results, err := handler.server.hybridSearchCandidates(request, parsed, settings, query, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(results) != 1 || results[0].NoteID != strong.ID {
+		t.Fatalf("20%% hybrid floor results = %#v, want only score 0.25 candidate", results)
+	}
+
+	settings.HybridSearchSemanticFloorPercent = 30
+	results, err = handler.server.hybridSearchCandidates(request, parsed, settings, query, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(results) != 0 {
+		t.Fatalf("30%% hybrid floor results = %#v, want no candidates", results)
 	}
 }
 

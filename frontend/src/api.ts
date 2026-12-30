@@ -183,6 +183,7 @@ export interface AppSettings {
   maxRelatedNotes: number;
   relatedMinScorePercent: number;
   relatedScoreFloorPercent: number;
+  hybridSearchSemanticFloorPercent: number;
   unloadSemanticWorkerWhenIdle: boolean;
   searchTextWeight: number;
   searchSemanticWeight: number;

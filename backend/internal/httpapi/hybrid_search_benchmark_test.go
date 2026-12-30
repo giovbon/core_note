@@ -33,7 +33,7 @@ func BenchmarkHybridSearchCandidates(b *testing.B) {
 			}
 			request := httptest.NewRequest("GET", "/api/search/hybrid?q=needle", nil)
 			server := &Server{db: db}
-			settings := appSettings{SearchTextWeight: 60, SearchSemanticWeight: 40}
+			settings := appSettings{SearchTextWeight: 60, SearchSemanticWeight: 40, HybridSearchSemanticFloorPercent: defaultHybridSearchSemanticFloorPercent}
 			queryVector := make([]float32, testEmbeddingDimensions)
 			queryVector[0] = 1
 

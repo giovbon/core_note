@@ -27,6 +27,7 @@ export default function SettingsDialog(props: {
     maxRelatedNotes: 6,
     relatedMinScorePercent: 70,
     relatedScoreFloorPercent: 30,
+    hybridSearchSemanticFloorPercent: 20,
     unloadSemanticWorkerWhenIdle: true,
     searchTextWeight: 60,
     searchSemanticWeight: 40,
@@ -48,6 +49,7 @@ export default function SettingsDialog(props: {
         maxRelatedNotes: loaded.maxRelatedNotes ?? 6,
         relatedMinScorePercent: loaded.relatedMinScorePercent ?? 70,
         relatedScoreFloorPercent: loaded.relatedScoreFloorPercent ?? 30,
+        hybridSearchSemanticFloorPercent: loaded.hybridSearchSemanticFloorPercent ?? 20,
         textNoteFontSize: fontSize,
         taskMarkers: loaded.taskMarkers ?? ["TODO"],
         limboRetentionDays: loaded.limboRetentionDays ?? 7,
@@ -115,6 +117,14 @@ export default function SettingsDialog(props: {
     const next = { ...settings(), relatedScoreFloorPercent: percent };
     setSettings(next);
     persist(next, () => props.onRelatedNotesSettingsChange?.());
+  }
+
+  function saveHybridSearchSemanticFloorPercent(raw: string) {
+    const percent = Number(raw);
+    if (!Number.isInteger(percent) || percent < 0 || percent > 100) return;
+    const next = { ...settings(), hybridSearchSemanticFloorPercent: percent };
+    setSettings(next);
+    persist(next);
   }
 
   function setUnloadWhenIdle(enabled: boolean) {
@@ -383,6 +393,27 @@ export default function SettingsDialog(props: {
                   <span>Mais precisão</span>
                 </div>
                 <p>Exige que a similaridade de cosseno alcance pelo menos este valor, independentemente do score da melhor candidata. Aplica-se às notas relacionadas, às sugestões de tags e aos destinos de captura. Em 0%, o piso absoluto fica desativado. O padrão é 30%.</p>
+              </div>
+              <div class="related-similarity-settings">
+                <label for="hybrid-search-semantic-floor-percent">
+                  Piso absoluto da busca semântica híbrida: {settings().hybridSearchSemanticFloorPercent}%
+                </label>
+                <input
+                  class="search-weight-slider"
+                  id="hybrid-search-semantic-floor-percent"
+                  type="range"
+                  min="0"
+                  max="100"
+                  step="5"
+                  value={String(settings().hybridSearchSemanticFloorPercent)}
+                  disabled={loading() || saving()}
+                  onChange={event => saveHybridSearchSemanticFloorPercent(event.currentTarget.value)}
+                />
+                <div class="search-weight-labels">
+                  <span>Mais resultados</span>
+                  <span>Mais precisão</span>
+                </div>
+                <p>Define a similaridade mínima de cosseno para candidatos semânticos antes da combinação com a busca textual. O corte relativo de 60% do melhor score continua ativo. Em 0%, apenas o piso absoluto é desativado. O padrão é 20%.</p>
               </div>
               <div class="search-weight-settings">
                 <label for="search-text-weight">Peso da busca textual: {settings().searchTextWeight}%</label>

@@ -14,7 +14,6 @@ const (
 	hybridCandidateLimit    = 1000
 	hybridMaxCandidateLimit = 5000
 	hybridRRFConstant       = 60
-	hybridSemanticFloor     = 0.2
 )
 
 type SearchHighlight struct {
@@ -167,7 +166,7 @@ func (s *Server) hybridSearchCandidatesWithLimit(r *http.Request, parsed parsedS
 
 	semanticResults := make([]semanticSearchCandidate, 0)
 	if semanticReady {
-		semanticResults, err = s.hybridSemanticCandidates(r, withPrefix, filterClauses, filterArgs, queryVector, candidateLimit)
+		semanticResults, err = s.hybridSemanticCandidates(r, withPrefix, filterClauses, filterArgs, queryVector, settings.HybridSearchSemanticFloorPercent, candidateLimit)
 		if err != nil {
 			return nil, err
 		}
@@ -272,7 +271,7 @@ func (s *Server) hybridTextCandidates(r *http.Request, withPrefix string, filter
 	return results, nil
 }
 
-func (s *Server) hybridSemanticCandidates(r *http.Request, withPrefix string, filters []string, filterArgs []any, queryVector []float32, candidateLimit int) ([]semanticSearchCandidate, error) {
+func (s *Server) hybridSemanticCandidates(r *http.Request, withPrefix string, filters []string, filterArgs []any, queryVector []float32, floorPercent int64, candidateLimit int) ([]semanticSearchCandidate, error) {
 	dimensions := len(queryVector)
 	if dimensions == 0 {
 		return []semanticSearchCandidate{}, nil
@@ -352,8 +351,9 @@ func (s *Server) hybridSemanticCandidates(r *http.Request, withPrefix string, fi
 		return semanticCandidateBetter(candidates[i], candidates[j])
 	})
 	minimum := bestScore * 0.6
-	if minimum < hybridSemanticFloor {
-		minimum = hybridSemanticFloor
+	absoluteFloor := float64(floorPercent) / 100
+	if minimum < absoluteFloor {
+		minimum = absoluteFloor
 	}
 	keep := 0
 	for keep < len(candidates) && candidates[keep].score >= minimum {

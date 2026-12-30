@@ -16,10 +16,14 @@ const defaultRelatedNotesLimit int64 = 6
 const settingRelatedNotesLimit = "related_notes_limit"
 const settingRelatedMinScorePercent = "related_min_score_percent"
 const settingRelatedScoreFloorPercent = "related_score_floor_percent"
+const settingHybridSearchSemanticFloorPercent = "hybrid_search_semantic_floor_percent"
 const defaultRelatedMinScorePercent int64 = 70
 const defaultRelatedScoreFloorPercent int64 = 30
 const minRelatedScoreFloorPercent int64 = 0
 const maxRelatedScoreFloorPercent int64 = 100
+const defaultHybridSearchSemanticFloorPercent int64 = 20
+const minHybridSearchSemanticFloorPercent int64 = 0
+const maxHybridSearchSemanticFloorPercent int64 = 100
 const minRelatedMinScorePercent int64 = 30
 const maxRelatedMinScorePercent int64 = 100
 const settingSearchTextWeight = "search_text_weight"
@@ -40,6 +44,7 @@ type appSettings struct {
 	MaxRelatedNotes              int64    `json:"maxRelatedNotes"`
 	RelatedMinScorePercent       int64    `json:"relatedMinScorePercent"`
 	RelatedScoreFloorPercent     int64    `json:"relatedScoreFloorPercent"`
+	HybridSearchSemanticFloorPercent int64 `json:"hybridSearchSemanticFloorPercent"`
 	UnloadSemanticWorkerWhenIdle bool     `json:"unloadSemanticWorkerWhenIdle"`
 	SearchTextWeight             int64    `json:"searchTextWeight"`
 	SearchSemanticWeight         int64    `json:"searchSemanticWeight"`
@@ -53,6 +58,7 @@ type settingsUpdate struct {
 	MaxRelatedNotes              *int64    `json:"maxRelatedNotes"`
 	RelatedMinScorePercent       *int64    `json:"relatedMinScorePercent"`
 	RelatedScoreFloorPercent     *int64    `json:"relatedScoreFloorPercent"`
+	HybridSearchSemanticFloorPercent *int64 `json:"hybridSearchSemanticFloorPercent"`
 	UnloadSemanticWorkerWhenIdle *bool     `json:"unloadSemanticWorkerWhenIdle"`
 	SearchTextWeight             *int64    `json:"searchTextWeight"`
 	SearchSemanticWeight         *int64    `json:"searchSemanticWeight"`
@@ -121,6 +127,21 @@ func storedRelatedScoreFloorPercent(ctx context.Context, db *sql.DB) (int64, err
 	return value, nil
 }
 
+func storedHybridSearchSemanticFloorPercent(ctx context.Context, db *sql.DB) (int64, error) {
+	var value int64
+	err := db.QueryRowContext(ctx, "SELECT value FROM app_settings WHERE key = ?", settingHybridSearchSemanticFloorPercent).Scan(&value)
+	if errors.Is(err, sql.ErrNoRows) {
+		return defaultHybridSearchSemanticFloorPercent, nil
+	}
+	if err != nil {
+		return 0, err
+	}
+	if value < minHybridSearchSemanticFloorPercent || value > maxHybridSearchSemanticFloorPercent {
+		return 0, errors.New("invalid stored hybrid semantic similarity floor")
+	}
+	return value, nil
+}
+
 func (s *Server) textNoteFontSize(r *http.Request) (int64, error) {
 	var value int64
 	err := s.db.QueryRowContext(r.Context(), "SELECT value FROM app_settings WHERE key = ?", settingTextNoteFontSize).Scan(&value)
@@ -183,6 +204,10 @@ func (s *Server) loadSettings(r *http.Request) (appSettings, error) {
 	if err != nil {
 		return appSettings{}, err
 	}
+	hybridSearchSemanticFloorPercent, err := storedHybridSearchSemanticFloorPercent(r.Context(), s.db)
+	if err != nil {
+		return appSettings{}, err
+	}
 	textWeight, err := storedWeight(s.db, settingSearchTextWeight, defaultSearchTextWeight)
 	if err != nil {
 		return appSettings{}, err
@@ -211,6 +236,7 @@ func (s *Server) loadSettings(r *http.Request) (appSettings, error) {
 		MaxRelatedNotes:              relatedLimit,
 		RelatedMinScorePercent:       relatedMinScorePercent,
 		RelatedScoreFloorPercent:     relatedScoreFloorPercent,
+		HybridSearchSemanticFloorPercent: hybridSearchSemanticFloorPercent,
 		UnloadSemanticWorkerWhenIdle: semantic.BoolSetting(s.db, semantic.SettingUnloadWorkerWhenIdle, true),
 		SearchTextWeight:             textWeight,
 		SearchSemanticWeight:         semanticWeight,
@@ -248,6 +274,10 @@ func (s *Server) updateSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	if update.RelatedScoreFloorPercent != nil && (*update.RelatedScoreFloorPercent < minRelatedScoreFloorPercent || *update.RelatedScoreFloorPercent > maxRelatedScoreFloorPercent) {
 		writeError(w, http.StatusBadRequest, "invalid_settings", "Absolute similarity floor must be between 0 and 100 percent")
+		return
+	}
+	if update.HybridSearchSemanticFloorPercent != nil && (*update.HybridSearchSemanticFloorPercent < minHybridSearchSemanticFloorPercent || *update.HybridSearchSemanticFloorPercent > maxHybridSearchSemanticFloorPercent) {
+		writeError(w, http.StatusBadRequest, "invalid_settings", "Hybrid semantic similarity floor must be between 0 and 100 percent")
 		return
 	}
 	if update.SearchTextWeight != nil && (*update.SearchTextWeight < 0 || *update.SearchTextWeight > 100) {
@@ -295,6 +325,9 @@ func (s *Server) updateSettings(w http.ResponseWriter, r *http.Request) {
 	if update.RelatedScoreFloorPercent != nil {
 		current.RelatedScoreFloorPercent = *update.RelatedScoreFloorPercent
 	}
+	if update.HybridSearchSemanticFloorPercent != nil {
+		current.HybridSearchSemanticFloorPercent = *update.HybridSearchSemanticFloorPercent
+	}
 	if update.UnloadSemanticWorkerWhenIdle != nil {
 		current.UnloadSemanticWorkerWhenIdle = *update.UnloadSemanticWorkerWhenIdle
 	}
@@ -326,6 +359,7 @@ func (s *Server) updateSettings(w http.ResponseWriter, r *http.Request) {
 		settingRelatedNotesLimit:             current.MaxRelatedNotes,
 		settingRelatedMinScorePercent:        current.RelatedMinScorePercent,
 		settingRelatedScoreFloorPercent:      current.RelatedScoreFloorPercent,
+		settingHybridSearchSemanticFloorPercent: current.HybridSearchSemanticFloorPercent,
 		semantic.SettingUnloadWorkerWhenIdle: boolToInt(current.UnloadSemanticWorkerWhenIdle),
 		settingSearchTextWeight:              current.SearchTextWeight,
 		settingSearchSemanticWeight:          current.SearchSemanticWeight,

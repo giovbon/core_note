@@ -20,6 +20,7 @@ const defaults: AppSettings = {
   maxRelatedNotes: 6,
   relatedMinScorePercent: 70,
   relatedScoreFloorPercent: 30,
+  hybridSearchSemanticFloorPercent: 20,
   unloadSemanticWorkerWhenIdle: true,
   searchTextWeight: 60,
   searchSemanticWeight: 40,
@@ -164,6 +165,25 @@ describe("SettingsDialog", () => {
     });
   });
 
+  it("persists the independent hybrid semantic search floor", async () => {
+    const root = await renderDialog();
+    await openSemanticsTab(root);
+
+    const slider = root.querySelector<HTMLInputElement>("#hybrid-search-semantic-floor-percent");
+    expect(slider).not.toBeNull();
+    expect(slider!.value).toBe("20");
+    expect(root.querySelector("label[for='hybrid-search-semantic-floor-percent']")?.textContent).toContain("20%");
+
+    slider!.value = "35";
+    slider!.dispatchEvent(new Event("change", { bubbles: true }));
+    await vi.waitFor(() => {
+      expect(api.updateSettings).toHaveBeenCalledWith({
+        ...defaults,
+        hybridSearchSemanticFloorPercent: 35,
+      });
+    });
+  });
+
   it("mantém o descarregamento por ociosidade ativo por padrão e permite desativar", async () => {
     const root = await renderDialog();
     await openSemanticsTab(root);
@@ -180,6 +200,7 @@ describe("SettingsDialog", () => {
         maxRelatedNotes: 6,
         relatedMinScorePercent: 70,
         relatedScoreFloorPercent: 30,
+        hybridSearchSemanticFloorPercent: 20,
         unloadSemanticWorkerWhenIdle: false,
         searchTextWeight: 60,
         searchSemanticWeight: 40,
@@ -196,6 +217,7 @@ describe("SettingsDialog", () => {
       maxRelatedNotes: 6,
       relatedMinScorePercent: 70,
       relatedScoreFloorPercent: 30,
+      hybridSearchSemanticFloorPercent: 20,
       unloadSemanticWorkerWhenIdle: false,
       searchTextWeight: 60,
       searchSemanticWeight: 40,
@@ -219,6 +241,7 @@ describe("SettingsDialog", () => {
         maxRelatedNotes: 6,
         relatedMinScorePercent: 70,
         relatedScoreFloorPercent: 30,
+        hybridSearchSemanticFloorPercent: 20,
         unloadSemanticWorkerWhenIdle: false,
         searchTextWeight: 60,
         searchSemanticWeight: 40,
@@ -242,6 +265,7 @@ describe("SettingsDialog", () => {
         maxRelatedNotes: 12,
         relatedMinScorePercent: 70,
         relatedScoreFloorPercent: 30,
+        hybridSearchSemanticFloorPercent: 20,
         unloadSemanticWorkerWhenIdle: true,
         searchTextWeight: 60,
         searchSemanticWeight: 40,
@@ -294,6 +318,7 @@ describe("SettingsDialog", () => {
       maxRelatedNotes: 6,
       relatedMinScorePercent: 70,
       relatedScoreFloorPercent: 30,
+      hybridSearchSemanticFloorPercent: 20,
       unloadSemanticWorkerWhenIdle: false,
       searchTextWeight: 60,
       searchSemanticWeight: 40,
