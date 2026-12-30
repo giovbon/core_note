@@ -467,7 +467,8 @@ mod tests {
             parse_request(r#"{"mode":"sparse_query","items":[{"id":"q","text":"ola"}]}"#).is_ok()
         );
         assert!(
-            parse_request(r#"{"mode":"sparse_document","items":[{"id":"n","text":"ola"}]}"#).is_ok()
+            parse_request(r#"{"mode":"sparse_document","items":[{"id":"n","text":"ola"}]}"#)
+                .is_ok()
         );
         assert!(parse_request(r#"{"mode":"unknown","items":[{"id":"n","text":"ola"}]}"#).is_err());
     }
