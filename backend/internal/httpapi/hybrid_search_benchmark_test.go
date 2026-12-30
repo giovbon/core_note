@@ -34,7 +34,7 @@ func BenchmarkHybridSearchCandidates(b *testing.B) {
 			request := httptest.NewRequest("GET", "/api/search/hybrid?q=needle", nil)
 			server := &Server{db: db}
 			settings := appSettings{SearchTextWeight: 60, SearchSemanticWeight: 40}
-			queryVector := make([]float32, semantic.Dimensions)
+			queryVector := make([]float32, testEmbeddingDimensions)
 			queryVector[0] = 1
 
 			b.ReportAllocs()
@@ -93,7 +93,7 @@ func newHybridSearchBenchmarkDB(b *testing.B, noteCount int) *sql.DB {
 	defer embeddingStmt.Close()
 
 	timestamp := "2026-01-01T00:00:00Z"
-	vector := make([]float32, semantic.Dimensions)
+	vector := make([]float32, testEmbeddingDimensions)
 	vector[0] = 1
 	encodedVector := semantic.EncodeVector(vector)
 	for index := 0; index < noteCount; index++ {
@@ -107,7 +107,7 @@ func newHybridSearchBenchmarkDB(b *testing.B, noteCount int) *sql.DB {
 			_ = db.Close()
 			b.Fatalf("insert benchmark note %d: %v", index, err)
 		}
-		if _, err := embeddingStmt.Exec(id, semantic.ModelID, semantic.Dimensions, encodedVector, timestamp, timestamp); err != nil {
+		if _, err := embeddingStmt.Exec(id, semantic.ModelID, testEmbeddingDimensions, encodedVector, timestamp, timestamp); err != nil {
 			_ = db.Close()
 			b.Fatalf("insert benchmark embedding %d: %v", index, err)
 		}

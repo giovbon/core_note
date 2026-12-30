@@ -35,7 +35,7 @@ func TestHybridSemanticCandidatesKeepsOnlyBestThousand(t *testing.T) {
 	defer embeddingStmt.Close()
 
 	const updatedAt = "2026-12-29T00:00:00Z"
-	queryVector := make([]float32, semantic.Dimensions)
+	queryVector := make([]float32, testEmbeddingDimensions)
 	queryVector[0] = 1
 	// This empty, unlabelled note has the strongest possible vector but must
 	// remain excluded, as it is by the previous semantic candidate path.
@@ -44,7 +44,7 @@ func TestHybridSemanticCandidatesKeepsOnlyBestThousand(t *testing.T) {
 		_ = tx.Rollback()
 		t.Fatal(err)
 	}
-	if _, err := embeddingStmt.Exec("empty-note", semantic.ModelID, semantic.Dimensions, emptyVector, updatedAt, updatedAt); err != nil {
+	if _, err := embeddingStmt.Exec("empty-note", semantic.ModelID, testEmbeddingDimensions, emptyVector, updatedAt, updatedAt); err != nil {
 		_ = tx.Rollback()
 		t.Fatal(err)
 	}
@@ -54,7 +54,7 @@ func TestHybridSemanticCandidatesKeepsOnlyBestThousand(t *testing.T) {
 		id := fmt.Sprintf("topk-%04d", index)
 		title := fmt.Sprintf("Note %04d", index)
 		content := "Body of " + title
-		vector := make([]float32, semantic.Dimensions)
+		vector := make([]float32, testEmbeddingDimensions)
 		vector[0] = 1
 		vector[1] = float32(index+1) / 1000
 		normalizedVector, ok := semantic.NormalizeVector(vector)
@@ -66,7 +66,7 @@ func TestHybridSemanticCandidatesKeepsOnlyBestThousand(t *testing.T) {
 			_ = tx.Rollback()
 			t.Fatalf("insert note %d: %v", index, err)
 		}
-		if _, err := embeddingStmt.Exec(id, semantic.ModelID, semantic.Dimensions, semantic.EncodeVector(normalizedVector), updatedAt, updatedAt); err != nil {
+		if _, err := embeddingStmt.Exec(id, semantic.ModelID, testEmbeddingDimensions, semantic.EncodeVector(normalizedVector), updatedAt, updatedAt); err != nil {
 			_ = tx.Rollback()
 			t.Fatalf("insert embedding %d: %v", index, err)
 		}
