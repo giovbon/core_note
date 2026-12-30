@@ -214,6 +214,25 @@ func countLogPrefix(entries []string, prefix string) int {
 	return count
 }
 
+func TestEmbedSparseQueryContextUsesSparseWorkerMode(t *testing.T) {
+	indexer := &Indexer{
+		workerPath: fakeWorkerScript(t, nil),
+		requestTimeout: 5 * time.Second,
+	}
+	t.Cleanup(indexer.disposeWorker)
+
+	terms, err := indexer.EmbedSparseQueryContext(context.Background(), "persistência de dados")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(terms) != 2 {
+		t.Fatalf("sparse query terms = %#v, want two terms", terms)
+	}
+	if terms[0] != (SparseTerm{ID: 2, Weight: 1.5}) || terms[1] != (SparseTerm{ID: 7, Weight: 0.75}) {
+		t.Fatalf("sparse query terms = %#v, unexpected IDs or weights", terms)
+	}
+}
+
 func TestWorkerProcessIsReusedAcrossBatches(t *testing.T) {
 	db := openIndexerTestDB(t)
 	first := noteSnapshot{ID: "note-a", Title: "Nota A", Type: "text", Content: "primeiro corpo", UpdatedAt: "2025-01-01"}
