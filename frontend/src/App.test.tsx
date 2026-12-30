@@ -126,6 +126,7 @@ function setupDefaults() {
   vi.mocked(api.settings).mockResolvedValue({
     maxAttachmentMiB: 16,
     maxRelatedNotes: 6,
+    relatedMinScorePercent: 70,
     unloadSemanticWorkerWhenIdle: true,
     searchTextWeight: 60,
     searchSemanticWeight: 40,
@@ -204,6 +205,7 @@ describe("App", () => {
     vi.mocked(api.settings).mockResolvedValue({
       maxAttachmentMiB: 16,
       maxRelatedNotes: 6,
+      relatedMinScorePercent: 70,
       unloadSemanticWorkerWhenIdle: true,
       searchTextWeight: 60,
       searchSemanticWeight: 40,
