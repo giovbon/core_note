@@ -65,12 +65,15 @@ func TestFakeEmbeddingWorkerProcess(t *testing.T) {
 		if len(strings.TrimSpace(string(line))) == 0 {
 			continue
 		}
-		appendLog("request")
-
 		var request workerRequest
 		if err := json.Unmarshal(line, &request); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(2)
+		}
+		appendLog("request " + request.Mode)
+		if os.Getenv("FAKE_WORKER_FAIL_SPARSE") == "1" && (request.Mode == "sparse_document" || request.Mode == "sparse_query") {
+			fmt.Fprintln(os.Stderr, "falha simulada do modelo esparso")
+			os.Exit(1)
 		}
 		response := workerResponse{Dimensions: testEmbeddingDimensions}
 		if request.Mode == "sparse_document" || request.Mode == "sparse_query" {
@@ -441,5 +444,78 @@ func TestIndexerCloseCancelsInFlightWorkerRequest(t *testing.T) {
 	case <-indexer.done:
 	default:
 		t.Fatal("indexer background loop is still running after Close returned")
+	}
+}
+
+
+func TestSparseWorkerFailureDoesNotBlockDenseIndex(t *testing.T) {
+	db := openIndexerTestDB(t)
+	note := noteSnapshot{
+		ID: "note-isolated", Title: "Nota de isolamento", Type: "text",
+		Content: "Conteúdo para testar o isolamento entre modelos.", UpdatedAt: "2026-12-30T00:00:00Z",
+	}
+	insertIndexerNote(t, db, note)
+
+	failedWorker := &Indexer{
+		db: db,
+		workerPath: fakeWorkerScript(t, map[string]string{
+			"FAKE_WORKER_FAIL_SPARSE": "1",
+		}),
+		requestTimeout: 5 * time.Second,
+	}
+	if err := failedWorker.processBatch([]noteSnapshot{note}); err == nil || !strings.Contains(err.Error(), "falha simulada do modelo esparso") {
+		t.Fatalf("processBatch error = %v, want simulated sparse-model failure", err)
+	}
+	_ = failedWorker.Close(context.Background())
+
+	var denseCount, sparseCount int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM note_embeddings WHERE note_id = ?`, note.ID).Scan(&denseCount); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.QueryRow(`SELECT COUNT(*) FROM note_sparse_documents WHERE note_id = ?`, note.ID).Scan(&sparseCount); err != nil {
+		t.Fatal(err)
+	}
+	if denseCount != 1 || sparseCount != 0 {
+		t.Fatalf("indexes after sparse failure = dense %d, sparse %d; want dense 1, sparse 0", denseCount, sparseCount)
+	}
+
+	pending, err := failedWorker.pendingBatch()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(pending) != 1 || pending[0].ID != note.ID {
+		t.Fatalf("pending notes after sparse failure = %#v, want only %s", pending, note.ID)
+	}
+
+	logPath := filepath.Join(t.TempDir(), "sparse-retry.log")
+	recovery := &Indexer{
+		db: db,
+		workerPath: fakeWorkerScript(t, map[string]string{
+			"FAKE_WORKER_LOG": logPath,
+		}),
+		requestTimeout: 5 * time.Second,
+	}
+	if err := recovery.processBatch(pending); err != nil {
+		t.Fatalf("retry sparse index without re-embedding dense note: %v", err)
+	}
+	_ = recovery.Close(context.Background())
+
+	requests := make([]string, 0)
+	for _, entry := range logEntries(t, logPath) {
+		if strings.HasPrefix(entry, "request ") {
+			requests = append(requests, entry)
+		}
+	}
+	if len(requests) != 1 || requests[0] != "request sparse_document" {
+		t.Fatalf("recovery worker requests = %v, want one sparse_document request", requests)
+	}
+	if err := db.QueryRow(`SELECT COUNT(*) FROM note_embeddings WHERE note_id = ?`, note.ID).Scan(&denseCount); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.QueryRow(`SELECT COUNT(*) FROM note_sparse_documents WHERE note_id = ?`, note.ID).Scan(&sparseCount); err != nil {
+		t.Fatal(err)
+	}
+	if denseCount != 1 || sparseCount != 1 {
+		t.Fatalf("indexes after recovery = dense %d, sparse %d; want 1 each", denseCount, sparseCount)
 	}
 }
