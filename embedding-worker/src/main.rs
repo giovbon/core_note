@@ -132,14 +132,19 @@ fn load_model() -> Result<LoadedModel> {
     if model.dim() == 0 {
         bail!("loaded model reports zero embedding dimensions");
     }
-    Ok(LoadedModel { id: model_id, model })
+    Ok(LoadedModel {
+        id: model_id,
+        model,
+    })
 }
 
 fn encode_request(request: Request, model: &mut Option<LoadedModel>) -> Result<Response> {
     if model.is_none() {
         *model = Some(load_model()?);
     }
-    let loaded = model.as_ref().context("embedding model was not initialized")?;
+    let loaded = model
+        .as_ref()
+        .context("embedding model was not initialized")?;
     let dimensions = loaded.model.dim();
     let texts: Vec<String> = request.items.iter().map(|item| item.text.clone()).collect();
     let embeddings = loaded.model.encode(&texts);

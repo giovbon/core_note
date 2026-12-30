@@ -575,6 +575,7 @@ func (i *Indexer) processBatchContext(ctx context.Context, notes []noteSnapshot)
 		}
 	}
 
+	embeddingDimensions := 0
 	byID := make(map[string][]float32, len(indexable))
 	if len(indexable) > 0 {
 		input := workerRequest{Items: make([]workerInput, 0, len(indexable))}
@@ -600,6 +601,7 @@ func (i *Indexer) processBatchContext(ctx context.Context, notes []noteSnapshot)
 			i.disposeWorker()
 			return fmt.Errorf("embedding worker returned incompatible model %q with %d dimensions", response.ModelID, response.Dimensions)
 		}
+		embeddingDimensions = response.Dimensions
 		if len(response.Items) != len(indexable) {
 			i.disposeWorker()
 			return fmt.Errorf("embedding worker returned %d vectors for %d notes", len(response.Items), len(indexable))
@@ -668,7 +670,7 @@ func (i *Indexer) processBatchContext(ctx context.Context, notes []noteSnapshot)
 				vector = excluded.vector,
 				note_updated_at = excluded.note_updated_at,
 				embedded_at = excluded.embedded_at
-		`, note.ID, ModelID, response.Dimensions, EncodeVector(vector), note.UpdatedAt, time.Now().UTC().Format(time.RFC3339Nano))
+		`, note.ID, ModelID, embeddingDimensions, EncodeVector(vector), note.UpdatedAt, time.Now().UTC().Format(time.RFC3339Nano))
 		if err != nil {
 			return fmt.Errorf("store embedding for note %s: %w", note.ID, err)
 		}
