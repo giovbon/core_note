@@ -25,10 +25,8 @@ interface InspectorProps {
   inheritedAttributeError: Accessor<string>;
   backlinks: Accessor<SearchResult[]>;
   backlinkError: Accessor<string>;
-  onRefreshBacklinks: () => void;
   outgoingLinks: Accessor<SearchResult[]>;
   outgoingLinkError: Accessor<string>;
-  onRefreshLinks: () => void;
   onClose: () => void;
 }
 
@@ -220,9 +218,6 @@ export default function Inspector(props: InspectorProps) {
             <div class="attributes-heading">
               <span>Backlinks</span>
               <span class="attribute-count">{props.backlinks().length}</span>
-              <button type="button" class="icon-button small" title="Atualizar backlinks" aria-label="Atualizar backlinks" onClick={props.onRefreshBacklinks}>
-                <Icon name="restore" size={13} />
-              </button>
             </div>
             <Show when={props.backlinkError()}><p class="attributes-empty">{props.backlinkError()}</p></Show>
             <Show when={props.backlinks().length > 0} fallback={<p class="attributes-empty">Nenhuma nota aponta para esta nota.</p>}>
@@ -243,9 +238,6 @@ export default function Inspector(props: InspectorProps) {
             <div class="attributes-heading">
               <span>Links de saída</span>
               <span class="attribute-count">{props.outgoingLinks().length}</span>
-              <button type="button" class="icon-button small" title="Atualizar links de saída" aria-label="Atualizar links de saída" onClick={props.onRefreshLinks}>
-                <Icon name="restore" size={13} />
-              </button>
             </div>
             <Show when={props.outgoingLinkError()}><p class="attributes-empty">{props.outgoingLinkError()}</p></Show>
             <Show when={props.outgoingLinks().length > 0} fallback={<p class="attributes-empty">Nenhum link de saída nesta nota.</p>}>

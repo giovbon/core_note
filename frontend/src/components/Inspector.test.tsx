@@ -54,8 +54,6 @@ describe("Inspector", () => {
     const onRemoveAttribute = vi.fn();
     const onOpenNote = vi.fn();
     const onAddSuggestedTag = vi.fn();
-    const onRefreshBacklinks = vi.fn();
-    const onRefreshLinks = vi.fn();
     const onClose = vi.fn();
     container = document.createElement("div");
     document.body.appendChild(container);
@@ -64,7 +62,7 @@ describe("Inspector", () => {
       attributeInheritable, setAttributeInheritable,
       onAddAttribute, onUpdateAttribute, onRemoveAttribute, recommendations, recommendationError, onOpenNote,
       onAddSuggestedTag, inheritedAttributes, inheritedAttributeError, backlinks, backlinkError,
-      onRefreshBacklinks, outgoingLinks, outgoingLinkError, onRefreshLinks, onClose,
+      outgoingLinks, outgoingLinkError, onClose,
     };
     dispose = render(() => <Inspector {...props} />, container!);
     return { root: container, onOpenNote, onAddSuggestedTag, onUpdateAttribute, onRemoveAttribute, onClose };
@@ -81,6 +79,8 @@ describe("Inspector", () => {
     expect(root.querySelector(".semantic-tag")?.textContent).toContain("área");
     expect(root.querySelector(".backlink-item")?.textContent).toContain("Nota que aponta aqui");
     expect(root.textContent).toContain("Links de saída");
+    expect(root.querySelector('[aria-label="Atualizar backlinks"]')).toBeNull();
+    expect(root.querySelector('[aria-label="Atualizar links de saída"]')).toBeNull();
   });
 
   it("encaminha ações de navegação, tags, edição, remoção e fechamento", async () => {

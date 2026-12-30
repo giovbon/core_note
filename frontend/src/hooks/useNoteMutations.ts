@@ -29,6 +29,7 @@ interface NoteMutationDependencies {
   setOutgoingLinkError: Setter<string>;
   setConflictRemote: Setter<Note | null>;
   setSaveState: Setter<NoteSaveState>;
+  refreshNoteLinks: (noteId: string) => void;
   flushPendingSave: () => Promise<boolean>;
   invalidateNoteSession: () => void;
   refreshTree: () => Promise<void>;
@@ -46,7 +47,7 @@ export function createNoteMutations(deps: NoteMutationDependencies) {
     treeCollections, rootNodes, setSelectedAttachment, setChildOrderRevision, setMessage,
     setNote, setShowFloatingDetails, setSelectedId, setTitle, setContent, setRichDocument,
     setAttributes, setInheritedAttributes, setBacklinks, setOutgoingLinks, setOutgoingLinkError,
-    setConflictRemote, setSaveState, flushPendingSave, invalidateNoteSession,
+    setConflictRemote, setSaveState, flushPendingSave, invalidateNoteSession, refreshNoteLinks,
     refreshTree, loadTreeAttachments, loadTreePage, treeKey, expandBranchesForNote,
     loadInheritedAttributes, noteTitleById,
   } = deps;
@@ -92,6 +93,8 @@ export function createNoteMutations(deps: NoteMutationDependencies) {
         setOutgoingLinkError("");
         setConflictRemote(null);
         setSaveState("saved");
+      } else if (openNoteId) {
+        refreshNoteLinks(openNoteId);
       }
       setMessage("“" + noteTitle + "” e suas subnotas foram movidas para o Limbo");
     } catch (error) {
@@ -108,6 +111,8 @@ export function createNoteMutations(deps: NoteMutationDependencies) {
       loadTreeAttachments(null),
       ...attachmentParents.map((parentId) => loadTreeAttachments(parentId)),
     ]);
+    const currentId = selectedId();
+    if (currentId) refreshNoteLinks(currentId);
     if (includeDescendants) {
       setMessage(restored > 1
         ? restored + " notas e sua hierarquia foram restauradas"

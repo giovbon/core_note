@@ -148,6 +148,26 @@ export default function App(props: { onLogout?: () => void } = {}) {
   const [outgoingLinks, setOutgoingLinks] = createSignal<SearchResult[]>([]);
   const [outgoingLinkError, setOutgoingLinkError] = createSignal("");
   const [attachmentBusy, setAttachmentBusy] = createSignal(false);
+  let noteLinksRequest = 0;
+
+  function refreshNoteLinks(id: string) {
+    const request = ++noteLinksRequest;
+    void Promise.allSettled([api.backlinks(id), api.links(id)]).then(([backlinksResult, linksResult]) => {
+      if (request !== noteLinksRequest || selectedId() !== id) return;
+      if (backlinksResult.status === "fulfilled") {
+        setBacklinks(backlinksResult.value);
+        setBacklinkError("");
+      } else {
+        setBacklinkError(backlinksResult.reason instanceof Error ? backlinksResult.reason.message : "Falha ao carregar backlinks");
+      }
+      if (linksResult.status === "fulfilled") {
+        setOutgoingLinks(linksResult.value);
+        setOutgoingLinkError("");
+      } else {
+        setOutgoingLinkError(linksResult.reason instanceof Error ? linksResult.reason.message : "Falha ao carregar links de saída");
+      }
+    });
+  }
   const {
     attributes, setAttributes, inheritedAttributes, setInheritedAttributes,
     inheritedAttributeError, setInheritedAttributeError,
@@ -160,7 +180,7 @@ export default function App(props: { onLogout?: () => void } = {}) {
     note, setNote, title, setTitle, content, setContent, richDocument, setRichDocument,
     selectedId, saveState, setSaveState, setMessage, setTitleOverrides,
     conflictRemote, setConflictRemote, setDrawingRevision, sidebarMode,
-    scheduleNoteRecommendationsRefresh, cancelNoteRecommendationsRefresh, loadTasks,
+    scheduleNoteRecommendationsRefresh, cancelNoteRecommendationsRefresh, refreshNoteLinks, loadTasks,
   });
   const {
     cancelAutoSaveTimer, scheduleAutoSave, markDirty, updateTitle, noteUpdatedAt,
@@ -180,11 +200,11 @@ export default function App(props: { onLogout?: () => void } = {}) {
     setInheritedAttributes, setInheritedAttributeError, setBacklinks, setBacklinkError,
     setOutgoingLinks, setOutgoingLinkError, setConflictRemote, setSaveState,
     setBusy, setChildOrderRevision, setTitleOverrides,
-    loadNoteRecommendations, invalidateNoteRecommendations,
+    loadNoteRecommendations, invalidateNoteRecommendations, refreshNoteLinks,
     initialInspectorOpen: (id: string) => initialStoredBoolean(`notes-core.inspector-open.${id}`),
   });
   const {
-    loadInheritedAttributes, loadBacklinks, loadLinks, revealNote,
+    loadInheritedAttributes, revealNote,
     openNote, openAttachment, createNote, createNoteFromLink, saveNote,
   } = navigation;
 
@@ -270,7 +290,7 @@ export default function App(props: { onLogout?: () => void } = {}) {
     treeCollections, rootNodes, setSelectedAttachment, setChildOrderRevision, setMessage,
     setNote, setShowFloatingDetails, setSelectedId, setTitle, setContent, setRichDocument,
     setAttributes, setInheritedAttributes, setBacklinks, setOutgoingLinks, setOutgoingLinkError,
-    setConflictRemote, setSaveState, flushPendingSave, invalidateNoteSession,
+    setConflictRemote, setSaveState, flushPendingSave, invalidateNoteSession, refreshNoteLinks,
     refreshTree, loadTreeAttachments, loadTreePage, treeKey, expandBranchesForNote,
     loadInheritedAttributes, noteTitleById,
   });
@@ -636,10 +656,8 @@ export default function App(props: { onLogout?: () => void } = {}) {
             inheritedAttributeError={inheritedAttributeError}
             backlinks={backlinks}
             backlinkError={backlinkError}
-            onRefreshBacklinks={() => { const id = selectedId(); if (id) void loadBacklinks(id); }}
             outgoingLinks={outgoingLinks}
             outgoingLinkError={outgoingLinkError}
-            onRefreshLinks={() => { const id = selectedId(); if (id) void loadLinks(id); }}
             onClose={() => {
               setInspectorOpen(false);
               const id = selectedId();

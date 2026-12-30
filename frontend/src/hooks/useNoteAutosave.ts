@@ -23,6 +23,7 @@ interface NoteAutosaveDependencies {
   sidebarMode: Accessor<"notes" | "search" | "tasks" | "limbo">;
   scheduleNoteRecommendationsRefresh: (id: string) => void;
   cancelNoteRecommendationsRefresh: () => void;
+  refreshNoteLinks: (id: string) => void;
   loadTasks: () => void | Promise<void>;
 }
 
@@ -31,7 +32,7 @@ export function createNoteAutosave(deps: NoteAutosaveDependencies) {
     note, setNote, title, setTitle, content, setContent, richDocument, setRichDocument,
     selectedId, saveState, setSaveState, setMessage, setTitleOverrides,
     conflictRemote, setConflictRemote, setDrawingRevision, sidebarMode,
-    scheduleNoteRecommendationsRefresh, cancelNoteRecommendationsRefresh, loadTasks,
+    scheduleNoteRecommendationsRefresh, cancelNoteRecommendationsRefresh, refreshNoteLinks, loadTasks,
   } = deps;
   let debounceTimer: number | undefined;
   let activeSave: Promise<void> | null = null;
@@ -106,6 +107,7 @@ export function createNoteAutosave(deps: NoteAutosaveDependencies) {
             setSaveState("saved");
             setMessage("");
             scheduleNoteRecommendationsRefresh(saved.id);
+            refreshNoteLinks(saved.id);
           } else {
             setSaveState("dirty");
           }

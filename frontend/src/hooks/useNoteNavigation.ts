@@ -47,6 +47,7 @@ interface NoteNavigationDependencies {
   setBacklinkError: Setter<string>;
   setOutgoingLinks: Setter<SearchResult[]>;
   setOutgoingLinkError: Setter<string>;
+  refreshNoteLinks: (id: string) => void;
   setConflictRemote: Setter<Note | null>;
   setSaveState: Setter<NoteSaveState>;
   setBusy: Setter<boolean>;
@@ -68,7 +69,7 @@ export function createNoteNavigation(deps: NoteNavigationDependencies) {
     setSelectedAttachment, setRenamingAttachment, setImageViewerOpen,
     setNote, setTitle, setContent, setRichDocument, setAttributes,
     setInheritedAttributes, setInheritedAttributeError, setBacklinks, setBacklinkError,
-    setOutgoingLinks, setOutgoingLinkError, setConflictRemote, setSaveState,
+    setOutgoingLinks, setOutgoingLinkError, refreshNoteLinks, setConflictRemote, setSaveState,
     setBusy, setChildOrderRevision, setTitleOverrides,
     loadNoteRecommendations, invalidateNoteRecommendations, initialInspectorOpen,
   } = deps;
@@ -85,24 +86,6 @@ export function createNoteNavigation(deps: NoteNavigationDependencies) {
       if (selectedId() === id) {
         setInheritedAttributeError(error instanceof Error ? error.message : "Falha ao carregar atributos herdados");
       }
-    }
-  }
-
-  async function loadBacklinks(id: string) {
-    try {
-      const items = await api.backlinks(id);
-      if (selectedId() === id) { setBacklinks(items); setBacklinkError(""); }
-    } catch (error) {
-      if (selectedId() === id) setBacklinkError(error instanceof Error ? error.message : "Falha ao carregar backlinks");
-    }
-  }
-
-  async function loadLinks(id: string) {
-    try {
-      const items = await api.links(id);
-      if (selectedId() === id) { setOutgoingLinks(items); setOutgoingLinkError(""); }
-    } catch (error) {
-      if (selectedId() === id) setOutgoingLinkError(error instanceof Error ? error.message : "Falha ao carregar links de saída");
     }
   }
 
@@ -159,6 +142,7 @@ export function createNoteNavigation(deps: NoteNavigationDependencies) {
     if (!options?.preserveSidebar) setSidebarMode("notes");
     if (id === selectedId() && !selectedAttachment()) {
       const request = ++openRequest;
+      refreshNoteLinks(id);
       setTaskReveal(options?.preserveSidebar ? options.reveal ?? null : null);
       await revealNote(id, request, branchId);
       closeMobileSidebar();
@@ -196,8 +180,7 @@ export function createNoteNavigation(deps: NoteNavigationDependencies) {
       setBacklinkError("");
       setOutgoingLinks([]);
       setOutgoingLinkError("");
-      void loadBacklinks(id);
-      void loadLinks(id);
+      refreshNoteLinks(id);
       void loadTreeAttachments(id);
       setConflictRemote(null);
       setSaveState("saved");
@@ -302,7 +285,7 @@ export function createNoteNavigation(deps: NoteNavigationDependencies) {
 
 
   return {
-    loadInheritedAttributes, loadBacklinks, loadLinks, revealNote,
+    loadInheritedAttributes, revealNote,
     openNote, openAttachment, createNote, createNoteFromLink, saveNote,
   };
 }
