@@ -48,14 +48,14 @@ export default function WebCaptureDialog(props: { onClose: () => void; onCapture
       const payload = await response.json();
       if (!response.ok) throw new Error(payload.error?.message || "Não foi possível acessar a página");
       const { extract } = await import("webxtract");
-      const article = await extract(payload.html, { url: payload.url, formats: ["markdown"] });
+      const article = await extract(payload.html, { url: payload.url, formats: ["markdown"], frontmatter: false });
       if (!article.markdown?.trim()) throw new Error("Nenhum conteúdo foi extraído desta página");
       const title = article.title?.trim() || new URL(payload.url).hostname;
 
       setBusyLabel("Analisando página...");
       let nextSuggestions = unavailableSuggestions();
       try {
-        nextSuggestions = await api.captureSuggestions({ title, document: markdownDocument(article.markdown, payload.url, title) });
+        nextSuggestions = await api.captureSuggestions({ title, document: markdownDocument(article.markdown, payload.url, { sourceLine: true }) });
       } catch (e) {
         console.error("Falha ao buscar sugestões para a captura", e);
       }
@@ -87,7 +87,7 @@ export default function WebCaptureDialog(props: { onClose: () => void; onCapture
       const chosen = suggestions().suggestedTags.filter((tag) => selectedTags().has(tagKey(tag)));
       const note = await api.createNote({
         title: current.title, type: "text", parentId,
-        document: markdownDocument(current.markdown, current.url, current.title),
+        document: markdownDocument(current.markdown, current.url, { sourceLine: true }),
         tags: chosen.map(tag => tagText(tag.name, tag.value)),
       });
       setBusy(false);

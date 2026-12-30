@@ -310,7 +310,8 @@ func TestNoteRecommendationsIgnoreWeakBestMatch(t *testing.T) {
 	currentVector := make([]float32, testEmbeddingDimensions)
 	otherVector := make([]float32, testEmbeddingDimensions)
 	currentVector[0] = 1
-	otherVector[0], otherVector[1] = 0.1, 0.99
+	// Above the old 0.2 floor, but below the calibrated Pititinga floor.
+	otherVector[0], otherVector[1] = 0.25, 0.968
 	response := doJSONRequest(t, handler, http.MethodPost, "/api/notes/"+other.ID+"/attributes", map[string]any{
 		"name": "assunto-fraco", "value": "",
 	})

@@ -201,7 +201,23 @@ type captureDestinationScore struct {
 	noteID    string
 	title     string
 	score     float64
+	scoreSum  float64
 	noteCount int
+}
+
+func (entry *captureDestinationScore) add(score float64) {
+	if score > entry.score {
+		entry.score = score
+	}
+	entry.scoreSum += score
+	entry.noteCount++
+}
+
+func (entry captureDestinationScore) averageScore() float64 {
+	if entry.noteCount == 0 {
+		return 0
+	}
+	return entry.scoreSum / float64(entry.noteCount)
 }
 
 // captureDestinations maps semantically similar notes to their immediate
@@ -249,8 +265,7 @@ func (s *Server) captureDestinations(ctx context.Context, similar []scoredRelate
 			entry = &captureDestinationScore{noteID: parentID, title: parentTitle}
 			byID[parentID] = entry
 		}
-		entry.score += score
-		entry.noteCount++
+		entry.add(score)
 	}
 	if err := rows.Err(); err != nil {
 		rows.Close()
@@ -308,8 +323,7 @@ func (s *Server) captureDestinations(ctx context.Context, similar []scoredRelate
 				entry = &captureDestinationScore{noteID: id, title: title}
 				byID[id] = entry
 			}
-			entry.score += item.score / float64(uint64(1)<<(depth-1))
-			entry.noteCount++
+			entry.add(item.score / float64(uint64(1)<<(depth-1)))
 		}
 		if err := ancestors.Err(); err != nil {
 			ancestors.Close()
@@ -325,6 +339,9 @@ func (s *Server) captureDestinations(ctx context.Context, similar []scoredRelate
 	sort.Slice(ranked, func(i, j int) bool {
 		if ranked[i].score != ranked[j].score {
 			return ranked[i].score > ranked[j].score
+		}
+		if ranked[i].averageScore() != ranked[j].averageScore() {
+			return ranked[i].averageScore() > ranked[j].averageScore()
 		}
 		if ranked[i].noteCount != ranked[j].noteCount {
 			return ranked[i].noteCount > ranked[j].noteCount

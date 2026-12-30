@@ -14,9 +14,10 @@ import (
 const (
 	tagSuggestionLimit  = 5
 	tagSourceNotesLimit = 10
-	// The embedding model gives weakly positive scores even to unrelated
-	// notes, so related notes and their tags need a meaningful cutoff.
-	relatedMinScore        = 0.2
+	// Model2Vec/Pititinga gives weakly positive scores even to unrelated notes.
+	// Compact embeddings keep real matches well above this floor while lexical
+	// neighbors (for example clima/climatização) stay below it.
+	relatedMinScore        = 0.3
 	tagSourceMinScoreRatio = 0.6
 )
 

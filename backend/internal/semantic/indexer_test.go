@@ -56,7 +56,7 @@ func TestEmbeddingTextPrioritizesNoteTitle(t *testing.T) {
 		Title: "Docker volumes", Type: "text",
 		Content: "Volumes persist data outside the container.",
 	})
-	want := "Título: Docker volumes\nTipo: text\n\nConteúdo:\nVolumes persist data outside the container."
+	want := "Docker volumes\n\nVolumes persist data outside the container."
 	if text != want {
 		t.Fatalf("unexpected embedding text: %q", text)
 	}
@@ -70,7 +70,7 @@ func TestEmbeddingTextIncludesLocalLabels(t *testing.T) {
 			{Name: "status", Value: "ativo"},
 		},
 	})
-	want := "Título: Containers\nTipo: text\n\nMetadados:\n- assunto: infraestrutura\n- status: ativo\n\nConteúdo:\nDocker isolates processes."
+	want := "Containers\n- assunto: infraestrutura\n- status: ativo\n\nDocker isolates processes."
 	if text != want {
 		t.Fatalf("unexpected embedding text: %q", text)
 	}
@@ -93,6 +93,28 @@ func TestEmbeddingTextBoundsMetadataWithoutDroppingBody(t *testing.T) {
 	}
 	if !strings.Contains(text, "O corpo deve continuar presente.") {
 		t.Fatal("large metadata crowded the note body out of the embedding input")
+	}
+}
+
+func TestEmbeddingTextStripsCapturedFrontmatterAndPageNoise(t *testing.T) {
+	longParagraph := strings.Repeat("texto relevante sobre clima e previsão do tempo. ", 40)
+	content := "---\ntitle: \"Notícia\"\nsource: \"https://example.com/noticia\"\ncaptured_at: \"2026-12-30T03:00:00Z\"\n---\n\n" +
+		"Legenda da foto — Foto: Agência/Divulgação\n\n" +
+		"![Imagem](https://example.com/foto.jpg)\n\n" +
+		"[Adicionar](https://example.com/adicionar)\n\n" +
+		"Fonte: https://example.com/noticia\n\n" +
+		"**Resumo** da [matéria](https://example.com/noticia). " + longParagraph
+	text := embeddingText(noteSnapshot{Title: "Ciclone no Sul", Type: "text", Content: content})
+	for _, forbidden := range []string{"---", "captured_at", "source:", "foto.jpg", "Foto:", "Adicionar", "Fonte:", "https://", "[", "](", "**"} {
+		if strings.Contains(text, forbidden) {
+			t.Fatalf("embedding text contains %q: %q", forbidden, text)
+		}
+	}
+	if !strings.HasPrefix(text, "Ciclone no Sul\n\nResumo da matéria.") {
+		t.Fatalf("embedding text did not keep title and lead: %q", text)
+	}
+	if len(text) > len("Ciclone no Sul")+2+maxEmbeddingBodyBytes {
+		t.Fatalf("embedding text has %d bytes, want compact body <= %d", len(text), maxEmbeddingBodyBytes)
 	}
 }
 

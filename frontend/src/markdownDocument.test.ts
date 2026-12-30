@@ -39,4 +39,22 @@ describe("markdownDocument", () => {
       },
     ]);
   });
+
+  it("includes the capture source URL without YAML frontmatter", () => {
+    const document = markdownDocument("# Título\n\nConteúdo", "https://exemplo.com/artigo", { sourceLine: true });
+    expect(document.content?.[0]).toEqual({
+      type: "paragraph",
+      content: [
+        { type: "text", text: "Fonte: " },
+        {
+          type: "text",
+          text: "https://exemplo.com/artigo",
+          marks: [{ type: "link", attrs: { href: "https://exemplo.com/artigo" } }],
+        },
+      ],
+    });
+    expect(document.content?.[1]?.type).toBe("heading");
+    expect(JSON.stringify(document)).not.toContain("---");
+    expect(JSON.stringify(document)).not.toContain("captured_at");
+  });
 });

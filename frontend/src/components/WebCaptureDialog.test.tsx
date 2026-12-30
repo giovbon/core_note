@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render } from "@solidjs/web";
+import { extract } from "webxtract";
 import { api, type Attribute, type Note } from "../api";
 import WebCaptureDialog from "./WebCaptureDialog";
 
@@ -55,6 +56,7 @@ describe("WebCaptureDialog", () => {
 
   beforeEach(() => {
     vi.restoreAllMocks();
+    vi.mocked(extract).mockClear();
     vi.spyOn(api, "tree").mockResolvedValue([]);
     vi.spyOn(api, "createNote").mockResolvedValue(capturedNote);
     vi.spyOn(api, "captureSuggestions").mockResolvedValue({
@@ -98,10 +100,17 @@ describe("WebCaptureDialog", () => {
     expect(container.textContent).toContain("Artigo capturado");
     expect(container.textContent).toContain("Raiz");
     expect(container.textContent).not.toContain("jornal/");
+    expect(extract).toHaveBeenCalledWith("<html></html>", {
+      url: "https://exemplo.com/artigo",
+      formats: ["markdown"],
+      frontmatter: false,
+    });
     expect(api.captureSuggestions).toHaveBeenCalledWith({
       title: "Artigo capturado",
       document: expect.objectContaining({ type: "doc" }),
     });
+    expect(JSON.stringify(vi.mocked(api.captureSuggestions).mock.calls[0][0].document)).not.toContain("captured_at");
+    expect(JSON.stringify(vi.mocked(api.captureSuggestions).mock.calls[0][0].document)).toContain("https://exemplo.com/artigo");
 
     submitReview(container);
 
@@ -110,6 +119,8 @@ describe("WebCaptureDialog", () => {
     const createNote = vi.mocked(api.createNote);
     expect(createNote).toHaveBeenCalledTimes(1);
     expect(createNote.mock.calls[0][0]).toMatchObject({ title: "Artigo capturado", parentId: null });
+    expect(JSON.stringify(createNote.mock.calls[0][0].document)).toContain("Fonte: ");
+    expect(JSON.stringify(createNote.mock.calls[0][0].document)).toContain("https://exemplo.com/artigo");
   });
 
   it("permite escolher uma pasta sugerida e aplicar tags", async () => {

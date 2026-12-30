@@ -3,7 +3,7 @@ import type { ProseMirrorDocument, ProseMirrorNode, ProseMirrorMark } from "./ap
 
 type Md = { type: string; value?: string; url?: string; alt?: string | null; depth?: number; ordered?: boolean; start?: number | null; lang?: string | null; children?: Md[] };
 
-export function markdownDocument(markdown: string, source: string, title?: string): ProseMirrorDocument {
+export function markdownDocument(markdown: string, source: string, options?: { sourceLine?: boolean }): ProseMirrorDocument {
   const safeUrl = (url: string | undefined) => {
     if (!url) return "";
     try { const u = new URL(url, source); return /^https?:$/.test(u.protocol) ? u.href : ""; } catch { return ""; }
@@ -85,9 +85,17 @@ export function markdownDocument(markdown: string, source: string, title?: strin
     } else pending.push(line);
   }
   flush();
-  if (title !== undefined) {
-    const frontmatter = ["---", "title: " + JSON.stringify(title), "source: " + JSON.stringify(source), "captured_at: " + JSON.stringify(new Date().toISOString()), "---"].join("\n");
-    content.unshift({ type: "codeBlock", attrs: { language: "yaml" }, content: [{ type: "text", text: frontmatter }] });
+  if (options?.sourceLine) {
+    const href = safeUrl(source);
+    if (href) {
+      content.unshift({
+        type: "paragraph",
+        content: [
+          { type: "text", text: "Fonte: " },
+          { type: "text", text: href, marks: [{ type: "link", attrs: { href } }] },
+        ],
+      });
+    }
   }
   return { type: "doc", content: content.length ? content : [{ type: "paragraph" }] };
 }

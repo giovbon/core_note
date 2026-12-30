@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log/slog"
 	"math"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -17,7 +18,8 @@ import (
 const (
 	batchSize                 = 12
 	maxInputBytes             = 16 * 1024
-	maxEmbeddingMetadataBytes = 2 * 1024
+	maxEmbeddingMetadataBytes = 512
+	maxEmbeddingBodyBytes     = 600
 	workerTimeout             = 10 * time.Minute
 	retryDelay                = 20 * time.Second
 	idlePollInterval          = 30 * time.Second
@@ -707,20 +709,17 @@ func noteBody(noteType, content string) string {
 }
 
 // TextForEmbedding builds the embedding input for an unsaved note so ad-hoc
-// suggestions use the same title/type/metadata/content layout as indexed notes.
+// suggestions use the same compact title/metadata/lead layout as indexed notes.
 func TextForEmbedding(title, noteType, content string, attributes []NoteAttribute) string {
 	return embeddingText(noteSnapshot{Title: title, Type: noteType, Content: content, Attributes: attributes})
 }
 
 func embeddingText(note noteSnapshot) string {
 	var builder strings.Builder
-	builder.WriteString("Título: ")
 	builder.WriteString(strings.TrimSpace(note.Title))
-	builder.WriteString("\nTipo: ")
-	builder.WriteString(strings.TrimSpace(note.Type))
 
-	// Keep labels useful without letting a large metadata set crowd the
-	// actual note text out of the model's fixed input window.
+	// Keep labels useful without letting large metadata sets or long pages
+	// dominate the model's averaged token representation.
 	var metadata strings.Builder
 	for _, attribute := range note.Attributes {
 		name := strings.TrimSpace(attribute.Name)
@@ -728,7 +727,10 @@ func embeddingText(note noteSnapshot) string {
 		if name == "" && value == "" {
 			continue
 		}
-		metadata.WriteString("\n- ")
+		if metadata.Len() > 0 {
+			metadata.WriteString("\n")
+		}
+		metadata.WriteString("- ")
 		metadata.WriteString(name)
 		if value != "" {
 			metadata.WriteString(": ")
@@ -736,15 +738,43 @@ func embeddingText(note noteSnapshot) string {
 		}
 	}
 	if metadata.Len() > 0 {
-		builder.WriteString("\n\nMetadados:")
+		if builder.Len() > 0 {
+			builder.WriteString("\n")
+		}
 		builder.WriteString(truncateUTF8(metadata.String(), maxEmbeddingMetadataBytes))
 	}
 
-	if body := noteBody(note.Type, note.Content); body != "" {
-		builder.WriteString("\n\nConteúdo:\n")
+	if body := compactEmbeddingBody(noteBody(note.Type, note.Content)); body != "" {
+		if builder.Len() > 0 {
+			builder.WriteString("\n\n")
+		}
 		builder.WriteString(body)
 	}
 	return truncateUTF8(builder.String(), maxInputBytes)
+}
+
+var (
+	captureFrontmatterPattern = regexp.MustCompile(`(?s)^\x{feff}?\s*---\r?\n.*?\r?\n---[ \t]*(?:\r?\n|$)`)
+	markdownImagePattern      = regexp.MustCompile(`!\[[^\]]*\]\([^)]*\)`)
+	captionLinePattern        = regexp.MustCompile(`(?im)^.*\b(?:foto|imagem|crédito|legenda)\s*:.*$`)
+	linkOnlyLinePattern       = regexp.MustCompile(`(?m)^\s*\[[^\]]*\]\([^)]*\)\s*$`)
+	sourceLinePattern         = regexp.MustCompile(`(?im)^\s*(?:fonte|origem|url)\s*:\s*\S+\s*$`)
+	markdownLinkPattern       = regexp.MustCompile(`\[([^\]]+)\]\([^)]*\)`)
+)
+
+// compactEmbeddingBody removes captured metadata and page noise and keeps only
+// the lead of long notes. Model2Vec averages every token, so a full long page
+// would otherwise collapse into its centroid and drift toward unrelated notes.
+func compactEmbeddingBody(body string) string {
+	body = captureFrontmatterPattern.ReplaceAllString(body, "")
+	body = markdownImagePattern.ReplaceAllString(body, " ")
+	body = captionLinePattern.ReplaceAllString(body, "")
+	body = linkOnlyLinePattern.ReplaceAllString(body, "")
+	body = sourceLinePattern.ReplaceAllString(body, "")
+	body = markdownLinkPattern.ReplaceAllString(body, "$1")
+	body = strings.NewReplacer("**", "", "__", "", "`", "").Replace(body)
+	body = strings.Join(strings.Fields(body), " ")
+	return truncateUTF8(body, maxEmbeddingBodyBytes)
 }
 
 func truncateUTF8(value string, maxBytes int) string {

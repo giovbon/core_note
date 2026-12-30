@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"path/filepath"
 	"testing"
@@ -197,6 +198,53 @@ func TestCaptureSuggestionsUsesConfiguredRelatedSimilarityPercent(t *testing.T) 
 	}
 	if len(destinations) != 1 || destinations[0].NoteID != strongFolder.ID {
 		t.Fatalf("capture destinations = %#v, want only the strongest destination with 90%% cutoff", destinations)
+	}
+}
+
+func TestCaptureSuggestionsRankByBestMatchInsteadOfSummingWeakMatches(t *testing.T) {
+	db, err := database.Open(filepath.Join(t.TempDir(), "capture-destination-ranking.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	handler := New(db, nil)
+	defer func() { _ = handler.Close(context.Background()) }()
+
+	noisyFolder := createTestNote(t, handler, "Pasta com vários acertos fracos", nil)
+	strongFolder := createTestNote(t, handler, "Pasta com um acerto forte", nil)
+
+	for index := 0; index < 3; index++ {
+		child := createTestNote(t, handler, fmt.Sprintf("Nota fraca %d", index), &noisyFolder.ID)
+		if _, err := db.Exec("UPDATE notes SET content = ? WHERE id = ?", "Conteúdo suficientemente descritivo para indexação semântica.", child.ID); err != nil {
+			t.Fatal(err)
+		}
+		vector := make([]float32, testEmbeddingDimensions)
+		vector[0], vector[1] = 0.5, 0.8660254
+		insertTestEmbedding(t, db, child, vector)
+	}
+
+	strong := createTestNote(t, handler, "Nota forte", &strongFolder.ID)
+	if _, err := db.Exec("UPDATE notes SET content = ? WHERE id = ?", "Conteúdo suficientemente descritivo para indexação semântica.", strong.ID); err != nil {
+		t.Fatal(err)
+	}
+	strongVector := make([]float32, testEmbeddingDimensions)
+	strongVector[0], strongVector[1] = 0.7, 0.7141428
+	insertTestEmbedding(t, db, strong, strongVector)
+
+	query := make([]float32, testEmbeddingDimensions)
+	query[0] = 1
+	destinations, _, err := handler.server.captureSuggestionsForVector(context.Background(), query)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(destinations) != 2 {
+		t.Fatalf("destinations = %#v, want strong folder first and noisy folder second", destinations)
+	}
+	if destinations[0].NoteID != strongFolder.ID {
+		t.Fatalf("destinations = %#v, want strong single-match folder first (old sum ranking would pick noisy folder)", destinations)
+	}
+	if destinations[1].NoteID != noisyFolder.ID || destinations[1].NoteCount != 3 {
+		t.Fatalf("second destination = %#v, want noisy folder with 3 similar notes", destinations[1])
 	}
 }
 
