@@ -209,3 +209,54 @@ func TestIsJournalDatePathRecognizesPartialHierarchyOnly(t *testing.T) {
 		})
 	}
 }
+
+
+func TestCaptureSuggestionsKeepRelevantEmptyJournalParentHierarchy(t *testing.T) {
+	db, err := database.Open(filepath.Join(t.TempDir(), "capture-empty-journal-parent.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	handler := New(db, nil)
+	defer func() { _ = handler.Close(context.Background()) }()
+
+	journal := createTestNote(t, handler, "jornal", nil)
+	year := createTestNote(t, handler, "2026", &journal.ID)
+	month := createTestNote(t, handler, "12", &year.ID)
+	mameluco := createTestNote(t, handler, "mameluco", &month.ID)
+
+	// The date hierarchy nodes are empty containers. They remain valid filing
+	// destinations only when a similar, contentful note is directly inside.
+	if _, err := db.Exec(`UPDATE notes SET content = '' WHERE id IN (?, ?, ?)`,
+		journal.ID, year.ID, month.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	vector := make([]float32, semantic.Dimensions)
+	vector[0] = 1
+	insertTestEmbedding(t, db, mameluco, vector)
+
+	destinations, _, err := handler.server.captureSuggestionsForVector(context.Background(), vector)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(destinations) != 1 {
+		t.Fatalf("destinations = %#v, want the immediate parent folder only", destinations)
+	}
+	got := destinations[0]
+	if got.NoteID != month.ID || got.Title != "12" {
+		t.Fatalf("destination = %#v, want month folder 12", got)
+	}
+	wantPath := []string{"jornal", "2026", "12"}
+	if len(got.Path) != len(wantPath) {
+		t.Fatalf("destination path = %#v, want %v", got.Path, wantPath)
+	}
+	for i := range wantPath {
+		if got.Path[i] != wantPath[i] {
+			t.Fatalf("destination path = %#v, want %v", got.Path, wantPath)
+		}
+	}
+	if got.NoteCount != 1 {
+		t.Fatalf("destination note count = %d, want one similar note", got.NoteCount)
+	}
+}

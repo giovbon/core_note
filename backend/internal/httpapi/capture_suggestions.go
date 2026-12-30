@@ -199,10 +199,11 @@ type captureDestinationScore struct {
 	noteCount int
 }
 
-// captureDestinations aggregates meaningful parent notes of the nearest notes.
-// Empty structural nodes are not useful destinations: only parents with their
-// own body text or descriptive labels may be suggested. Generic journal date
-// hierarchy nodes are also excluded.
+// captureDestinations maps semantically similar notes to their immediate
+// parent locations. A parent may be an empty container: its relevance comes
+// from the similar notes stored beneath it, not from text on the container.
+// Higher ancestors are only promoted when they have meaningful local content,
+// avoiding generic empty ancestors such as the journal root and year nodes.
 func (s *Server) captureDestinations(ctx context.Context, similar []scoredRelatedNote) ([]CaptureDestination, error) {
 	result := make([]CaptureDestination, 0, captureDestinationLimit)
 	if len(similar) == 0 {
@@ -217,9 +218,7 @@ func (s *Server) captureDestinations(ctx context.Context, similar []scoredRelate
 		similarScore[item.NoteID] = item.score
 	}
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT b.child_id, p.id, p.title, p.type, p.content,
-		       EXISTS(SELECT 1 FROM attributes a WHERE a.note_id = p.id
-		              AND (trim(a.name) <> '' OR trim(a.value) <> ''))
+		SELECT b.child_id, p.id, p.title
 		FROM branches b
 		JOIN notes p ON p.id = b.parent_id AND p.is_deleted = 0
 		WHERE b.parent_id IS NOT NULL AND b.child_id IN (`+strings.Join(placeholders, ",")+`)
@@ -229,15 +228,13 @@ func (s *Server) captureDestinations(ctx context.Context, similar []scoredRelate
 	}
 	byID := make(map[string]*captureDestinationScore)
 	for rows.Next() {
-		var childID, parentID, parentTitle, parentType, parentContent string
-		var parentHasLabels bool
-		if err := rows.Scan(&childID, &parentID, &parentTitle, &parentType, &parentContent, &parentHasLabels); err != nil {
+		var childID, parentID, parentTitle string
+		if err := rows.Scan(&childID, &parentID, &parentTitle); err != nil {
 			rows.Close()
 			return nil, err
 		}
-		if !semantic.HasMeaningfulContent(parentType, parentContent) && !parentHasLabels {
-			continue
-		}
+		// The parent is a filing location. It can be empty itself as long
+		// as it directly contains a semantically relevant note.
 		score, ok := similarScore[childID]
 		if !ok {
 			continue
@@ -338,9 +335,9 @@ func (s *Server) captureDestinations(ctx context.Context, similar []scoredRelate
 		if err != nil {
 			return nil, err
 		}
-		if isJournalDatePath(path) {
-			continue
-		}
+		// Keep a journal/date folder when it is the immediate parent of
+		// a similar note. The generic journal ancestors are never added for
+		// date-hierarchy sources (see the check above).
 		title := entry.title
 		if len(path) > 0 {
 			title = path[len(path)-1]
