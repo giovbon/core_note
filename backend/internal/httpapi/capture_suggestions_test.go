@@ -210,7 +210,6 @@ func TestIsJournalDatePathRecognizesPartialHierarchyOnly(t *testing.T) {
 	}
 }
 
-
 func TestCaptureSuggestionsKeepRelevantEmptyJournalParentHierarchy(t *testing.T) {
 	db, err := database.Open(filepath.Join(t.TempDir(), "capture-empty-journal-parent.db"))
 	if err != nil {
