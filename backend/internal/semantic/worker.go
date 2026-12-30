@@ -202,7 +202,6 @@ func readLineLimited(reader *bufio.Reader, limit int) ([]byte, error) {
 	}
 }
 
-
 // WorkerRSSMiB reports the resident memory of the Rust embedding worker.
 // It returns zero when the worker is not running or /proc is unavailable.
 func (i *Indexer) WorkerRSSMiB() float64 {
