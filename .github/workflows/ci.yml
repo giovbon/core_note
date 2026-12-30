@@ -15,8 +15,35 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  changes:
+    name: Detect affected areas
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    outputs:
+      all: ${{ steps.filter.outputs.all }}
+      go: ${{ steps.filter.outputs.go }}
+      rust: ${{ steps.filter.outputs.rust }}
+      semantic: ${{ steps.filter.outputs.semantic }}
+      performance: ${{ steps.filter.outputs.performance }}
+      frontend: ${{ steps.filter.outputs.frontend }}
+      e2e: ${{ steps.filter.outputs.e2e }}
+      shell: ${{ steps.filter.outputs.shell }}
+      dependencies: ${{ steps.filter.outputs.dependencies }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Classify changed files
+        id: filter
+        env:
+          BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+          HEAD_SHA: ${{ github.sha }}
+        run: bash scripts/ci-changes.sh
+
   backend:
     name: Go tests
+    needs: changes
+    if: always() && (needs.changes.result != 'success' || needs.changes.outputs.all == 'true' || needs.changes.outputs.go == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -45,6 +72,8 @@ jobs:
 
   embeddings:
     name: Rust Model2Vec worker
+    needs: changes
+    if: always() && (needs.changes.result != 'success' || needs.changes.outputs.all == 'true' || needs.changes.outputs.rust == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
@@ -77,6 +106,8 @@ jobs:
 
   performance:
     name: SQLite performance baseline
+    needs: changes
+    if: always() && (needs.changes.result != 'success' || needs.changes.outputs.all == 'true' || needs.changes.outputs.performance == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -97,6 +128,8 @@ jobs:
 
   frontend:
     name: SolidJS typecheck and build
+    needs: changes
+    if: always() && (needs.changes.result != 'success' || needs.changes.outputs.all == 'true' || needs.changes.outputs.frontend == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -118,6 +151,8 @@ jobs:
 
   scripts:
     name: Shell syntax
+    needs: changes
+    if: always() && (needs.changes.result != 'success' || needs.changes.outputs.all == 'true' || needs.changes.outputs.shell == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -126,9 +161,12 @@ jobs:
         run: |
           bash -n run.sh
           bash -n scripts/e2e-server.sh
+          bash -n scripts/ci-changes.sh
 
   dependencies:
     name: Dependency pinning policy
+    needs: changes
+    if: always() && (needs.changes.result != 'success' || needs.changes.outputs.all == 'true' || needs.changes.outputs.dependencies == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -141,6 +179,8 @@ jobs:
 
   e2e:
     name: Browser smoke tests
+    needs: changes
+    if: always() && (needs.changes.result != 'success' || needs.changes.outputs.all == 'true' || needs.changes.outputs.e2e == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:

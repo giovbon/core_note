@@ -3,8 +3,26 @@ name: Docker image
 on:
   push:
     branches: [main]
+    paths:
+      - Dockerfile
+      - .dockerignore
+      - backend/**
+      - embedding-worker/**
+      - frontend/**
+      - '!frontend/e2e/**'
+      - '!frontend/playwright.config.ts'
+      - .github/workflows/docker-publish.yml
   pull_request:
     branches: [main]
+    paths:
+      - Dockerfile
+      - .dockerignore
+      - backend/**
+      - embedding-worker/**
+      - frontend/**
+      - '!frontend/e2e/**'
+      - '!frontend/playwright.config.ts'
+      - .github/workflows/docker-publish.yml
   workflow_dispatch:
 
 permissions:
