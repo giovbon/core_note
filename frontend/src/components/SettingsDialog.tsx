@@ -96,7 +96,7 @@ export default function SettingsDialog(props: {
     if (![3, 6, 9, 12, 15].includes(limit)) return;
     const next = { ...settings(), maxRelatedNotes: limit };
     setSettings(next);
-    persist(next, () => props.onRelatedNotesLimitChange?.());
+    persist(next, () => props.onRelatedNotesSettingsChange?.());
   }
 
   function saveRelatedMinScorePercent(raw: string) {
