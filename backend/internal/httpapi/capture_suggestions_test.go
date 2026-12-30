@@ -143,7 +143,6 @@ func TestCaptureSuggestionsRankFoldersAndTagsFromNearestNotes(t *testing.T) {
 	}
 }
 
-
 func TestCaptureSuggestionsDoNotRecommendEmptyAncestors(t *testing.T) {
 	db, err := database.Open(filepath.Join(t.TempDir(), "capture-empty-ancestors.db"))
 	if err != nil {
