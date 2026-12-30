@@ -17,7 +17,7 @@ const (
 	// The embedding model gives weakly positive scores even to unrelated
 	// notes, so related notes and their tags need a meaningful cutoff.
 	relatedMinScore        = 0.2
-	relatedMinScoreRatio   = 0.6
+	relatedMinScoreRatio   = 0.7
 	tagSourceMinScoreRatio = 0.6
 )
 
