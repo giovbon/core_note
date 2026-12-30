@@ -29,6 +29,15 @@ Os pesos semânticos configurados são divididos igualmente entre Pititinga e Am
 
 O endpoint é separado de `/api/search/hybrid`: a busca normal e a interface não mudam nesta fase experimental.
 
+A resposta inclui quatro rankings:
+
+- `textOnly`: FTS5 sem modelos.
+- `baseline`: FTS5 + Pititinga.
+- `sparseOnly`: FTS5 + Amborê.
+- `triple`: FTS5 + Pititinga + Amborê, dividindo igualmente o peso semântico entre os dois modelos.
+
+Também inclui `timings` com o tempo das consultas aos modelos e de cada caminho no SQLite. Eles permitem estimar o custo de cada caminho sem confundir a medição com o trabalho dos outros modelos no mesmo endpoint.
+
 ## Configuração Docker
 
 O `compose.yaml` desta branch define:
@@ -64,8 +73,37 @@ SPARSE_RETRIEVAL_MODEL=altomar-br/ambore-1 \
 
 O benchmark usa uma pequena fixture em português (oito documentos e sete consultas rotuladas manualmente). Ele mede carregamento, codificação, quantidade de valores não nulos, Recall@5, MRR@5 e nDCG@5. Serve para verificar o pipeline e mudanças de implementação, não para concluir a qualidade geral do modelo.
 
+## Avaliação reproduzível com bases públicas em PT-BR
+
+A avaliação completa pode ser executada pela workflow **MTEB-BR retrieval evaluation** (também disponível manualmente em Actions). Ela baixa snapshots fixados de duas bases com consultas e julgamentos humanos, importa os documentos para um SQLite descartável, usa o indexador real do Notes Core e avalia os quatro rankings do endpoint experimental.
+
+| Base | Conteúdo | Tamanho usado |
+|---|---|---:|
+| Quati-50k | Passagens da web brasileira; perguntas feitas por falantes nativos | cerca de 52 mil documentos e 50 consultas |
+| FAQ-BACEN | Respostas oficiais do Banco Central e perguntas de cidadãos | cerca de 1,7 mil respostas e 373 consultas |
+
+As fontes são [MTEB-BR/quati-50k](https://huggingface.co/datasets/MTEB-BR/quati-50k) (CC-BY-4.0) e [MTEB-BR/faq-bacen](https://huggingface.co/datasets/MTEB-BR/faq-bacen) (Apache-2.0). Os identificadores de revisão estão fixados em `scripts/prepare_mteb_retrieval.py`; isso torna a execução repetível mesmo se o conjunto remoto receber novas versões.
+
+Para cada base, o teste mede nDCG@10, MRR@10, Recall@10 e Precision@10. Também registra o tempo de indexação, latências estimadas por caminho (p50/p95/média), latência completa do endpoint, RSS do processo, bytes dos vetores densos, quantidade de termos esparsos e páginas ocupadas pelo SQLite. Consultas acima do limite de 256 bytes da API e consultas sem julgamentos positivos são contadas e reportadas, não truncadas silenciosamente.
+
+O relatório JSON é publicado como artefato da execução com o nome `mteb-br-retrieval-results`. Para executar localmente, instale `datasets==3.3.2`, rode `python scripts/prepare_mteb_retrieval.py --output-dir /tmp/mteb-br` e então, dentro de `backend/`, execute:
+
+```bash
+EMBEDDING_MODEL=altomar-br/pititinga-1 \
+SPARSE_RETRIEVAL_MODEL=altomar-br/ambore-1 \
+NOTES_EMBEDDING_WORKER=../embedding-worker/target/release/notes-embeddings \
+MTEB_DATA_DIR=/tmp/mteb-br \
+MTEB_RESULT_PATH=/tmp/mteb-br-results.json \
+go test -v -count=1 -run '^TestMTEBRetrievalBenchmark
+
+Não promova o Amborê como substituto do Pititinga: as representações são diferentes e têm funções complementares. O FTS5 permanece como caminho textual e fonte dos destaques literais.
+ -timeout 95m ./internal/httpapi
+```
+
+O teste não faz parte da suíte rápida do CI comum; ele roda em uma workflow separada porque indexa dezenas de milhares de documentos e pode levar vários minutos.
+
 ## O que ainda precisa ser avaliado
 
-A integração SQLite e o endpoint comparativo já estão nesta branch, mas a decisão de incorporá-los à `main` deve depender de testes com as notas e consultas reais da base. Compare especialmente a relevância dos Top 10, latência depois do aquecimento, memória residente dos dois modelos, tempo da indexação e tamanho do banco.
+A integração permanece experimental. O benchmark público ajuda a avaliar recuperação em domínios da web e de serviços financeiros, mas não substitui um teste com suas próprias notas. A decisão de incorporar o Amborê à `main` deve considerar os resultados de relevância, latência, RSS, tempo de indexação e espaço SQLite — e verificar se os ganhos se repetem em mais de um domínio.
 
 Não promova o Amborê como substituto do Pititinga: as representações são diferentes e têm funções complementares. O FTS5 permanece como caminho textual e fonte dos destaques literais.
