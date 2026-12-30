@@ -578,6 +578,59 @@ func (i *Indexer) EmbedTextsContext(ctx context.Context, texts []string) ([][]fl
 	return vectors, nil
 }
 
+ 
+// EmbedSparseQueryContext encodes one search query using the configured sparse
+// model. The result contains only nonzero vocabulary terms and their weights.
+func (i *Indexer) EmbedSparseQueryContext(ctx context.Context, text string) ([]SparseTerm, error) {
+	if i == nil {
+		return nil, errors.New("sparse retrieval worker is unavailable")
+	}
+	text = strings.TrimSpace(text)
+	if text == "" {
+		return nil, errors.New("sparse query text is empty")
+	}
+	input := workerRequest{
+		Mode: "sparse_query",
+		Items: []workerInput{{ID: "sparse-query", Text: text}},
+	}
+	payload, err := json.Marshal(input)
+	if err != nil {
+		return nil, fmt.Errorf("encode sparse query request: %w", err)
+	}
+	responseBytes, err := i.workerRequestContext(ctx, payload)
+	if err != nil {
+		return nil, err
+	}
+	var response workerResponse
+	if err := json.Unmarshal(responseBytes, &response); err != nil {
+		return nil, fmt.Errorf("decode sparse query response: %w", err)
+	}
+	if response.ModelID != SparseModelID || response.Dimensions <= 0 {
+		return nil, fmt.Errorf("sparse worker returned incompatible model %q with %d vocabulary dimensions", response.ModelID, response.Dimensions)
+	}
+	if len(response.SparseItems) != 1 || response.SparseItems[0].ID != "sparse-query" {
+		return nil, errors.New("sparse worker returned an invalid query result")
+	}
+	item := response.SparseItems[0]
+	if len(item.Indices) != len(item.Weights) {
+		return nil, errors.New("sparse query has mismatched indices and weights")
+	}
+	terms := make([]SparseTerm, len(item.Indices))
+	var previous uint32
+	for index, termID := range item.Indices {
+		weight := item.Weights[index]
+		if int(termID) >= response.Dimensions || (index > 0 && termID <= previous) {
+			return nil, errors.New("sparse query contains invalid or unordered term IDs")
+		}
+		if math.IsNaN(float64(weight)) || math.IsInf(float64(weight), 0) || weight <= 0 {
+			return nil, errors.New("sparse query contains an invalid weight")
+		}
+		terms[index] = SparseTerm{ID: termID, Weight: weight}
+		previous = termID
+	}
+	return terms, nil
+}
+
 func (i *Indexer) processBatch(notes []noteSnapshot) error {
 	return i.processBatchContext(context.Background(), notes)
 }
