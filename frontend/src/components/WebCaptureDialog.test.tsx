@@ -99,7 +99,7 @@ describe("WebCaptureDialog", () => {
     expect(container.textContent).toContain("Jornal");
     expect(api.captureSuggestions).toHaveBeenCalledWith({
       title: "Artigo capturado",
-      content: "# Conteúdo",
+      document: expect.objectContaining({ type: "doc" }),
     });
 
     submitReview(container);
@@ -152,12 +152,8 @@ describe("WebCaptureDialog", () => {
     expect(api.tree).not.toHaveBeenCalled();
     expect(api.createNote).toHaveBeenCalledTimes(1);
     expect(vi.mocked(api.createNote).mock.calls[0][0].parentId).toBe("go-folder");
-    expect(api.createAttribute).toHaveBeenCalledTimes(1);
-    expect(api.createAttribute).toHaveBeenCalledWith("captured-note", {
-      name: "golang",
-      value: "",
-      isInheritable: false,
-    });
+    expect(vi.mocked(api.createNote).mock.calls[0][0].tags).toEqual(["golang"]);
+    expect(api.createAttribute).not.toHaveBeenCalled();
   });
 
   it("mantém o destino padrão quando as sugestões estão indisponíveis", async () => {
