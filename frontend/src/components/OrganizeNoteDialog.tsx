@@ -119,7 +119,10 @@ export default function OrganizeNoteDialog(props: {
                     </div>
                   }>
                     <fieldset class="capture-destinations organize-destinations">
-                      <legend>Sugerir destino</legend>
+                      <legend>Escolha um destino</legend>
+                      <Show when={(suggestions()?.destinations.length ?? 0) === 0}>
+                        <p class="organize-no-suggestions">Nenhuma pasta relacionada foi encontrada. A raiz está disponível como alternativa.</p>
+                      </Show>
                       <Show when={canChooseRoot()}>
                         <label class="capture-option">
                           <input
@@ -168,7 +171,7 @@ export default function OrganizeNoteDialog(props: {
           </Show>
 
           <footer class="capture-actions organize-actions">
-            <Button variant="ghost" disabled={busy()} onClick={() => dialog.close()}>Cancelar</Button>
+            <Button variant="ghost" disabled={busy()} onClick={() => dialog.close()}>{suggestions()?.status === "ready" && ((suggestions()?.destinations.length ?? 0) > 0 || canChooseRoot()) ? "Cancelar" : "Fechar"}</Button>
             <Show when={loadError() || suggestions()?.status === "unavailable"}>
               <Button variant="ghost" disabled={busy() || loading()} onClick={() => void loadSuggestions()}>Tentar novamente</Button>
             </Show>
