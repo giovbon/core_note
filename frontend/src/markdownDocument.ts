@@ -19,7 +19,9 @@ export function markdownDocument(markdown: string, source: string, title?: strin
       case "text": return text(n.value ?? "");
       case "strong": return children([...marks, { type: "bold" }]);
       case "emphasis": return children([...marks, { type: "italic" }]);
-      case "inlineCode": return text(n.value ?? "", [...marks, { type: "code" }]);
+      // The ProseMirror code mark excludes every other mark, so inline code
+      // inside bold/italic/links must keep only the code mark.
+      case "inlineCode": return text(n.value ?? "", [{ type: "code" }]);
       case "link": {
         const href = safeUrl(n.url);
         return children(href ? withLink(marks, href) : marks);
