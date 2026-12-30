@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, experiment/ambore-sparse-retrieval]
   pull_request:
     branches: [main]
 
@@ -90,6 +90,10 @@ jobs:
         run: cargo check --locked --manifest-path embedding-worker/Cargo.toml
       - name: Test worker
         run: cargo test --locked --manifest-path embedding-worker/Cargo.toml
+      - name: Download and exercise Ambore-1
+        env:
+          SPARSE_RETRIEVAL_MODEL: altomar-br/ambore-1
+        run: cargo run --locked --release --manifest-path embedding-worker/Cargo.toml -- --probe-sparse
 
   scripts:
     name: Shell syntax
