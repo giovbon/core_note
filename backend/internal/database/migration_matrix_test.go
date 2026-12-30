@@ -311,6 +311,16 @@ func TestMigrationMatrixUpgradesEveryHistoricalVersion(t *testing.T) {
 			if matches != 0 {
 				t.Fatalf("FTS matches for drawing JSON metadata = %d, want 0", matches)
 			}
+			if err := db.QueryRow(`SELECT COUNT(*) FROM notes_fts WHERE notes_fts MATCH 'arquivo'`).Scan(&matches); err != nil {
+				t.Fatalf("query legacy attachment filename FTS: %v", err)
+			}
+			wantAttachmentMatches := 0
+			if version >= 3 && version < 9 {
+				wantAttachmentMatches = 1
+			}
+			if matches != wantAttachmentMatches {
+				t.Fatalf("FTS matches for legacy attachment filename = %d, want %d (migration version %d)", matches, wantAttachmentMatches, version)
+			}
 			if _, err := db.Exec(`UPDATE notes SET title = 'Renamed After Upgrade' WHERE id = 'legacy-note'`); err != nil {
 				t.Fatalf("update title after upgrade: %v", err)
 			}
