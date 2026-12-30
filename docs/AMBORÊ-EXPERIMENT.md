@@ -1,19 +1,55 @@
 # Experimento: recuperação esparsa com Amborê-1
 
-Esta branch testa o modelo `altomar-br/ambore-1` como uma fonte adicional de recuperação esparsa, sem alterar o caminho denso do Pititinga nem a busca atual da branch `main`.
+Esta branch testa `altomar-br/ambore-1` como uma terceira fonte de recuperação para a busca do Notes Core. A branch `main` permanece inalterada.
 
-## O que este experimento valida
+## Implementação experimental
 
-- Carregamento do Amborê com `SparseStaticModel` do `model2vec-rs 0.6.1`.
-- Codificação de consultas com `encode_query` e de notas/documentos com `encode_document`.
-- Transporte de linhas esparsas CSR pelo worker Rust.
-- Métricas de latência, quantidade de valores não nulos e ranking em uma pequena coleção de teste em português.
+- O worker Rust usa `SparseStaticModel` do `model2vec-rs 0.6.1` para gerar representações esparsas de consulta (`encode_query`) e documento (`encode_document`).
+- O Pititinga continua sendo o modelo denso usado para notas relacionadas, sugestões de tags, destinos de captura e similaridade semântica.
+- Um único processo persistente carrega os dois modelos sob demanda. A configuração existente de descarregamento após inatividade encerra o processo e libera ambos.
+- O indexador gera representações densas e esparsas para cada nota indexável. Edições e alterações em tags locais invalidam a versão anterior e atualizam os dois índices.
+- O SQLite guarda os metadados por nota em `note_sparse_documents` e os pares termo/peso em `note_sparse_terms`, com índice por `term_id` para consulta invertida.
+- O índice esparso usa seu próprio `model_id` e timestamp de atualização; não mistura pesos do Amborê com os vetores densos do Pititinga.
 
-O worker mantém os dois modelos em memória sob demanda no mesmo processo. O modo denso continua sendo o padrão quando a requisição não informa `mode`; os modos esparsos são explicitamente selecionados por `sparse_query` e `sparse_document`. A política de descarregamento ocioso do worker continua liberando os modelos carregados juntos.
+## Comparar os métodos com suas notas
 
-## Executar localmente
+Depois de compilar/subir esta branch e entrar no Notes Core, abra:
 
-Na raiz do repositório:
+```text
+/api/search/hybrid/experiment?q=seu+termo
+```
+
+O endpoint autenticado retorna três conjuntos de resultados com paginação:
+
+- `baseline`: FTS5 + Pititinga, comportamento da busca híbrida atual.
+- `sparseOnly`: FTS5 + Amborê.
+- `triple`: FTS5 + Pititinga + Amborê.
+
+Os pesos semânticos configurados são divididos igualmente entre Pititinga e Amborê no conjunto triplo. Se um dos modelos estiver indisponível, a comparação continua retornando os métodos que conseguiram executar. A resposta também informa os estados dos modelos e as contagens de notas indexadas/pendentes do índice esparso.
+
+O endpoint é separado de `/api/search/hybrid`: a busca normal e a interface não mudam nesta fase experimental.
+
+## Configuração Docker
+
+O `compose.yaml` desta branch define:
+
+```yaml
+EMBEDDING_MODEL: ${EMBEDDING_MODEL:-altomar-br/pititinga-1}
+SPARSE_RETRIEVAL_MODEL: ${SPARSE_RETRIEVAL_MODEL:-altomar-br/ambore-1}
+```
+
+Para testar uma alteração local desta branch:
+
+```bash
+docker compose build notes-core
+docker compose up -d --force-recreate
+```
+
+A primeira indexação esparsa acontece em segundo plano. A resposta do endpoint indica quantas notas já foram indexadas e quantas ainda precisam ser atualizadas. A primeira carga baixa o modelo para o cache persistente do Hugging Face em `/data/.cache/huggingface`.
+
+## Compatibilidade e microbenchmark
+
+O CI desta branch executa três validações adicionais no worker:
 
 ```bash
 cargo fmt --manifest-path embedding-worker/Cargo.toml -- --check
@@ -27,32 +63,10 @@ SPARSE_RETRIEVAL_MODEL=altomar-br/ambore-1 \
   cargo run --locked --release --manifest-path embedding-worker/Cargo.toml -- --benchmark-sparse
 ```
 
-A primeira execução baixa os arquivos do modelo para o cache do Hugging Face. O benchmark imprime JSON com tempos de carregamento e codificação, densidade das representações e Recall@5, MRR@5 e nDCG@5.
+O benchmark usa uma pequena fixture em português (oito documentos e sete consultas rotuladas manualmente). Ele mede carregamento, codificação, quantidade de valores não nulos, Recall@5, MRR@5 e nDCG@5. Serve para verificar o pipeline e mudanças de implementação, não para concluir a qualidade geral do modelo.
 
-## Protocolo do worker
+## O que ainda precisa ser avaliado
 
-A ausência de `mode` mantém o protocolo denso existente:
+A integração SQLite e o endpoint comparativo já estão nesta branch, mas a decisão de incorporá-los à `main` deve depender de testes com as notas e consultas reais da base. Compare especialmente a relevância dos Top 10, latência depois do aquecimento, memória residente dos dois modelos, tempo da indexação e tamanho do banco.
 
-```json
-{"items":[{"id":"n1","text":"texto da nota"}]}
-```
-
-Para gerar uma representação de consulta esparsa:
-
-```json
-{"mode":"sparse_query","items":[{"id":"q1","text":"termos da pesquisa"}]}
-```
-
-Para gerar uma representação de documento esparsa:
-
-```json
-{"mode":"sparse_document","items":[{"id":"n1","text":"conteúdo da nota"}]}
-```
-
-As respostas esparsas usam `sparse_items`; cada item contém `indices` e `weights`, correspondentes aos termos ativados no vocabulário do modelo.
-
-## Limitações atuais
-
-Este é um teste de compatibilidade e ranking isolado. Ainda não cria índice invertido no SQLite, não grava representações esparsas das notas e não acrescenta o Amborê ao endpoint de busca híbrida. O benchmark embutido usa uma coleção pequena, construída manualmente para smoke test; seus resultados não devem ser tratados como uma avaliação representativa da qualidade geral do modelo.
-
-A integração completa só deve avançar depois de confirmar o artefato publicado, analisar a qualidade com consultas/notas reais e comparar latência, RAM e tamanho do índice. O Pititinga e a busca FTS5 permanecem inalterados.
+Não promova o Amborê como substituto do Pititinga: as representações são diferentes e têm funções complementares. O FTS5 permanece como caminho textual e fonte dos destaques literais.
