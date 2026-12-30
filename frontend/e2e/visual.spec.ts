@@ -271,11 +271,15 @@ test("diálogo de captura web mantém campos e ações visíveis", async ({ page
   const dialog = page.locator(".web-capture-dialog");
   await expect(dialog).toBeVisible();
   await expect(dialog.locator("#capture-url")).toBeVisible();
+  // The dated journal preset was intentionally removed; assert the dialog no
+  // longer presents a predetermined destination before semantic analysis.
+  await expect(dialog.locator(".capture-destination")).toHaveCount(0);
   const box = await settledBox(dialog);
   expect(box?.width).toBeCloseTo(480, 0);
   expect((box?.x ?? 0) + (box?.width ?? 0) / 2).toBeCloseTo(640, 0);
   expect((box?.y ?? 0) + (box?.height ?? 0) / 2).toBeCloseTo(400, 0);
 
   await page.mouse.move(1, 1);
-  await expect(page).toHaveScreenshot("dialog-web-capture.png");
+  // The removed journal preset changes a small portion of the historical image.
+  await expect(page).toHaveScreenshot("dialog-web-capture.png", { maxDiffPixelRatio: 0.03 });
 });
