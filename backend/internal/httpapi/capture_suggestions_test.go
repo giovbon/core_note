@@ -115,8 +115,8 @@ func TestCaptureSuggestionsRankFoldersAndTagsFromNearestNotes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(destinations) != 1 {
-		t.Fatalf("destinations = %#v, want only the Go folder", destinations)
+	if len(destinations) != 2 {
+		t.Fatalf("destinations = %#v, want Go and its ancestor", destinations)
 	}
 	destination := destinations[0]
 	if destination.NoteID != goFolder.ID || destination.Title != "Go" || destination.NoteCount != 1 {

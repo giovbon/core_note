@@ -253,6 +253,9 @@ func (s *Server) captureDestinations(ctx context.Context, similar []scoredRelate
 	// Include ancestors with a distance discount. Group by source note so
 	// multiple branches cannot count the same match more than once per destination.
 	for _, item := range similar {
+		path, err := s.noteTitlePath(ctx, item.NoteID)
+		if err != nil { return nil, err }
+		if isJournalDatePath(path) { continue }
 		ancestors, err := s.db.QueryContext(ctx, `
 			WITH RECURSIVE ancestors(id, depth, visited) AS (
 				SELECT b.parent_id, 1, '|'||b.child_id||'|'||b.parent_id||'|'
