@@ -51,3 +51,50 @@ func TestAttachmentSettings(t *testing.T) {
 		t.Fatalf("over limit: %d %s", rec.Code, rec.Body.String())
 	}
 }
+
+func TestRelatedSimilaritySettings(t *testing.T) {
+	root := t.TempDir()
+	db, err := database.Open(filepath.Join(root, "notes.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	handler := NewWithBlobDir(db, nil, filepath.Join(root, "blobs"))
+	call := func(method, body string) *httptest.ResponseRecorder {
+		t.Helper()
+		req := httptest.NewRequest(method, "/api/settings", bytes.NewBufferString(body))
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+		return rec
+	}
+
+	rec := call(http.MethodGet, "")
+	var settings appSettings
+	if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &settings) != nil {
+		t.Fatalf("load defaults: %d %s", rec.Code, rec.Body.String())
+	}
+	if settings.RelatedMinScorePercent != defaultRelatedMinScorePercent {
+		t.Fatalf("default related similarity = %d, want %d", settings.RelatedMinScorePercent, defaultRelatedMinScorePercent)
+	}
+
+	for _, body := range []string{
+		`{"maxAttachmentMiB":16,"relatedMinScorePercent":29}`,
+		`{"maxAttachmentMiB":16,"relatedMinScorePercent":101}`,
+		`{"maxAttachmentMiB":16,"relatedMinScorePercent":70.5}`,
+	} {
+		if rec := call(http.MethodPut, body); rec.Code != http.StatusBadRequest {
+			t.Fatalf("invalid related similarity %s: %d %s", body, rec.Code, rec.Body.String())
+		}
+	}
+
+	if rec := call(http.MethodPut, `{"maxAttachmentMiB":16,"relatedMinScorePercent":85}`); rec.Code != http.StatusOK {
+		t.Fatalf("save related similarity: %d %s", rec.Code, rec.Body.String())
+	}
+	rec = call(http.MethodGet, "")
+	if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &settings) != nil {
+		t.Fatalf("reload related similarity: %d %s", rec.Code, rec.Body.String())
+	}
+	if settings.RelatedMinScorePercent != 85 {
+		t.Fatalf("persisted related similarity = %d, want 85", settings.RelatedMinScorePercent)
+	}
+}
