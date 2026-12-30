@@ -42,27 +42,25 @@ export default function AttachmentWorkspace(props: AttachmentWorkspaceProps) {
         <div class="attachment-workspace-panel">
           <header class="attachment-workspace-header">
             <div class="attachment-workspace-heading">
+              <h2 id="attachment-workspace-title" class="ds-dialog-title attachment-workspace-title">{attachment().fileName}</h2>
+              <Show when={props.renaming()}>
+                <input
+                  ref={(element) => queueMicrotask(() => {
+                    if (document.activeElement !== element) { element.focus(); element.select(); }
+                  })}
+                  class="ds-input attachment-workspace-rename"
+                  aria-label="Nome do anexo"
+                  value={props.nameDraft()}
+                  disabled={props.renameBusy()}
+                  autofocus
+                  onInput={(event) => props.setNameDraft(event.currentTarget.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter") { event.preventDefault(); props.onSaveRename(); }
+                    else if (event.key === "Escape") { event.preventDefault(); props.onCancelRename(); }
+                  }}
+                />
+              </Show>
               <Show when={!pdf() || !props.pdfHeaderCollapsed()}>
-                <Show when={props.renaming()} fallback={
-                  <h2 id="attachment-workspace-title" class="ds-dialog-title attachment-workspace-title">{attachment().fileName}</h2>
-                }>
-                  <input
-                    ref={(element) => queueMicrotask(() => {
-                      if (document.activeElement !== element) { element.focus(); element.select(); }
-                    })}
-                    class="ds-input attachment-workspace-rename"
-                    id="attachment-workspace-title"
-                    aria-label="Nome do anexo"
-                    value={props.nameDraft()}
-                    disabled={props.renameBusy()}
-                    autofocus
-                    onInput={(event) => props.setNameDraft(event.currentTarget.value)}
-                    onKeyDown={(event) => {
-                      if (event.key === "Enter") { event.preventDefault(); props.onSaveRename(); }
-                      else if (event.key === "Escape") { event.preventDefault(); props.onCancelRename(); }
-                    }}
-                  />
-                </Show>
                 <p class="ds-dialog-subtitle attachment-workspace-meta">
                   {props.kindLabel(attachment())} · {props.formatSize(attachment().size)} · {new Date(attachment().createdAt).toLocaleString("pt-BR")}
                 </p>
