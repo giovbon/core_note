@@ -115,3 +115,10 @@
     flex: 1;
   }
 }
+
+.organize-note-dialog .organize-no-suggestions {
+  margin: 0 0 var(--space-2);
+  color: var(--text-soft);
+  font-size: .8rem;
+  line-height: 1.45;
+}
