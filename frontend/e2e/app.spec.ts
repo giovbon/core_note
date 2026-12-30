@@ -133,7 +133,7 @@ test("attachment upload appears in tree and child panel and can be opened", asyn
   await expect(page.locator(".child-notes .child-note-title").filter({ hasText: "e2e-anexo.txt" })).toBeVisible();
 
   await page.locator(".attachment-row .tree-label").filter({ hasText: "e2e-anexo.txt" }).click();
-  await expect(page.locator(".attachment-workspace-title")).toHaveText("e2e-anexo.txt");
+  await expect(page.locator(".file-note-title")).toHaveText("e2e-anexo.txt");
   await expect(page.getByRole("link", { name: "Baixar" })).toBeVisible();
 });
 
