@@ -49,6 +49,7 @@ interface AppSidebarProps {
   linkSelectedNote: (parentId: string, parentTitle: string) => Promise<void>;
   retryTreeCollection: (parentId: string | null) => void;
   openAttachment: (attachment: Attachment) => Promise<void>;
+  requestDeleteAttachment: (attachment: Attachment) => void;
   attachmentIcon: (attachment: Attachment) => IconName;
   refreshAfterLimboRestore: (noteId: string, includeDescendants: boolean, restored: number) => Promise<void>;
   taskExcerptParts: (task: TaskItem) => { text: string; marker?: boolean }[];
@@ -176,6 +177,16 @@ export default function AppSidebar(props: AppSidebarProps) {
                                 }
                               }}
                             ><Icon name="arrow-down" size={12} /></button>
+                            <button
+                              class="tree-reorder-button danger" type="button" title="Excluir anexo"
+                              aria-label={`Excluir o anexo "${entry.attachment.fileName}"`}
+                              draggable="false"
+                              onPointerDown={(event) => event.stopPropagation()}
+                              onClick={(event) => {
+                                event.stopPropagation();
+                                props.requestDeleteAttachment(entry.attachment);
+                              }}
+                            ><Icon name="trash" size={12} /></button>
                           </div>
                         </div>
                       </li>
