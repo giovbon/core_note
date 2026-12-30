@@ -171,8 +171,7 @@ func (s *Server) hybridSparseCandidates(
 	rows, err := s.db.QueryContext(r.Context(), prefix+`
 		SELECT n.id, n.title, n.type, n.updated_at,
 		       SUM(q.query_weight * t.weight) AS sparse_score,
-		       CASE WHEN n.type IN ('text', 'code') THEN n.content
-		            ELSE COALESCE(n.search_content, n.content) END
+		       n.content
 		FROM query_terms q
 		JOIN note_sparse_terms t ON t.term_id = q.term_id
 		JOIN note_sparse_documents d ON d.note_id = t.note_id
