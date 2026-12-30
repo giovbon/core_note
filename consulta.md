@@ -11,7 +11,7 @@ GET /api/search?q=<consulta>&limit=<1..500>&offset=<0..1000000>
 - A consulta é enviada na query string no parâmetro `q`.
 - O texto é dividido em tokens separados por espaços.
 - Uma consulta pode conter:
-  - texto livre (buscado no índice FTS5 de título e conteúdo);
+  - texto livre (buscado no índice FTS5 de título, conteúdo e nomes dos anexos);
   - filtros com operadores (`title:`, `label:`, `parent:`, `in:`);
   - combinação de texto livre e vários filtros.
 - Todos os termos e filtros são combinados com **E (AND)**: a nota precisa satisfazer todos eles.
@@ -32,7 +32,9 @@ GET /api/search?q=<consulta>&limit=<1..500>&offset=<0..1000000>
 
 Qualquer token que não seja um operador reconhecido é enviado ao índice FTS5.
 
-- Pesquisa nos campos **título** e **conteúdo** (incluindo a projeção textual de notas ricas).
+- Pesquisa nos campos **título** e **conteúdo** (incluindo a projeção textual de notas ricas) e também nos **nomes dos anexos** associados à nota.
+- Ao encontrar um nome de arquivo, o resultado é a nota à qual o anexo pertence; o trecho destacado pode mostrar o próprio nome do arquivo.
+- Renomear, mover ou excluir um anexo atualiza o índice automaticamente. Arquivos inline (imagens usadas dentro do conteúdo) não entram no índice de anexos.
 - Cada termo é tratado como texto literal entre aspas na sintaxe FTS; portanto, operadores FTS5 como `OR`, `AND`, `NOT`, `NEAR` e `*` não funcionam como sintaxe especial.
 - Os termos são combinados com AND: `projeto prazo` exige que a nota contenha os dois.
 - Uma frase entre aspas é buscada como frase: `"prazo final"`.
@@ -121,7 +123,7 @@ Exemplo de ID: `0123456789abcdef0123456789abcdef`.
 projeto
 ```
 
-Busca textual por `projeto` em título e conteúdo.
+Busca textual por `projeto` em título, conteúdo e nomes dos anexos.
 
 ```text
 "prazo final"
