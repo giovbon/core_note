@@ -436,12 +436,16 @@ describe("RichTextEditor internal links", () => {
       />
     ), container);
 
-    const editorDom = container.querySelector(".tiptap-content") as HTMLElement & {
+    let editorDom: (HTMLElement & {
       editor: { state: { doc: { toJSON: () => ProseMirrorDocument } } };
-    };
+    }) | null = null;
     let formula: HTMLElement | null = null;
     await vi.waitFor(() => {
+      editorDom = container!.querySelector(".tiptap-content") as HTMLElement & {
+        editor: { state: { doc: { toJSON: () => ProseMirrorDocument } } };
+      };
       formula = container!.querySelector<HTMLElement>('[data-type="inline-math"]');
+      expect(editorDom).not.toBeNull();
       expect(formula).not.toBeNull();
     });
     formula!.dispatchEvent(new MouseEvent("click", { bubbles: true }));
@@ -454,10 +458,10 @@ describe("RichTextEditor internal links", () => {
     editorInput!.dispatchEvent(new Event("input", { bubbles: true }));
     [...container!.querySelectorAll<HTMLButtonElement>("button")]
       .find(button => button.textContent?.includes("Inserir fórmula"))?.click();
-    console.log("MATH_EDIT_STATE", JSON.stringify(editorDom.editor.state.doc.toJSON()));
+    console.log("MATH_EDIT_STATE", JSON.stringify(editorDom!.editor.state.doc.toJSON()));
 
     await vi.waitFor(() => {
-      const saved = editorDom.editor.state.doc.toJSON();
+      const saved = editorDom!.editor.state.doc.toJSON();
       expect(saved.content[0].content?.[0]).toMatchObject({
         type: "inlineMath",
         attrs: { latex: "\\sqrt{x}" },
@@ -481,7 +485,10 @@ describe("RichTextEditor internal links", () => {
 
     await vi.waitFor(() => expect(container!.querySelector(".tiptap-content")).not.toBeNull());
     const editorDom = container!.querySelector(".tiptap-content") as HTMLElement & {
-      editor: { commands: { focus: () => void; insertContent: (content: string) => void } };
+      editor: {
+        commands: { focus: () => void; insertContent: (content: string) => void };
+        state: { doc: { toJSON: () => ProseMirrorDocument } };
+      };
     };
     editorDom.editor.commands.focus();
     editorDom.editor.commands.insertContent("/equation");
