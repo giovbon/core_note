@@ -22,7 +22,8 @@ describe("SpreadsheetFormula", () => {
     expect(evaluateFormula(sheet, "=AVERAGE(A1:A3)", 3, 2)).toBe("20");
     expect(evaluateFormula(sheet, "=MIN(A1:A3)", 3, 2)).toBe("10");
     expect(evaluateFormula(sheet, "=MAX(A1:A3)", 3, 2)).toBe("30");
-    expect(evaluateFormula(sheet, "=COUNT(A1:A3)", 3, 2)).toBe("3");
+    expect(evaluateFormula(sheet, "=COUNT(A1:A4)", 3, 2)).toBe("3");
+    expect(evaluateFormula(sheet, "=average(a1:a4)", 3, 2)).toBe("20");
   });
 
   it("recalcula dependencias e informa erros", () => {
