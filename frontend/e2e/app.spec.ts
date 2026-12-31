@@ -170,6 +170,57 @@ test("search opens a note and moves it to Limbo after confirmation", async ({ pa
   await expect(page.locator(".search-result-card").filter({ hasText: title })).toHaveCount(0);
 });
 
+
+test("Limbo permite excluir definitivamente uma nota e sua hierarquia", async ({ page }) => {
+  await login(page);
+  await createRootNote(page);
+
+  const parentTitle = uniqueTitle("Pasta no Limbo E2E");
+  await renameCurrentNote(page, parentTitle);
+  await page.locator(".tree-row").filter({ hasText: parentTitle }).click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Nova subnota" }).click();
+  await chooseNoteType(page);
+
+  const childTitle = uniqueTitle("Subnota no Limbo E2E");
+  await renameCurrentNote(page, childTitle);
+
+  await page.locator(".tree-row").filter({ hasText: parentTitle }).click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Excluir nota e subnotas" }).click();
+  const moveDialog = page.locator(".confirm-dialog");
+  await expect(moveDialog).toBeVisible();
+  await moveDialog.getByRole("button", { name: "Mover para o Limbo" }).click();
+  await expect(moveDialog).toBeHidden();
+
+  await page.getByRole("tab", { name: "Limbo" }).click();
+  const limboRow = page.locator(".limbo-row").filter({ hasText: parentTitle });
+  await expect(limboRow).toBeVisible();
+  await limboRow.locator(".tree-toggle").click();
+  await expect(page.locator(".limbo-row").filter({ hasText: childTitle })).toBeVisible();
+
+  await limboRow.hover();
+  const actions = limboRow.locator(".limbo-actions .tree-reorder-button");
+  await expect(actions).toHaveCount(3);
+  const permanentDelete = limboRow.getByRole("button", { name: `Excluir definitivamente "${parentTitle}" e subnotas` });
+  await permanentDelete.click();
+
+  const confirmDialog = page.locator(".confirm-dialog");
+  await expect(confirmDialog).toBeVisible();
+  await expect(confirmDialog).toContainText(childTitle);
+  const deletion = page.waitForResponse((response) => {
+    return response.request().method() === "DELETE"
+      && new URL(response.url()).pathname === `/api/limbo/${encodeURIComponent((limboRow.getAttribute("data-note-id") as unknown as string) ?? "")}`;
+  }).catch(() => null);
+  const deleteResponse = page.waitForResponse((response) =>
+    response.request().method() === "DELETE" && new URL(response.url()).pathname.startsWith("/api/limbo/"),
+  );
+  await confirmDialog.getByRole("button", { name: "Excluir definitivamente" }).click();
+  expect((await deleteResponse).status()).toBe(204);
+  await expect(confirmDialog).toBeHidden();
+  await expect(page.locator(".limbo-row").filter({ hasText: parentTitle })).toHaveCount(0);
+  await expect(page.locator(".limbo-row").filter({ hasText: childTitle })).toHaveCount(0);
+  void deletion;
+});
+
 test("mobile navigation opens the note drawer and keeps desktop layout separate", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await login(page);
