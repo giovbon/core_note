@@ -65,6 +65,27 @@ test("editores de desenho, planilha e mapa mental funcionam sem violações de C
     await renameCurrentNote(page, uniqueTitle(`${item.label} CSP`));
     if (item.label === "Planilha") {
       await expect(page.locator(item.selector).getByRole("columnheader", { name: "A" })).toBeVisible();
+      const toolbar = page.locator(".spreadsheet-toolbar");
+      const toolbarHeight = await toolbar.evaluate((element) => element.getBoundingClientRect().height);
+      await page.getByRole("button", { name: "Dicas da planilha" }).click();
+      const help = page.locator(".spreadsheet-help-popover");
+      await expect(help).toBeVisible();
+      await expect(help).toContainText("=SUM(A1:A5)");
+      expect(await toolbar.evaluate((element) => element.getBoundingClientRect().height)).toBe(toolbarHeight);
+      expect(await help.evaluate((element) => getComputedStyle(element).position)).toBe("absolute");
+
+      const colors = await page.locator(".spreadsheet-grid .tabulator").evaluate((element) => {
+        const header = element.querySelector(".tabulator-header");
+        const firstRow = element.querySelector(".tabulator-row");
+        return {
+          header: header ? getComputedStyle(header).backgroundColor : "",
+          row: firstRow ? getComputedStyle(firstRow).backgroundColor : "",
+        };
+      });
+      expect(colors.header).toBe("rgb(21, 29, 40)");
+      expect(colors.row).toBe("rgb(12, 17, 24)");
+      await page.getByRole("button", { name: "Fechar dicas" }).click();
+      await expect(help).toHaveCount(0);
     }
     if (item.label === "Mapa mental") {
       await expect(page.locator(".mindmap-canvas .me-root .me-tpc")).toBeVisible();
