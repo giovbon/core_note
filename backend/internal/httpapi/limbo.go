@@ -243,7 +243,6 @@ func (s *Server) runLimboCleanupLoop(ctx context.Context) {
 // permanentlyDeleteLimboNote removes a deleted note and its deleted descendants.
  // Active notes found below a deleted node are preserved and promoted to the root
  // only when deleting the subtree would otherwise leave them without a location.
- // permanentlyDeleteLimboNote permanently removes a deleted Limbo note and its deleted descendants.
 func (s *Server) permanentlyDeleteLimboNote(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 
