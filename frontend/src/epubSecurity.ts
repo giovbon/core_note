@@ -53,11 +53,18 @@ export async function sanitizeEpubMarkup(source: string | Blob, mimeType: string
         element.removeAttribute(attribute.name);
         continue;
       }
-      if (
-        (name === "href" || name.endsWith(":href")) &&
-        value && !value.startsWith("#") &&
-        (isSvg || /^(?:[a-z][a-z0-9+.-]*:|\\/\\/)/i.test(value))
-      ) {
+      if (name === "href" || name.endsWith(":href")) {
+        const tag = element.localName.toLowerCase();
+        const isBlobResource = /^blob:/i.test(value) && (
+          (!isSvg && tag === "link" && /\\bstylesheet\\b/i.test(element.getAttribute("rel") ?? "")) ||
+          (isSvg && (tag === "image" || tag === "feimage"))
+        );
+        const hasScheme = /^(?:[a-z][a-z0-9+.-]*:|\\/\\/)/i.test(value);
+        if (value && !value.startsWith("#") && !isBlobResource && (isSvg || hasScheme)) {
+          element.removeAttribute(attribute.name);
+        }
+      }
+      if (isSvg && ["src", "srcset", "poster", "data"].includes(name) && value && !/^blob:/i.test(value)) {
         element.removeAttribute(attribute.name);
       }
     }
