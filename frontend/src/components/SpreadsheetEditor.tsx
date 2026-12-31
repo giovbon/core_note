@@ -149,7 +149,7 @@ export default function SpreadsheetEditor(props: { value: string; onChange: (val
             <div class="spreadsheet-help-foot">Clique com o botão direito no cabeçalho para renomear ou excluir colunas. Na linha, para excluí-la.</div>
           </aside>
         )}
-      </div>tails>
+      </div>
     </div>
     <div class="spreadsheet-grid" ref={host} />
   </section>;
