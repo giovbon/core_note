@@ -104,7 +104,7 @@ const TaskList = Node.create({
           const $from = view.state.doc.resolve(from);
           if ($from.parent.type.name !== "paragraph") return false;
           const before = $from.parent.textBetween(0, $from.parentOffset);
-          const checked = /^[-*+]\\s+\\[([ xX])\\]\\s$/.exec(before + text);
+          const checked = /^[-*+]\s+\[([ xX])\]\s$/.exec(before + text);
           let listDepth = -1;
           for (let depth = $from.depth; depth >= 1; depth -= 1) {
             if ($from.node(depth).type.name === "bulletList") {
@@ -114,7 +114,7 @@ const TaskList = Node.create({
           }
           const inList = listDepth >= 1;
           const typedMarker = inList
-            ? /^\\[([ xX])\\]\\s$/.exec(before + text)
+            ? /^\[([ xX])\]\s$/.exec(before + text)
             : checked;
           if (!typedMarker) return false;
 
@@ -131,7 +131,7 @@ const TaskList = Node.create({
               const blocks = item.content.content.map((block) => {
                 if (block.type.name !== "paragraph" || !block.firstChild?.isText) return block;
                 const first = block.firstChild;
-                const marker = /^\\[([ xX])\\]\\s?/.exec(first.text ?? "");
+                const marker = /^\[([ xX])\]\s?/.exec(first.text ?? "");
                 if (!marker) return block;
                 itemChecked = marker[1].toLowerCase() === "x";
                 const remaining = (first.text ?? "").slice(marker[0].length);
@@ -259,7 +259,7 @@ const TaskItem = Node.create({
 
 function toDocument(document: ProseMirrorDocument | null | undefined, text: string): ProseMirrorDocument {
   if (document) return document;
-  if (/(?:^|\\n)\\s*[-*+]\\s+\\[[ xX]\\](?:\\s|$)/m.test(text)) {
+  if (/(?:^|\n)\s*[-*+]\s+\[[ xX]\](?:\s|$)/m.test(text)) {
     return markdownDocument(text, typeof window !== "undefined" ? window.location.href : "http://localhost/");
   }
   return {
@@ -647,7 +647,7 @@ export default function RichTextEditor(props: Props) {
           event.preventDefault();
           const text = event.clipboardData?.getData("text/plain");
           if (!text) return true;
-          const hasTaskMarkdown = /(?:^|\\n)\\s*[-*+]\\s+\\[[ xX]\\](?:\\s|$)/m.test(text);
+          const hasTaskMarkdown = /(?:^|\n)\s*[-*+]\s+\[[ xX]\](?:\s|$)/m.test(text);
           if (text.includes("|") || hasTaskMarkdown) {
             const doc = markdownDocument(text, window.location.href);
             if (doc.content.some(node => node.type === "table" || node.type === "taskList")) {
