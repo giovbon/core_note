@@ -85,7 +85,7 @@ export default function MathFormulaDialog(props: {
 
           <footer class="math-formula-actions">
             <Button variant="ghost" onClick={() => dialog.close()}>Cancelar</Button>
-            <Button variant="primary" type="submit" disabled={!normalized()}>Inserir fórmula</Button>
+            <Button variant="primary" type="button" disabled={!normalized()} onClick={() => { props.onConfirm(normalized()); dialog.close(); }}>Inserir fórmula</Button>
           </footer>
         </form>
       )}
