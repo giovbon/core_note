@@ -42,14 +42,17 @@ export default function AttachmentWorkspace(props: AttachmentWorkspaceProps) {
   const attachment = props.attachment;
   const mobilePdf = createMobilePdfViewport();
   let draftAttachmentId = "";
-  createEffect(() => {
-    const current = attachment();
-    if (current.id !== draftAttachmentId) {
-      if (draftAttachmentId) props.onTitleCommit();
-      draftAttachmentId = current.id;
-      props.setNameDraft(current.fileName);
-    }
-  });
+  createEffect(
+    () => attachment().id,
+    (id) => {
+      const current = attachment();
+      if (id !== draftAttachmentId) {
+        if (draftAttachmentId) props.onTitleCommit();
+        draftAttachmentId = id;
+        props.setNameDraft(current.fileName);
+      }
+    },
+  );
   onCleanup(() => props.onTitleCommit());
   return (
     <article class={
