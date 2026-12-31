@@ -31,3 +31,74 @@
   min-height: 0;
   overflow: hidden;
 }
+
+
+/* Core spreadsheet palette: integrated dark surfaces and restrained zebra rows. */
+.spreadsheet-grid .tabulator {
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  overflow: hidden;
+  color: var(--text);
+  background: var(--bg-elevated);
+  font-family: var(--font-sans);
+  font-size: var(--text-sm);
+}
+.spreadsheet-grid .tabulator .tabulator-header {
+  border-bottom: 1px solid var(--border-strong);
+  color: var(--text);
+  background: var(--panel-2);
+}
+.spreadsheet-grid .tabulator .tabulator-header .tabulator-col {
+  border-right: 1px solid var(--border);
+  color: var(--text);
+  background: transparent;
+}
+.spreadsheet-grid .tabulator .tabulator-header .tabulator-col.tabulator-sortable:hover {
+  background: var(--panel-3);
+}
+.spreadsheet-grid .tabulator .tabulator-row {
+  min-height: 30px;
+  border-bottom: 1px solid rgba(48, 66, 87, .45);
+  color: var(--text-soft);
+  background: var(--bg-elevated);
+}
+.spreadsheet-grid .tabulator .tabulator-row.tabulator-row-even {
+  background: #101923;
+}
+.spreadsheet-grid .tabulator .tabulator-row:hover {
+  background: rgba(166, 200, 236, .07);
+}
+.spreadsheet-grid .tabulator .tabulator-row .tabulator-cell {
+  border-right: 1px solid rgba(48, 66, 87, .45);
+  padding: 6px 8px;
+}
+.spreadsheet-grid .tabulator .tabulator-row .tabulator-cell.tabulator-editing {
+  border: 1px solid var(--accent-border);
+  background: var(--panel);
+}
+.spreadsheet-grid .tabulator .tabulator-row .tabulator-cell input {
+  border: 0;
+  outline: 0;
+  color: var(--text);
+  background: transparent;
+  font: inherit;
+}
+.spreadsheet-grid .tabulator .tabulator-row .tabulator-cell:focus,
+.spreadsheet-grid .tabulator .tabulator-row .tabulator-cell:focus-visible {
+  outline: 1px solid var(--accent-border);
+  outline-offset: -1px;
+}
+.spreadsheet-grid .tabulator .tabulator-row .tabulator-cell.tabulator-frozen,
+.spreadsheet-grid .tabulator .tabulator-row .tabulator-cell.tabulator-row-header {
+  color: var(--muted);
+  background: var(--panel);
+}
+.spreadsheet-grid .tabulator .tabulator-footer {
+  border-top: 1px solid var(--border);
+  color: var(--muted);
+  background: var(--panel);
+}
+.spreadsheet-grid .tabulator .tabulator-placeholder {
+  color: var(--muted);
+  background: var(--bg-elevated);
+}
