@@ -73,7 +73,7 @@ async function readClipboardPayload(clipboard?: Clipboard): Promise<ClipboardPay
   if (!text.trim() && typeof clipboard.readText === "function") {
     try {
       text = await clipboard.readText();
-    } catch (error) {
+    } catch {
       if (!image) {
         throw new Error("Não foi possível ler a área de transferência. Verifique a permissão do navegador e use HTTPS ou localhost.");
       }
