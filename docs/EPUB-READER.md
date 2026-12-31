@@ -3,7 +3,7 @@
 Core incorpora módulos do [Foliate JS](https://github.com/johnfactotum/foliate-js) para renderizar livros EPUB no navegador.
 
 - Revisão incorporada: `78914aef4466eb960965702401634c2cb348e9b1`
-- Licença: MIT (consulte `frontend/src/vendor/foliate-js/LICENSE`).
+- Licença do leitor: MIT (`frontend/src/vendor/foliate-js/LICENSE`). O adaptador ZIP incorporado é BSD-3-Clause (`frontend/src/vendor/foliate-js/vendor/ZIP-LICENSE`).
 - Carregamento sob demanda, somente quando um anexo EPUB é aberto.
 - O leitor mantém o arquivo original como anexo, sem conversão ou cópia para Markdown.
 - A posição de leitura é salva localmente por identificador do anexo.
