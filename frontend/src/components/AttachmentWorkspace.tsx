@@ -56,9 +56,10 @@ export default function AttachmentWorkspace(props: AttachmentWorkspaceProps) {
   onCleanup(() => props.onTitleCommit());
   return (
     <article class={
-      props.isPdf(attachment()) ? "note-editor file-note pdf-note"
-        : props.isEpub(attachment()) ? "note-editor file-note epub-note"
-          : "note-editor file-note"
+      attachment().mediaType.startsWith("image/") ? "note-editor file-note image-note"
+        : props.isPdf(attachment()) ? "note-editor file-note pdf-note"
+          : props.isEpub(attachment()) ? "note-editor file-note epub-note"
+            : "note-editor file-note"
     }>
       <header class="file-note-header">
           <div class="file-note-header-info">
