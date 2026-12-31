@@ -278,12 +278,12 @@ export default function RichTextEditor(props: Props) {
     if (!pending || !instance) return;
     if (pending.position !== undefined) {
       const chain = instance.chain().setNodeSelection(pending.position);
-      if (pending.mode === "inline") chain.updateInlineMath({ latex }).run();
-      else chain.updateBlockMath({ latex }).run();
+      if (pending.mode === "inline") chain.updateInlineMath({ latex }).focus().run();
+      else chain.updateBlockMath({ latex }).focus().run();
     } else if (pending.mode === "inline") {
-      instance.commands.insertInlineMath({ latex });
+      instance.chain().focus().insertInlineMath({ latex }).run();
     } else {
-      instance.commands.insertBlockMath({ latex });
+      instance.chain().focus().insertBlockMath({ latex }).run();
     }
   }
 
