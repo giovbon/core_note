@@ -1,6 +1,7 @@
 import { createMemo, createSignal, flush, For, onSettled, Show } from "solid-js";
 import { api, type TreeItem } from "../api";
 import { Icon, type IconName } from "./Icons";
+import ConfirmDialog from "./ConfirmDialog";
 
 const ROOT_KEY = "__limbo_root__";
 const PAGE_SIZE = 200;
@@ -52,6 +53,7 @@ export default function LimboPanel(props: {
   const [expanded, setExpanded] = createSignal<Set<string>>(new Set<string>());
   const [busyId, setBusyId] = createSignal<string | null>(null);
   const [error, setError] = createSignal("");
+  const [pendingDelete, setPendingDelete] = createSignal<TreeItem | null>(null);
 
   function treeKey(parentId: string | null) {
     return parentId ?? ROOT_KEY;
@@ -133,6 +135,21 @@ export default function LimboPanel(props: {
       await reload();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Não foi possível restaurar a nota");
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function permanentlyDelete(node: TreeItem) {
+    if (busyId() !== null) return;
+    setBusyId(node.noteId);
+    setError("");
+    try {
+      await api.permanentlyDeleteLimboNote(node.noteId);
+      setPendingDelete(null);
+      await reload();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Não foi possível excluir a nota definitivamente");
     } finally {
       setBusyId(null);
     }
@@ -259,7 +276,7 @@ export default function LimboPanel(props: {
                     <span class="tree-icon"><Icon name={noteIcon(entry.node.type)} size={14} /></span>
                     <span class="tree-title">{entry.node.title || "Sem título"}</span>
                   </button>
-                  <div class="tree-reorder limbo-actions" aria-label="Restaurar nota">
+                  <div class="tree-reorder limbo-actions" aria-label="Ações da nota no Limbo">
                     <button
                       class="tree-reorder-button"
                       type="button"
@@ -285,6 +302,19 @@ export default function LimboPanel(props: {
                       }}
                     >
                       <Icon name="restore-tree" size={12} />
+                    </button>
+                    <button
+                      class="tree-reorder-button danger"
+                      type="button"
+                      title="Excluir definitivamente a nota e suas subnotas"
+                      aria-label={`Excluir definitivamente "${entry.node.title}" e subnotas`}
+                      disabled={busyId() !== null}
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        setPendingDelete(entry.node);
+                      }}
+                    >
+                      <Icon name="trash" size={12} />
                     </button>
                   </div>
                 </div>
@@ -313,6 +343,17 @@ export default function LimboPanel(props: {
           </For>
         </ul>
       </div>
+      <Show when={pendingDelete()}>
+        {(node) => (
+          <ConfirmDialog
+            title={`Excluir definitivamente “${node().title || "Sem título"}”?`}
+            description="A nota e todas as suas subnotas serão apagadas permanentemente, incluindo conteúdo, tags e anexos sem outras referências. Esta ação não pode ser desfeita."
+            confirmLabel="Excluir definitivamente"
+            onClose={() => setPendingDelete(null)}
+            onConfirm={() => void permanentlyDelete(node())}
+          />
+        )}
+      </Show>
     </div>
   );
 }
