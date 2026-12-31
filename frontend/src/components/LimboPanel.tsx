@@ -350,7 +350,7 @@ export default function LimboPanel(props: {
             description="A nota e todas as suas subnotas serão apagadas permanentemente, incluindo conteúdo, tags e anexos sem outras referências. Esta ação não pode ser desfeita."
             confirmLabel="Excluir definitivamente"
             onClose={() => setPendingDelete(null)}
-            onConfirm={() => void permanentlyDelete(node())}
+            onConfirm={() => { const target = node(); setPendingDelete(null); void permanentlyDelete(target); }}
           />
         )}
       </Show>
