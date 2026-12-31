@@ -227,7 +227,6 @@ func TestLimboRetentionSettingAndExpiredPermanentDeletion(t *testing.T) {
 	}
 }
 
-
 func TestPermanentlyDeleteLimboNoteDeletesSubtreeAndOnlyOrphanedBlobs(t *testing.T) {
 	root := t.TempDir()
 	db, err := database.Open(filepath.Join(root, "limbo-permanent.db"))
