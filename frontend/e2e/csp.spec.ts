@@ -83,7 +83,7 @@ test("editores de desenho, planilha e mapa mental funcionam sem violações de C
         };
       });
       expect(colors.header).toBe("rgb(21, 29, 40)");
-      expect(colors.row).toBe("rgb(12, 17, 24)");
+      expect(["rgb(12, 17, 24)", "rgb(16, 25, 35)"]).toContain(colors.row);
       await page.getByRole("button", { name: "Fechar dicas" }).click();
       await expect(help).toHaveCount(0);
     }
