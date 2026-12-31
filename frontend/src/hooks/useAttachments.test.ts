@@ -66,7 +66,6 @@ function createController(initial: {
     const [selectedAttachment, setSelectedAttachment] = createSignal<Attachment | null>(
       initial.selectedAttachment ?? null,
     );
-    const [renamingAttachment, setRenamingAttachment] = createSignal(false);
     const [renamingAttachmentTarget, setRenamingAttachmentTarget] = createSignal<Attachment | null>(
       initial.renamingAttachmentTarget ?? null,
     );
@@ -98,7 +97,6 @@ function createController(initial: {
       setPendingAttachmentDelete,
       selectedAttachment,
       setSelectedAttachment,
-      setRenamingAttachment,
       renamingAttachmentTarget,
       setRenamingAttachmentTarget,
       attachmentRenameBusy,
@@ -117,7 +115,6 @@ function createController(initial: {
       pendingAttachmentNoteId,
       pendingAttachmentDelete,
       selectedAttachment,
-      renamingAttachment,
       renamingAttachmentTarget,
       attachmentRenameBusy,
       attachmentRenameError,
@@ -188,43 +185,39 @@ describe("createAttachments", () => {
     expect(controller.refreshTree).not.toHaveBeenCalled();
   });
 
-  it("valida nome vazio antes de renomear o anexo selecionado", async () => {
-    const attachment = makeAttachment();
-    const controller = createController({
-      selectedAttachment: attachment,
-      attachmentNameDraft: "   ",
-    });
-    dispose = controller.dispose;
-
-    await controller.attachments.saveAttachmentName();
-
-    expect(api.renameAttachment).not.toHaveBeenCalled();
-    expect(controller.message()).toBe("Informe um nome para o anexo");
-    expect(controller.attachmentRenameBusy()).toBe(false);
-  });
-
-  it("aplica renomeação em todas as listas em cache e atualiza o anexo selecionado", async () => {
+  it("renomeia o anexo automaticamente e atualiza o cache sem exigir confirmação", async () => {
     const attachment = makeAttachment();
     const sibling = makeAttachment({ id: "att-2", fileName: "segundo.txt" });
     const renamed = { ...attachment, fileName: "renomeado.pdf" };
     const controller = createController({
       selectedAttachment: attachment,
-      attachmentNameDraft: "renomeado.pdf",
       attachmentsByParent: { "note-a": [attachment, sibling], "note-b": [attachment] },
     });
     dispose = controller.dispose;
     vi.mocked(api.renameAttachment).mockResolvedValueOnce(renamed);
 
-    await controller.attachments.saveAttachmentName();
+    controller.attachments.updateAttachmentTitle(attachment, "renomeado.pdf");
+    await controller.attachments.flushAttachmentTitleRename();
 
     expect(api.renameAttachment).toHaveBeenCalledWith("att-1", "renomeado.pdf");
-    await vi.waitFor(() => {
-      expect(controller.attachmentsByParent()["note-a"]).toEqual([renamed, sibling]);
-      expect(controller.attachmentsByParent()["note-b"]).toEqual([renamed]);
-      expect(controller.selectedAttachment()).toEqual(renamed);
-    });
-    expect(controller.attachmentRenameBusy()).toBe(false);
-    expect(controller.message()).toBe('Anexo renomeado para "renomeado.pdf".');
+    expect(controller.attachmentsByParent()["note-a"]).toEqual([renamed, sibling]);
+    expect(controller.attachmentsByParent()["note-b"]).toEqual([renamed]);
+    expect(controller.selectedAttachment()).toEqual(renamed);
+    expect(controller.attachmentNameDraft()).toBe("renomeado.pdf");
+    expect(controller.childOrderRevision()).toBe(1);
+    expect(controller.message()).toBe("");
+  });
+
+  it("não envia renomeação inline quando o nome está vazio", async () => {
+    const attachment = makeAttachment();
+    const controller = createController({ selectedAttachment: attachment });
+    dispose = controller.dispose;
+
+    controller.attachments.updateAttachmentTitle(attachment, "   ");
+    await controller.attachments.flushAttachmentTitleRename();
+
+    expect(api.renameAttachment).not.toHaveBeenCalled();
+    expect(controller.message()).toBe("Informe um nome para o anexo");
   });
 
   it("usa erro local do diálogo ao falhar a renomeação pelo diálogo", async () => {
@@ -260,7 +253,6 @@ describe("createAttachments", () => {
     await vi.waitFor(() => {
       expect(controller.attachmentsByParent()["note-a"]).toEqual([sibling]);
       expect(controller.selectedAttachment()).toBeNull();
-      expect(controller.renamingAttachment()).toBe(false);
       expect(controller.imageViewerOpen()).toBe(false);
     });
     expect(controller.refreshTree).toHaveBeenCalledTimes(1);
