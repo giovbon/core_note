@@ -337,32 +337,12 @@
   line-height: 1.2;
   overflow-wrap: anywhere;
 }
-.file-note-title-button {
-  display: inline;
-  max-width: 100%;
-  padding: 0;
-  border: 0;
-  border-radius: 4px;
+.file-note-title .title-input {
   color: inherit;
-  background: transparent;
-  font: inherit;
+  font-size: inherit;
+  font-weight: inherit;
   letter-spacing: inherit;
   line-height: inherit;
-  text-align: left;
-  overflow-wrap: inherit;
-  cursor: text;
-  transition: color var(--duration-fast) var(--ease-standard);
-}
-.file-note-title-button:hover { color: #ffffff; }
-.file-note-title-button:focus-visible { outline: 2px solid var(--accent-border); outline-offset: 3px; }
-.file-note-rename-input {
-  display: block;
-  width: min(560px, 100%);
-  min-height: 44px;
-  padding: 6px 10px;
-  font-size: clamp(24px, 2.5vw, 30px);
-  font-weight: 650;
-  letter-spacing: -0.03em;
 }
 .file-note-header .note-meta { margin: 10px 0 0; }
 .file-note-origin { margin: 8px 0 0; color: var(--muted-2); font-size: 11px; }
