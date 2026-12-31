@@ -652,6 +652,59 @@
   text-decoration: line-through;
   text-decoration-color: rgba(126, 141, 161, .55);
 }
+
+.tiptap-content .task-progress {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  margin: 14px 0 18px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: linear-gradient(110deg, rgba(166, 200, 236, .055), transparent 72%), var(--panel);
+}
+.tiptap-content .task-progress-header {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  min-width: 0;
+}
+.tiptap-content .task-progress-label {
+  color: var(--text);
+  font-size: var(--text-sm);
+  font-weight: 650;
+}
+.tiptap-content .task-progress-count {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: var(--text-xs);
+  white-space: nowrap;
+}
+.tiptap-content .task-progress-percent {
+  min-width: 34px;
+  color: var(--accent-strong);
+  font-size: var(--text-sm);
+  font-weight: 700;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.tiptap-content .task-progress-track {
+  width: 100%;
+  height: 7px;
+  overflow: hidden;
+  border: 1px solid rgba(166, 200, 236, .12);
+  border-radius: 999px;
+  background: #080d13;
+}
+.tiptap-content .task-progress-fill {
+  width: 0;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, #739ac5, #b8d5f4);
+  box-shadow: 0 0 8px rgba(166, 200, 236, .2);
+  transition: width 180ms ease;
+}
+
 .tiptap-content blockquote {
   margin: 16px 0;
   padding: 2px 0 2px 15px;

@@ -1,10 +1,10 @@
-# Formato de documento v3
+# Formato de documento v4
 
 ## Objetivo
 
 O conteúdo rico das notas usa JSON compatível com o modelo de documentos do ProseMirror, formato nativo utilizado pelo TipTap. A aplicação não persiste HTML como fonte de verdade.
 
-O formato fica armazenado em `notes.document_json`. A coluna `notes.document_version` identifica a versão do schema da aplicação. A versão atual é **3**. Documentos ricos já gravados nas versões 1 e 2 continuam válidos e não são regravados automaticamente; uma nova gravação passa a usar v3.
+O formato fica armazenado em `notes.document_json`. A coluna `notes.document_version` identifica a versão do schema da aplicação. A versão atual é **4**. Documentos ricos já gravados nas versões 1, 2 e 3 continuam válidos e não são regravados automaticamente; uma nova gravação passa a usar v4.
 
 ## Compatibilidade com notas existentes
 
@@ -18,7 +18,7 @@ Para notas ricas:
 
 Quando um cliente envia `content` em uma atualização, a nota volta explicitamente ao modo texto simples e `document_json` é limpo. Atualizações que alteram somente título ou tipo preservam o documento rico. Para salvar conteúdo rico, o cliente envia `document`, não `content`.
 
-## Estrutura v3
+## Estrutura v4
 
 A raiz segue o JSON de ProseMirror:
 
@@ -65,7 +65,7 @@ A raiz segue o JSON de ProseMirror:
 | Categoria | Tipos |
 |---|---|
 | Raiz | `doc` |
-| Blocos | `paragraph`, `heading`, `bulletList`, `orderedList`, `listItem`, `taskList`, `taskItem`, `blockquote`, `codeBlock`, `horizontalRule` |
+| Blocos | `paragraph`, `heading`, `bulletList`, `orderedList`, `listItem`, `taskList`, `taskItem`, `taskProgress`, `blockquote`, `codeBlock`, `horizontalRule` |
 | Inline | `text`, `hardBreak`, `inlineMath` |
 | Blocos matemáticos | `blockMath` |
 | Marcas de texto | `bold`, `italic`, `strike`, `code`, `internalLink` |
@@ -79,7 +79,7 @@ Atributos permitidos:
 
 As expressões estruturais seguem o StarterKit do TipTap: o documento contém blocos; parágrafos e títulos contêm nós inline; listas contêm itens; itens e citações contêm blocos; blocos de código contêm somente texto sem marcas.
 
-## Fórmulas matemáticas
+## Progresso das tarefas\n\nDigite `/progress` no menu de comandos para inserir uma barra visual de progresso. A barra conta todos os nós `taskItem` existentes no documento da nota atual (incluindo listas separadas e listas aninhadas), considera concluídas as tarefas com `checked: true` e atualiza automaticamente ao marcar/desmarcar, adicionar ou remover tarefas. O percentual é calculado como tarefas concluídas dividido pelo total; uma nota sem tarefas mostra 0% e a mensagem de que não há tarefas. O nó `taskProgress` não guarda uma contagem própria: os valores são derivados do documento, evitando progresso desatualizado.\n\n## Fórmulas matemáticas
 
 O editor usa os nós `inlineMath` e `blockMath` para armazenar somente a expressão LaTeX, nunca o HTML renderizado. KaTeX desenha a fórmula no editor e o usuário pode clicar nela para abrir novamente o editor da expressão.
 
@@ -148,6 +148,6 @@ Digite `[[` no editor para abrir o seletor de notas; o texto digitado após `[[`
 
 ## Entrada e renderização de conteúdo
 
-O editor renderiza documentos pelo schema do ProseMirror, não como HTML arbitrário. A colagem aceita somente texto simples (quebras de linha viram parágrafos); HTML e arquivos da área de transferência não são importados. Fórmulas são inseridas pelo comando `/math` (em linha) ou `/equation` (em bloco), usando LaTeX. Clique em uma fórmula existente para editar sua expressão. Listas de tarefas são inseridas por `/tasks` ou reconhecidas a partir de Markdown `- [ ]` e `- [x]`. O arraste de conteúdo externo para o editor é ignorado. Links internos são marcas com ID validado, não URLs fornecidas pelo documento. Notas de código são exibidas como texto pelo CodeMirror.
+O editor renderiza documentos pelo schema do ProseMirror, não como HTML arbitrário. A colagem aceita somente texto simples (quebras de linha viram parágrafos); HTML e arquivos da área de transferência não são importados. Fórmulas são inseridas pelo comando `/math` (em linha) ou `/equation` (em bloco), usando LaTeX. Clique em uma fórmula existente para editar sua expressão. Listas de tarefas são inseridas por `/tasks` ou reconhecidas a partir de Markdown `- [ ]` e `- [x]`. Barras de progresso são inseridas por `/progress` e contam somente tarefas da nota atual. O arraste de conteúdo externo para o editor é ignorado. Links internos são marcas com ID validado, não URLs fornecidas pelo documento. Notas de código são exibidas como texto pelo CodeMirror.
 
 A API valida a estrutura antes de salvar. Conteúdo antigo em texto simples permanece texto; caracteres como `<` e `>` não são interpretados como HTML. O título e os resultados de busca são exibidos como texto pela interface. Este comportamento não substitui autenticação antes de expor o serviço à rede.

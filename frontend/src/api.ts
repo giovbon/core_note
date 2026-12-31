@@ -72,6 +72,7 @@ export interface ProseMirrorNode {
     | "listItem"
     | "taskList"
     | "taskItem"
+    | "taskProgress"
     | "blockquote"
     | "codeBlock"
     | "horizontalRule"

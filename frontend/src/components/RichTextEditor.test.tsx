@@ -594,3 +594,96 @@ describe("RichTextEditor task lists", () => {
     expect(saved.content.some((node) => node.type === "taskList")).toBe(true);
   });
 });
+
+
+describe("RichTextEditor task progress", () => {
+  let container: HTMLDivElement | undefined;
+  let dispose: (() => void) | undefined;
+
+  afterEach(() => {
+    dispose?.();
+    dispose = undefined;
+    container?.remove();
+    container = undefined;
+  });
+
+  it("adds a note-wide progress bar and updates it when tasks are checked", async () => {
+    const onChange = vi.fn();
+    container = document.createElement("div");
+    document.body.appendChild(container);
+    const documentContent: ProseMirrorDocument = {
+      type: "doc",
+      content: [
+        { type: "paragraph" },
+        {
+          type: "taskList",
+          content: [
+            { type: "taskItem", attrs: { checked: true }, content: [{ type: "paragraph", content: [{ type: "text", text: "One done" }] }] },
+            { type: "taskItem", attrs: { checked: false }, content: [{ type: "paragraph", content: [{ type: "text", text: "Two pending" }] }] },
+          ],
+        },
+        {
+          type: "taskList",
+          content: [
+            { type: "taskItem", attrs: { checked: false }, content: [{ type: "paragraph", content: [{ type: "text", text: "Three pending" }] }] },
+          ],
+        },
+      ],
+    };
+    dispose = render(() => (
+      <RichTextEditor
+        noteId="task-progress-note"
+        document={documentContent}
+        text=""
+        onChange={onChange}
+        onOpenNote={() => {}}
+      />
+    ), container);
+
+    await vi.waitFor(() => expect(container!.querySelectorAll(".task-item")).toHaveLength(3));
+    const editorDom = container.querySelector(".tiptap-content") as HTMLElement & { editor: any };
+    editorDom.editor.commands.focus();
+    editorDom.editor.commands.insertContent("/progress");
+    await vi.waitFor(() => expect(container!.querySelector(".suggestion-popup")).not.toBeNull());
+    const command = Array.from(container.querySelectorAll<HTMLButtonElement>(".suggestion-item"))
+      .find((button) => button.textContent?.includes("Progresso das tarefas"));
+    expect(command).toBeTruthy();
+    command!.click();
+
+    const progress = container.querySelector<HTMLElement>(".task-progress");
+    await vi.waitFor(() => expect(progress?.dataset.percent).toBe("33"));
+    expect(progress?.dataset.total).toBe("3");
+    expect(progress?.dataset.completed).toBe("1");
+    expect(progress?.querySelector(".task-progress-count")?.textContent).toBe("1/3 concluídas");
+
+    const checkboxes = container.querySelectorAll<HTMLInputElement>(".task-item input[type=checkbox]");
+    checkboxes[1].click();
+    await vi.waitFor(() => expect(progress?.dataset.percent).toBe("67"));
+    expect(progress?.dataset.completed).toBe("2");
+    expect(progress?.querySelector(".task-progress-percent")?.textContent).toBe("67%");
+
+    const saved = onChange.mock.calls.at(-1)?.[0] as ProseMirrorDocument;
+    expect(saved.content.some((node) => node.type === "taskProgress")).toBe(true);
+  });
+
+  it("shows zero progress when the note has no tasks", async () => {
+    const onChange = vi.fn();
+    container = document.createElement("div");
+    document.body.appendChild(container);
+    dispose = render(() => (
+      <RichTextEditor
+        noteId="task-progress-empty-note"
+        document={{ type: "doc", content: [{ type: "taskProgress" }] }}
+        text=""
+        onChange={onChange}
+        onOpenNote={() => {}}
+      />
+    ), container);
+
+    await vi.waitFor(() => expect(container!.querySelector(".task-progress")).not.toBeNull());
+    const progress = container.querySelector<HTMLElement>(".task-progress")!;
+    expect(progress.dataset.percent).toBe("0");
+    expect(progress.dataset.total).toBe("0");
+    expect(progress.querySelector(".task-progress-count")?.textContent).toBe("Nenhuma tarefa nesta nota");
+  });
+});

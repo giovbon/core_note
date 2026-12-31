@@ -257,6 +257,124 @@ const TaskItem = Node.create({
   },
 });
 
+
+function getTaskProgress(doc: ProseMirrorNode): { total: number; completed: number; percent: number } {
+  let total = 0;
+  let completed = 0;
+  doc.descendants((node) => {
+    if (node.type.name !== "taskItem") return true;
+    total += 1;
+    if (Boolean(node.attrs.checked)) completed += 1;
+    return false;
+  });
+  return { total, completed, percent: total ? Math.round(completed / total * 100) : 0 };
+}
+
+function renderTaskProgress(element: HTMLElement, doc: ProseMirrorNode) {
+  const progress = getTaskProgress(doc);
+  const count = element.querySelector<HTMLElement>(".task-progress-count");
+  const percent = element.querySelector<HTMLElement>(".task-progress-percent");
+  const fill = element.querySelector<HTMLElement>(".task-progress-fill");
+  const track = element.querySelector<HTMLElement>(".task-progress-track");
+  const label = element.querySelector<HTMLElement>(".task-progress-label");
+
+  element.dataset.total = String(progress.total);
+  element.dataset.completed = String(progress.completed);
+  element.dataset.percent = String(progress.percent);
+  if (count) {
+    count.textContent = progress.total
+      ? `${progress.completed}/${progress.total} concluídas`
+      : "Nenhuma tarefa nesta nota";
+  }
+  if (percent) percent.textContent = `${progress.percent}%`;
+  if (fill) fill.style.width = `${progress.percent}%`;
+  if (track) {
+    track.setAttribute("aria-valuenow", String(progress.percent));
+    track.setAttribute("aria-valuetext", progress.total
+      ? `${progress.completed} de ${progress.total} tarefas concluídas`
+      : "Nenhuma tarefa nesta nota");
+  }
+  if (label) label.textContent = "Progresso das tarefas";
+}
+
+const TaskProgress = Node.create({
+  name: "taskProgress",
+  group: "block",
+  atom: true,
+  selectable: false,
+  parseHTML() { return [{ tag: 'section[data-type="taskProgress"]' }]; },
+  renderHTML() {
+    return ["section", {
+      "data-type": "taskProgress",
+      class: "task-progress",
+      contenteditable: "false",
+    }, [
+      "div", { class: "task-progress-header" },
+      ["span", { class: "task-progress-label" }, "Progresso das tarefas"],
+      ["span", { class: "task-progress-count" }, "0/0 concluídas"],
+      ["span", { class: "task-progress-percent" }, "0%"],
+    ], [
+      "div", { class: "task-progress-track", role: "progressbar", "aria-valuemin": "0", "aria-valuemax": "100", "aria-valuenow": "0" },
+      ["div", { class: "task-progress-fill" }],
+    ]];
+  },
+  addNodeView() {
+    return ({ view }) => {
+      const dom = document.createElement("section");
+      dom.className = "task-progress";
+      dom.dataset.type = "taskProgress";
+      dom.contentEditable = "false";
+      dom.setAttribute("role", "group");
+      dom.setAttribute("aria-label", "Progresso das tarefas");
+
+      const header = document.createElement("div");
+      header.className = "task-progress-header";
+      const label = document.createElement("span");
+      label.className = "task-progress-label";
+      label.textContent = "Progresso das tarefas";
+      const count = document.createElement("span");
+      count.className = "task-progress-count";
+      const percent = document.createElement("span");
+      percent.className = "task-progress-percent";
+      header.append(label, count, percent);
+
+      const track = document.createElement("div");
+      track.className = "task-progress-track";
+      track.setAttribute("role", "progressbar");
+      track.setAttribute("aria-label", "Percentual de tarefas concluídas");
+      track.setAttribute("aria-valuemin", "0");
+      track.setAttribute("aria-valuemax", "100");
+      const fill = document.createElement("div");
+      fill.className = "task-progress-fill";
+      track.append(fill);
+      dom.append(header, track);
+
+      renderTaskProgress(dom, view.state.doc);
+      return {
+        dom,
+        update(updatedNode) {
+          return updatedNode.type.name === "taskProgress";
+        },
+        stopEvent() { return true; },
+        ignoreMutation() { return true; },
+      };
+    };
+  },
+  addProseMirrorPlugins() {
+    return [new Plugin({
+      view: (view) => {
+        const refresh = () => {
+          view.dom.querySelectorAll<HTMLElement>('[data-type="taskProgress"]').forEach((element) => {
+            renderTaskProgress(element, view.state.doc);
+          });
+        };
+        refresh();
+        return { update: refresh };
+      },
+    })];
+  },
+});
+
 function toDocument(document: ProseMirrorDocument | null | undefined, text: string): ProseMirrorDocument {
   if (document) return document;
   if (/(?:^|\n)\s*[-*+]\s+\[[ xX]\](?:\s|$)/m.test(text)) {
@@ -433,6 +551,7 @@ export default function RichTextEditor(props: Props) {
   const availableSlashCommands = [
     { id: "image", title: "Inserir imagem", description: "Anexar imagem ao texto" },
     { id: "tasks", title: "Lista de tarefas", description: "Lista com caixas de marcação" },
+    { id: "progress", title: "Progresso das tarefas", description: "Barra de progresso das tarefas desta nota" },
     { id: "math", title: "Fórmula em linha", description: "Inserir expressão no parágrafo" },
     { id: "equation", title: "Equação em bloco", description: "Inserir fórmula destacada" },
   ];
@@ -505,6 +624,8 @@ export default function RichTextEditor(props: Props) {
         return false;
       });
       if (target) instance.chain().setTextSelection(target.position).focus().run();
+    } else if (command.id === "progress") {
+      instance.chain().focus().insertContent({ type: "taskProgress" }).run();
     } else openMathDialog(command.id === "math" ? "inline" : "block");
   }
 
@@ -641,6 +762,7 @@ export default function RichTextEditor(props: Props) {
         InlineImage,
         TaskList,
         TaskItem,
+        TaskProgress,
         Mathematics.configure({
           inlineOptions: { onClick: (node, pos) => openMathDialog("inline", String(node.attrs.latex ?? ""), pos) },
           blockOptions: { onClick: (node, pos) => openMathDialog("block", String(node.attrs.latex ?? ""), pos) },

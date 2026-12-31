@@ -9,7 +9,7 @@ import (
 )
 
 const (
-	currentDocumentVersion = 3
+	currentDocumentVersion = 4
 	maxDocumentNodes       = 10_000
 	maxDocumentDepth       = 32
 )
@@ -66,7 +66,7 @@ func validateDocumentNode(raw []byte, context string, depth int, state *document
 		allowed = append(allowed, "attrs")
 	case "text":
 		allowed = append(allowed, "text", "marks")
-	case "hardBreak", "horizontalRule":
+	case "hardBreak", "horizontalRule", "taskProgress":
 	default:
 		return fmt.Errorf("unsupported document node type %q", nodeType)
 	}
@@ -141,6 +141,11 @@ func validateDocumentNode(raw []byte, context string, depth int, state *document
 			if err := validateDocumentNode(child, "codeInline", depth+1, state); err != nil {
 				return err
 			}
+		}
+		appendDocumentNewline(state)
+	case "taskProgress":
+		if context != "block" {
+			return fmt.Errorf("taskProgress node is only valid in a block position")
 		}
 		appendDocumentNewline(state)
 	case "taskList":
