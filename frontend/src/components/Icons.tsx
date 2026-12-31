@@ -30,6 +30,7 @@ export type IconName =
   | "pilcrow"
   | "list"
   | "list-ordered"
+  | "progress"
   | "quote"
   | "braces"
   | "minus"
@@ -211,6 +212,14 @@ const paths: Record<IconName, () => JSX.Element> = {
       <path d="M4 5h1v4" />
       <path d="M4 12h2l-2 3h2" />
       <path d="M4 17h2v3H4" />
+    </>
+  ),
+  progress: () => (
+    <>
+      <path d="M4 20v-6" />
+      <path d="M10 20V10" />
+      <path d="M16 20V5" />
+      <path d="M2.5 20h19" />
     </>
   ),
   quote: () => (

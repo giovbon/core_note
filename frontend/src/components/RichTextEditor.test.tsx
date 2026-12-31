@@ -643,11 +643,15 @@ describe("RichTextEditor task progress", () => {
     await vi.waitFor(() => expect(container!.querySelectorAll(".task-item")).toHaveLength(3));
     const editorDom = container.querySelector(".tiptap-content") as HTMLElement & { editor: any };
     editorDom.editor.commands.focus();
+    editorDom.editor.commands.setTextSelection(1);
     editorDom.editor.commands.insertContent(" /progress");
     await vi.waitFor(() => expect(container!.querySelector(".suggestion-popup")).not.toBeNull());
     const command = Array.from(container.querySelectorAll<HTMLButtonElement>(".suggestion-item"))
       .find((button) => button.textContent?.includes("Progresso das tarefas"));
     expect(command).toBeTruthy();
+    expect(command!.querySelector(".suggestion-icon svg")).not.toBeNull();
+    expect(command!.querySelector(".suggestion-icon")?.textContent).toBe("");
+    expect(command!.querySelector(".suggestion-kind")?.textContent).toBe("progresso");
     command!.click();
 
     const progress = container.querySelector<HTMLElement>(".task-progress");
@@ -685,5 +689,62 @@ describe("RichTextEditor task progress", () => {
     expect(progress.dataset.percent).toBe("0");
     expect(progress.dataset.total).toBe("0");
     expect(progress.querySelector(".task-progress-count")?.textContent).toBe("Nenhuma tarefa nesta nota");
+  });
+
+  it("removes the progress block when its close button is clicked", async () => {
+    const onChange = vi.fn();
+    container = document.createElement("div");
+    document.body.appendChild(container);
+    dispose = render(() => (
+      <RichTextEditor
+        noteId="task-progress-remove-note"
+        document={{
+          type: "doc",
+          content: [
+            { type: "taskProgress" },
+            { type: "paragraph", content: [{ type: "text", text: "Nota" }] },
+          ],
+        }}
+        text=""
+        onChange={onChange}
+        onOpenNote={() => {}}
+      />
+    ), container);
+
+    await vi.waitFor(() => expect(container!.querySelector(".task-progress-remove")).not.toBeNull());
+    const remove = container!.querySelector<HTMLButtonElement>(".task-progress-remove")!;
+    expect(remove.getAttribute("aria-label")).toBe("Remover progresso das tarefas");
+    remove.click();
+
+    await vi.waitFor(() => expect(container!.querySelector(".task-progress")).toBeNull());
+    await vi.waitFor(() => {
+      const saved = onChange.mock.calls.at(-1)?.[0] as ProseMirrorDocument | undefined;
+      expect(saved?.content.some((node) => node.type === "taskProgress")).toBe(false);
+      expect(saved?.content[0]?.type).toBe("paragraph");
+    });
+  });
+
+  it("keeps a valid paragraph when the only progress block is removed", async () => {
+    const onChange = vi.fn();
+    container = document.createElement("div");
+    document.body.appendChild(container);
+    dispose = render(() => (
+      <RichTextEditor
+        noteId="task-progress-only-note"
+        document={{ type: "doc", content: [{ type: "taskProgress" }] }}
+        text=""
+        onChange={onChange}
+        onOpenNote={() => {}}
+      />
+    ), container);
+
+    await vi.waitFor(() => expect(container!.querySelector(".task-progress-remove")).not.toBeNull());
+    container!.querySelector<HTMLButtonElement>(".task-progress-remove")!.click();
+
+    await vi.waitFor(() => expect(container!.querySelector(".task-progress")).toBeNull());
+    await vi.waitFor(() => {
+      const saved = onChange.mock.calls.at(-1)?.[0] as ProseMirrorDocument | undefined;
+      expect(saved?.content).toEqual([{ type: "paragraph" }]);
+    });
   });
 });

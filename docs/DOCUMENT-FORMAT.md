@@ -81,7 +81,7 @@ As expressões estruturais seguem o StarterKit do TipTap: o documento contém bl
 
 ## Progresso das tarefas
 
-Digite `/progress` no menu de comandos para inserir uma barra visual de progresso. A barra conta todos os nós `taskItem` existentes no documento da nota atual (incluindo listas separadas e listas aninhadas), considera concluídas as tarefas com `checked: true` e atualiza automaticamente ao marcar/desmarcar, adicionar ou remover tarefas. O percentual é calculado como tarefas concluídas dividido pelo total; uma nota sem tarefas mostra 0% e a mensagem de que não há tarefas. O nó `taskProgress` não guarda uma contagem própria: os valores são derivados do documento, evitando progresso desatualizado.
+Digite `/progress` no menu de comandos para inserir uma barra visual de progresso. A barra conta todos os nós `taskItem` existentes no documento da nota atual (incluindo listas separadas e listas aninhadas), considera concluídas as tarefas com `checked: true` e atualiza automaticamente ao marcar/desmarcar, adicionar ou remover tarefas. O percentual é calculado como tarefas concluídas dividido pelo total; uma nota sem tarefas mostra 0% e a mensagem de que não há tarefas. O nó `taskProgress` não guarda uma contagem própria: os valores são derivados do documento, evitando progresso desatualizado. Use o botão `×` no cabeçalho do bloco para removê-lo da nota.
 
 ## Fórmulas matemáticas
 

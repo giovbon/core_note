@@ -10,7 +10,7 @@ import { markdownDocument } from "../markdownDocument";
 import "./NoteTable.css";
 import { api, type NoteSuggestion, type ProseMirrorDocument } from "../api";
 import { findMarkerOccurrence, type TaskRevealTarget } from "../taskMarkers";
-import { Icon } from "./Icons";
+import { Icon, type IconName } from "./Icons";
 import MathFormulaDialog, { type MathFormulaMode } from "./MathFormulaDialog";
 
 interface Props {
@@ -298,6 +298,26 @@ function renderTaskProgress(element: HTMLElement, doc: ProseMirrorNode) {
   if (label) label.textContent = "Progresso das tarefas";
 }
 
+function createCloseIcon(): SVGSVGElement {
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("class", "icon");
+  svg.setAttribute("width", "15");
+  svg.setAttribute("height", "15");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("fill", "none");
+  svg.setAttribute("stroke", "currentColor");
+  svg.setAttribute("stroke-width", "1.8");
+  svg.setAttribute("stroke-linecap", "round");
+  svg.setAttribute("stroke-linejoin", "round");
+  svg.setAttribute("aria-hidden", "true");
+  for (const d of ["m6 6 12 12", "m18 6-12 12"]) {
+    const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+    path.setAttribute("d", d);
+    svg.append(path);
+  }
+  return svg;
+}
+
 const TaskProgress = Node.create({
   name: "taskProgress",
   group: "block",
@@ -314,13 +334,30 @@ const TaskProgress = Node.create({
       ["span", { class: "task-progress-label" }, "Progresso das tarefas"],
       ["span", { class: "task-progress-count" }, "0/0 concluídas"],
       ["span", { class: "task-progress-percent" }, "0%"],
+      ["button", {
+        type: "button",
+        class: "task-progress-remove",
+        "aria-label": "Remover progresso das tarefas",
+        title: "Remover progresso das tarefas",
+      }, ["svg", {
+        class: "icon",
+        width: "15",
+        height: "15",
+        viewBox: "0 0 24 24",
+        fill: "none",
+        stroke: "currentColor",
+        "stroke-width": "1.8",
+        "stroke-linecap": "round",
+        "stroke-linejoin": "round",
+        "aria-hidden": "true",
+      }, ["path", { d: "m6 6 12 12" }], ["path", { d: "m18 6-12 12" }]]],
     ], [
       "div", { class: "task-progress-track", role: "progressbar", "aria-valuemin": "0", "aria-valuemax": "100", "aria-valuenow": "0" },
       ["div", { class: "task-progress-fill" }],
     ]];
   },
   addNodeView() {
-    return ({ view }) => {
+    return ({ view, getPos }) => {
       const dom = document.createElement("section");
       dom.className = "task-progress";
       dom.dataset.type = "taskProgress";
@@ -337,7 +374,28 @@ const TaskProgress = Node.create({
       count.className = "task-progress-count";
       const percent = document.createElement("span");
       percent.className = "task-progress-percent";
-      header.append(label, count, percent);
+      const remove = document.createElement("button");
+      remove.type = "button";
+      remove.className = "task-progress-remove";
+      remove.setAttribute("aria-label", "Remover progresso das tarefas");
+      remove.title = "Remover progresso das tarefas";
+      remove.append(createCloseIcon());
+      const handleRemove = () => {
+        if (typeof getPos !== "function") return;
+        const position = getPos();
+        if (typeof position !== "number") return;
+        const current = view.state.doc.nodeAt(position);
+        if (!current || current.type.name !== "taskProgress") return;
+        const { state } = view;
+        const $position = state.doc.resolve(position);
+        const transaction = $position.parent.childCount === 1
+          ? state.tr.replaceWith(position, position + current.nodeSize, state.schema.nodes.paragraph.create())
+          : state.tr.delete(position, position + current.nodeSize);
+        view.dispatch(transaction);
+        view.focus();
+      };
+      remove.addEventListener("click", handleRemove);
+      header.append(label, count, percent, remove);
 
       const track = document.createElement("div");
       track.className = "task-progress-track";
@@ -358,6 +416,7 @@ const TaskProgress = Node.create({
         },
         stopEvent() { return true; },
         ignoreMutation() { return true; },
+        destroy() { remove.removeEventListener("click", handleRemove); },
       };
     };
   },
@@ -499,7 +558,7 @@ export default function RichTextEditor(props: Props) {
     lastAnchorPos = pos;
     try {
       const coords = instance.view.coordsAtPos(pos);
-      const width = suggestionElement?.offsetWidth || 330;
+      const width = suggestionElement?.offsetWidth || 364;
       const height = suggestionElement?.offsetHeight || 190;
       const gap = 8;
       const left = Math.max(10, Math.min(coords.left, window.innerWidth - width - 10));
@@ -549,12 +608,19 @@ export default function RichTextEditor(props: Props) {
     positionSuggestion(instance, start);
   }
 
-  const availableSlashCommands = [
-    { id: "image", title: "Inserir imagem", description: "Anexar imagem ao texto" },
-    { id: "tasks", title: "Lista de tarefas", description: "Lista com caixas de marcação" },
-    { id: "progress", title: "Progresso das tarefas", description: "Barra de progresso das tarefas desta nota" },
-    { id: "math", title: "Fórmula em linha", description: "Inserir expressão no parágrafo" },
-    { id: "equation", title: "Equação em bloco", description: "Inserir fórmula destacada" },
+  const availableSlashCommands: Array<{
+    id: string;
+    title: string;
+    description: string;
+    kind: string;
+    icon?: IconName;
+    glyph?: string;
+  }> = [
+    { id: "image", title: "Inserir imagem", description: "Anexar imagem ao texto", kind: "arquivo", icon: "image" },
+    { id: "tasks", title: "Lista de tarefas", description: "Lista com caixas de marcação", kind: "lista", icon: "list" },
+    { id: "progress", title: "Progresso das tarefas", description: "Barra de progresso das tarefas desta nota", kind: "progresso", icon: "progress" },
+    { id: "math", title: "Fórmula em linha", description: "Inserir expressão no parágrafo", kind: "LaTeX", glyph: "∑" },
+    { id: "equation", title: "Equação em bloco", description: "Inserir fórmula destacada", kind: "LaTeX", glyph: "∑" },
   ];
 
   function slashCommands() {
@@ -1124,9 +1190,11 @@ export default function RichTextEditor(props: Props) {
                         onMouseDown={keepSelection}
                         onMouseEnter={() => setSuggestIndex(index())}
                         onClick={() => { setSuggestIndex(index()); chooseSlashCommand(); }}>
-                        <span class="suggestion-math-icon">{command.id === "image" ? <Icon name="image" size={14} /> : command.id === "tasks" ? <Icon name="list" size={14} /> : "∑"}</span>
+                        <span class="suggestion-icon">
+                          {command.icon ? <Icon name={command.icon} size={15} /> : command.glyph}
+                        </span>
                         <span class="suggestion-title">{command.title}<small>{command.description}</small></span>
-                        <span class="suggestion-kind">{command.id === "image" ? "arquivo" : command.id === "tasks" ? "lista" : "LaTeX"}</span>
+                        <span class="suggestion-kind">{command.kind}</span>
                       </button>
                     </li>
                   )}

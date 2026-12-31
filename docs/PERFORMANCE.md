@@ -58,6 +58,70 @@ O benchmark concorrente é somente de leitura. Ele ajuda a avaliar contenção d
 A árvore já carrega filhos sob demanda e a API tem paginação. O benchmark mede o custo no banco, não o tempo de renderização do DOM; a decisão sobre virtualização da interface deve ser feita separadamente com uma biblioteca grande e medição no navegador.
 
 
+## Carga ponta a ponta do servidor
+
+O benchmark anterior mede caminhos SQL específicos dentro de `go test`. Para observar o processo real do servidor, o comando `perf-scale` sobe o binário `notes-core` com banco temporário e worker semântico desativado, executa requisições HTTP reais e lê RSS e tempo de CPU em `/proc` (Linux). Ele nunca abre o banco configurado da aplicação.
+
+~~~bash
+make bench-scale
+~~~
+
+O valor padrão mede cadernos com 1.000, 10.000 e 50.000 notas. Os limites podem ser ajustados:
+
+~~~bash
+cd backend
+go run ./cmd/perf-scale -sizes 1000,10000,50000,100000 -iterations 20 -writes 10 -duration 2s -concurrency 8
+~~~
+
+Cada caderno sintético tem uma nota raiz e todas as demais notas como filhas diretas dela (formato plano, o pior caso para a contagem e a paginação da árvore). Os conteúdos têm cerca de 400 bytes e 10% contêm o termo `needle`. O comando mede:
+
+- leitura da primeira página da árvore, leitura da última página (offset profundo), leitura de uma nota, pesquisa FTS ampla, sugestão de títulos, criação, edição e exclusão de nota;
+- carga mista de leituras com 8 conexões HTTP concorrentes por 2 segundos (55% árvore, 20% nota, 20% busca FTS e 5% sugestão);
+- RSS ocioso e pico de RSS do processo, tempo de CPU da fase sequencial, percentual de CPU da carga mista, tamanho do SQLite em disco e latências p50/p95.
+
+Use `-json` para saída legível por máquina, `-keep` para manter os bancos e logs temporários e `-server` para reutilizar um binário já compilado. Como os demais benchmarks, os números variam com CPU, disco, carga do sistema e versão do Go; compare execuções no mesmo equipamento.
+
+### Execução local de referência
+
+Em 31/12/2026, em um Intel Xeon E5-2630 v4 com 20 threads, Linux, Go 1.27.5, com o comando de 4 tamanhos acima:
+
+| Notas | DB (MiB) | RSS ocioso (MiB) | RSS pico (MiB) | CPU sequencial (s) | Mista req/s | Mista p95 (ms) |
+|---:|---:|---:|---:|---:|---:|---:|
+| 1.000 | 1,78 | 16,21 | 29,42 | 0,31 | 961,6 | 18,38 |
+| 10.000 | 15,89 | 19,30 | 30,67 | 2,55 | 112,7 | 165,70 |
+| 50.000 | 78,83 | 19,25 | 30,14 | 12,76 | 21,8 | 636,99 |
+| 100.000 | 157,79 | 19,27 | 30,35 | 25,64 | 11,0 | 1270,49 |
+
+Latências sequenciais em milissegundos (p50 / p95):
+
+| Notas | Árvore 1ª pág. | Árvore fim | Ler nota | Busca FTS | Sugestão | Criar | Editar | Excluir |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 1.000 | 2,29 / 2,64 | 6,08 / 7,01 | 0,27 / 0,41 | 2,27 / 2,44 | 2,37 / 2,56 | 0,86 / 1,22 | 2,01 / 3,66 | 0,52 / 0,69 |
+| 10.000 | 13,25 / 14,10 | 65,69 / 72,82 | 0,31 / 0,38 | 17,65 / 18,86 | 19,73 / 23,14 | 0,94 / 1,48 | 16,51 / 17,66 | 0,61 / 0,70 |
+| 50.000 | 63,91 / 71,60 | 343,79 / 369,08 | 0,30 / 0,41 | 87,62 / 89,42 | 98,43 / 109,16 | 0,88 / 1,47 | 71,14 / 72,57 | 0,64 / 0,75 |
+| 100.000 | 127,53 / 133,89 | 702,67 / 725,80 | 0,31 / 0,40 | 176,13 / 191,30 | 193,74 / 210,44 | 0,92 / 1,30 | 140,97 / 142,08 | 0,63 / 0,74 |
+
+O RSS do processo permaneceu praticamente constante (cerca de 16–19 MiB ocioso e 29–31 MiB de pico) de 1.000 a 100.000 notas, e a leitura de uma nota, criação e exclusão ficaram estáveis. O consumo em disco cresceu de forma linear (cerca de 1,6 KiB por nota nesse fixture). Portanto, o banco grande não infla a memória residente do processo: o limite para muitas notas aparece em operações que percorrem a coleção:
+
+- **Edição de nota** cresce com o total de notas: o gatilho `notes_fts_update` apaga a linha antiga buscando por `note_id`, que é uma coluna `UNINDEXED` do FTS5; com 100.000 notas a edição chegou a cerca de 141 ms.
+- **Sugestão de títulos** usa `LOWER(title) LIKE '%...%'`, que varre a tabela de notas; passou de 2,4 ms para 194 ms.
+- **Busca FTS ampla** e **árvore com muitos irmãos** também cresceram linearmente com o tamanho da coleção/resultado. O formato plano do fixture exagera o custo da árvore; uma hierarquia com conjuntos de irmãos menores reduz essa parcela, mas não altera o custo global de edição, sugestão e busca.
+- Na carga mista com 8 concorrentes, as duas conexões SQLite ficam saturadas e o throughput caiu de cerca de 962 req/s para 11 req/s; a p95 inclui a fila de espera do pool.
+
+Esses resultados não são limites rígidos nem representam o frontend. O próximo passo para escala maior é remover os gargalos lineares (principalmente a exclusão do FTS por `note_id`, a sugestão por `LIKE` e, se a busca semântica for usada com dezenas de milhares de notas, o escaneamento de todos os embeddings), antes de tratar a árvore como gargalo principal.
+
+### Busca híbrida e sugestões de captura
+
+Os benchmarks existentes de busca híbrida e de sugestões de captura (`make bench-hybrid-search` e `BenchmarkCaptureSuggestions`) também crescem de forma aproximadamente linear com o número de notas indexadas, porque percorrem os embeddings gravados no SQLite. Na mesma máquina, com `-benchtime=3x` para a busca híbrida e `-benchtime=2x` para as sugestões, excluindo o tempo de gerar o vetor da consulta:
+
+| Notas indexadas | Busca híbrida (ms/op) | Alocação híbrida (MiB/op) | Sugestões (ms/op) | Alocação sugestões (MiB/op) |
+|---:|---:|---:|---:|---:|
+| 1.000 | 14,86 | 2,64 | 12,93 | 3,13 |
+| 10.000 | 90,87 | 15,17 | 84,71 | 31,07 |
+| 50.000 | 413,54 | 66,13 | 408,03 | 155,28 |
+
+Com o worker semântico ativado, o modelo ocupa memória adicional relativamente constante, mas cada consulta híbrida ou de captura ainda aloca temporariamente dezenas a centenas de MiB em cadernos nesse tamanho; várias consultas concorrentes aumentam a pressão sobre o coletor de lixo e o pico de RSS.
+
 ## Worker de embeddings (Rust)
 
 O backend mantém um processo `notes-embeddings --serve` vivo e troca uma requisição JSON por linha com ele. O modelo ativo é definido por `EMBEDDING_MODEL` (padrão `altomar-br/pititinga-1`) e é carregado uma única vez. Após a carga, `model2vec-rs` converte a tabela de embeddings para INT8 (`quantize_int8()`); essa tabela passa a ocupar aproximadamente um quarto do espaço de F32, mas os valores não são bit-idênticos. Artefatos já INT8 não são quantizados novamente. Lotes seguintes só tokenizam e agregam os vetores. As medições históricas desta seção foram realizadas com `blink-multilingual-64M-int8` e não representam o consumo nem a latência do Pititinga. O modo antigo de uma execução por lote continua disponível sem `--serve` e é usado pelos testes unitários Rust.

@@ -1,7 +1,7 @@
 APP=notes-core
 DB?=./data/notes.db
 
-.PHONY: dev build test test-backend test-frontend test-rust test-e2e bench bench-hybrid-search bench-embeddings tidy check-deps
+.PHONY: dev build test test-backend test-frontend test-rust test-e2e bench bench-scale bench-hybrid-search bench-embeddings tidy check-deps
 
 dev:
 	./run.sh
@@ -36,6 +36,9 @@ test-e2e:
 
 bench:
 	cd backend && go test -run '^$$' -bench '^BenchmarkSQLiteReadPaths$$' -benchmem -benchtime=2s ./internal/database
+
+bench-scale:
+	cd backend && go run ./cmd/perf-scale
 
 bench-hybrid-search:
 	cd backend && go test -run '^$$' -bench '^BenchmarkHybridSearchCandidates$$' -benchmem -benchtime=1s ./internal/httpapi
