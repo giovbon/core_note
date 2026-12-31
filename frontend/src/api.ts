@@ -370,6 +370,9 @@ export const api = {
       body: JSON.stringify({ includeDescendants }),
     });
   },
+  permanentlyDeleteLimboNote(id: string): Promise<void> {
+    return request<void>(`/api/limbo/${encodeURIComponent(id)}`, { method: "DELETE" });
+  },
   async limboPage(parentId?: string, limit = 200, offset = 0): Promise<TreePage> {
     const params = new URLSearchParams();
     if (parentId) params.set("parentId", parentId);
