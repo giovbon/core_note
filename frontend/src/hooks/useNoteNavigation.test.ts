@@ -116,7 +116,6 @@ function createController() {
       setShowFloatingDetails: createSignal(false)[1],
       setInspectorOpen: createSignal(false)[1],
       setSelectedAttachment,
-      setRenamingAttachment: createSignal(false)[1],
       setImageViewerOpen: createSignal(false)[1],
       setNote,
       setTitle,
