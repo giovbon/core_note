@@ -78,6 +78,37 @@ Atributos permitidos:
 
 As expressões estruturais seguem o StarterKit do TipTap: o documento contém blocos; parágrafos e títulos contêm nós inline; listas contêm itens; itens e citações contêm blocos; blocos de código contêm somente texto sem marcas.
 
+## Fórmulas matemáticas
+
+O editor usa os nós `inlineMath` e `blockMath` para armazenar somente a expressão LaTeX, nunca o HTML renderizado. KaTeX desenha a fórmula no editor e o usuário pode clicar nela para abrir novamente o editor da expressão.
+
+- Digite `/math` para inserir uma fórmula no fluxo do parágrafo.
+- Digite `/equation` para inserir uma equação em bloco, destacada em sua própria linha.
+- No diálogo, edite o LaTeX e confira a prévia antes de confirmar.
+- A expressão é preservada no JSON e também entra na projeção textual de `content` para pesquisa e compatibilidade.
+
+Exemplo:
+
+```json
+{
+  "type": "doc",
+  "content": [
+    {
+      "type": "paragraph",
+      "content": [
+        { "type": "text", "text": "A energia é " },
+        { "type": "inlineMath", "attrs": { "latex": "E=mc^2" } },
+        { "type": "text", "text": "." }
+      ]
+    },
+    {
+      "type": "blockMath",
+      "attrs": { "latex": "\\int_0^1 x^2 \\, dx = \\frac{1}{3}" }
+    }
+  ]
+}
+```
+
 ## Limites e validação
 
 A API valida o documento antes de persistir:
