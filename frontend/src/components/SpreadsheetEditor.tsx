@@ -1,5 +1,6 @@
 import { onSettled, onCleanup } from "solid-js";
 import type { TabulatorFull as Tabulator } from "tabulator-tables";
+import { evaluateFormula } from "./SpreadsheetFormula";
 import "./SpreadsheetEditor.css";
 
 type Column = { field: string; title: string };
@@ -30,11 +31,17 @@ export default function SpreadsheetEditor(props: { value: string; onChange: (val
     if (!table || disposed) return;
     sheet.rows = table.getData() as Record<string, string>[];
     props.onChange(JSON.stringify(sheet));
+    table.redraw(true);
   }
 
   function definitions() {
-    return sheet.columns.map((column) => ({
+    return sheet.columns.map((column, columnIndex) => ({
       title: column.title, field: column.field, editor: "input", headerSort: false,
+      formatter: (cell: { getValue: () => unknown; getRow: () => { getPosition: (active?: boolean) => number } }) => {
+        const raw = String(cell.getValue() ?? "");
+        if (!raw.startsWith("=")) return raw;
+        return evaluateFormula(sheet, raw, Math.max(0, cell.getRow().getPosition(true)), columnIndex);
+      },
       minWidth: 100, width: 160, resizable: true,
       headerContextMenu: [
         { label: "Renomear coluna", action: () => {
@@ -99,7 +106,7 @@ export default function SpreadsheetEditor(props: { value: string; onChange: (val
     <div class="spreadsheet-toolbar">
       <button class="button" type="button" onClick={addRow}>+ Linha</button>
       <button class="button" type="button" onClick={addColumn}>+ Coluna</button>
-      <small>Clique direito no cabeçalho ou na linha para opções.</small>
+      <small>Formulas: =SUM(A1:A5), =AVERAGE(A1:A5), =MIN(A1:A5), =MAX(A1:A5), =COUNT(A1:A5). Use +, -, *, / e parenteses. Clique direito no cabecalho ou na linha para opcoes.</small>
     </div>
     <div class="spreadsheet-grid" ref={host} />
   </section>;
