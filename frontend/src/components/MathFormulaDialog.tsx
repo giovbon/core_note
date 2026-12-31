@@ -12,7 +12,7 @@ export default function MathFormulaDialog(props: {
   onClose: () => void;
   onConfirm: (latex: string) => void;
 }) {
-  const [latex, setLatex] = createSignal(props.initialLatex ?? "\\frac{a}{b}");
+  const [latex, setLatex] = createSignal(props.initialLatex || "\\frac{a}{b}");
   const normalized = createMemo(() => latex().trim());
   const preview = createMemo(() => {
     const value = normalized();
