@@ -55,6 +55,7 @@ export default function App(props: { onLogout?: () => void } = {}) {
   const [selectedAttachment, setSelectedAttachment] = createSignal<Attachment | null>(null);
   const [renamingAttachmentTarget, setRenamingAttachmentTarget] = createSignal<Attachment | null>(null);
   const [attachmentNameDraft, setAttachmentNameDraft] = createSignal("");
+  const [attachmentDialogNameDraft, setAttachmentDialogNameDraft] = createSignal("");
   const [attachmentRenameBusy, setAttachmentRenameBusy] = createSignal(false);
   const [attachmentRenameError, setAttachmentRenameError] = createSignal("");
   const [imageViewerOpen, setImageViewerOpen] = createSignal(false);
@@ -218,7 +219,8 @@ export default function App(props: { onLogout?: () => void } = {}) {
     setPendingAttachmentDelete, selectedAttachment, setSelectedAttachment,
     renamingAttachmentTarget, setRenamingAttachmentTarget,
     attachmentRenameBusy, setAttachmentRenameBusy, setAttachmentRenameError,
-    attachmentNameDraft, setAttachmentNameDraft, setImageViewerOpen,
+    attachmentNameDraft, setAttachmentNameDraft,
+    attachmentDialogNameDraft, setAttachmentDialogNameDraft, setImageViewerOpen,
   });
   const {
     uploadNoteAttachment, requestUploadToNote, requestDeleteAttachment,
@@ -768,10 +770,10 @@ export default function App(props: { onLogout?: () => void } = {}) {
         {(item) => (
           <RenameAttachmentDialog
             attachment={item()}
-            draft={attachmentNameDraft()}
+            draft={attachmentDialogNameDraft()}
             error={attachmentRenameError()}
             busy={attachmentRenameBusy()}
-            onDraftChange={setAttachmentNameDraft}
+            onDraftChange={setAttachmentDialogNameDraft}
             onSave={() => void saveAttachmentRenameDialog()}
             onClose={cancelAttachmentRenameDialog}
           />

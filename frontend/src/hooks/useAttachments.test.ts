@@ -48,6 +48,7 @@ function createController(initial: {
   selectedAttachment?: Attachment | null;
   renamingAttachmentTarget?: Attachment | null;
   attachmentNameDraft?: string;
+  attachmentDialogNameDraft?: string;
   attachmentsByParent?: Record<string, Attachment[]>;
 } = {}) {
   let dispose = () => {};
@@ -72,6 +73,7 @@ function createController(initial: {
     const [attachmentRenameBusy, setAttachmentRenameBusy] = createSignal(false);
     const [attachmentRenameError, setAttachmentRenameError] = createSignal("");
     const [attachmentNameDraft, setAttachmentNameDraft] = createSignal(initial.attachmentNameDraft ?? "");
+    const [attachmentDialogNameDraft, setAttachmentDialogNameDraft] = createSignal(initial.attachmentDialogNameDraft ?? "");
     const [imageViewerOpen, setImageViewerOpen] = createSignal(false);
     const expandBranchesForNote = vi.fn();
     const refreshTree = vi.fn(async () => {});
@@ -104,6 +106,8 @@ function createController(initial: {
       setAttachmentRenameError,
       attachmentNameDraft,
       setAttachmentNameDraft,
+      attachmentDialogNameDraft,
+      setAttachmentDialogNameDraft,
       setImageViewerOpen,
     });
     return {
@@ -119,6 +123,7 @@ function createController(initial: {
       attachmentRenameBusy,
       attachmentRenameError,
       attachmentNameDraft,
+      attachmentDialogNameDraft,
       imageViewerOpen,
       expandBranchesForNote,
       refreshTree,
@@ -224,7 +229,7 @@ describe("createAttachments", () => {
     const target = makeAttachment();
     const controller = createController({
       renamingAttachmentTarget: target,
-      attachmentNameDraft: "novo.pdf",
+      attachmentDialogNameDraft: "novo.pdf",
     });
     dispose = controller.dispose;
     vi.mocked(api.renameAttachment).mockRejectedValueOnce(new Error("Nome duplicado"));

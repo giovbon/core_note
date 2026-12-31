@@ -1,5 +1,5 @@
 import type { Accessor, Setter } from "solid-js";
-import { Show, createEffect, onCleanup } from "solid-js";
+import { Show, createSignal, createEffect, onCleanup } from "solid-js";
 import { api, type Attachment } from "../api";
 import { Icon, type IconName } from "./Icons";
 import AutoGrowTextarea from "../ui/AutoGrowTextarea";
