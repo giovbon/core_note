@@ -28,6 +28,8 @@ interface AttachmentDependencies {
   setAttachmentRenameError: Setter<string>;
   attachmentNameDraft: Accessor<string>;
   setAttachmentNameDraft: Setter<string>;
+  attachmentDialogNameDraft: Accessor<string>;
+  setAttachmentDialogNameDraft: Setter<string>;
   setImageViewerOpen: Setter<boolean>;
 }
 
@@ -40,8 +42,8 @@ export function createAttachments(deps: AttachmentDependencies) {
     selectedAttachment, setSelectedAttachment,
     renamingAttachmentTarget, setRenamingAttachmentTarget,
     attachmentRenameBusy, setAttachmentRenameBusy,
-    setAttachmentRenameError, attachmentNameDraft,
-    setAttachmentNameDraft, setImageViewerOpen,
+    setAttachmentRenameError, attachmentNameDraft, setAttachmentNameDraft,
+    attachmentDialogNameDraft, setAttachmentDialogNameDraft, setImageViewerOpen,
   } = deps;
 
   async function uploadNoteAttachment(file: File, targetNoteId = note()?.id) {
@@ -121,6 +123,9 @@ export function createAttachments(deps: AttachmentDependencies) {
     if (!name) {
       if (inlineRenamePending?.revision === pending.revision) {
         inlineRenamePending = null;
+        if (selectedAttachment()?.id === pending.attachmentId) {
+          setAttachmentNameDraft(selectedAttachment()?.fileName ?? "");
+        }
         setMessage("Informe um nome para o anexo");
       }
       return;
@@ -156,7 +161,7 @@ export function createAttachments(deps: AttachmentDependencies) {
         applyRenamedAttachment(renamed, false);
         if (inlineRenamePending?.revision === revision) {
           inlineRenamePending = null;
-          setAttachmentNameDraft(renamed.fileName);
+          if (selectedAttachment()?.id === renamed.id) setAttachmentNameDraft(renamed.fileName);
         }
       } catch (error) {
         if (inlineRenamePending?.revision === revision) {
@@ -175,7 +180,7 @@ export function createAttachments(deps: AttachmentDependencies) {
 
   function requestRenameAttachment(item: Attachment) {
     setTreeMenu(null);
-    setAttachmentNameDraft(item.fileName);
+    setAttachmentDialogNameDraft(item.fileName);
     setAttachmentRenameError("");
     setRenamingAttachmentTarget(item);
     setMessage("");
@@ -183,14 +188,14 @@ export function createAttachments(deps: AttachmentDependencies) {
 
   function cancelAttachmentRenameDialog() {
     setRenamingAttachmentTarget(null);
-    setAttachmentNameDraft("");
+    setAttachmentDialogNameDraft("");
     setAttachmentRenameError("");
   }
 
   async function saveAttachmentRenameDialog() {
     const target = renamingAttachmentTarget();
     if (!target || attachmentRenameBusy()) return;
-    const name = attachmentNameDraft().trim();
+    const name = attachmentDialogNameDraft().trim();
     if (!name) {
       setAttachmentRenameError("Informe um nome para o anexo");
       return;
@@ -201,7 +206,7 @@ export function createAttachments(deps: AttachmentDependencies) {
       const renamed = await api.renameAttachment(target.id, name);
       applyRenamedAttachment(renamed);
       setRenamingAttachmentTarget(null);
-      setAttachmentNameDraft("");
+      setAttachmentDialogNameDraft("");
     } catch (error) {
       setAttachmentRenameError(error instanceof Error ? error.message : "Não foi possível renomear o anexo");
     } finally {
