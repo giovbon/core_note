@@ -15,7 +15,10 @@ export default function MathFormulaDialog(props: {
   const [latex, setLatex] = createSignal(props.initialLatex || "\\frac{a}{b}");
   let sourceInput: HTMLTextAreaElement | undefined;
   const normalized = createMemo(() => latex().trim());
-  const currentLatex = () => (sourceInput?.value ?? latex()).trim();
+  const currentLatex = () => {
+    const field = sourceInput ?? document.getElementById("math-formula-source") as HTMLTextAreaElement | null;
+    return (field?.value ?? latex()).trim();
+  };
   function confirm(dialog: { close: () => void }) {
     const value = currentLatex();
     if (!value) return;
@@ -71,11 +74,9 @@ export default function MathFormulaDialog(props: {
           <textarea
             id="math-formula-source"
             class="math-formula-source"
-            ref={(element) => {
-              sourceInput = element;
-              element.addEventListener("input", () => setLatex(element.value));
-            }}
+            ref={(element) => { sourceInput = element; }}
             value={latex()}
+            onInput={(event) => setLatex(event.currentTarget.value)}
             spellcheck={false}
             autocapitalize="off"
             autocomplete="off"
