@@ -19,7 +19,7 @@ function tokenize(source: string): Token[] {
     if (whitespace) { i += whitespace[0].length; continue; }
     const match = rest.match(/^(?:\$?[A-Z]+\$?\d+|\d+(?:\.\d+)?(?:[eE][+-]?\d+)?|[A-Z_][A-Z0-9_]*|[()+\-*/^,:])/);
     if (!match) throw new FormulaError("#ERROR!");
-    const value = match[0];
+    const value = match[0].toUpperCase();
     const type: Token["type"] = /^\$?[A-Z]+\$?\d+$/.test(value) ? "ref"
       : /^\d/.test(value) ? "number"
       : /^[A-Z_]/.test(value) ? "name" : "operator";
@@ -92,7 +92,10 @@ export function evaluateFormula(sheet: FormulaSheet, formula: string, rowIndex: 
             const values: number[] = [];
             for (let row = Math.min(start.row, end.row); row <= Math.max(start.row, end.row); row++) {
               for (let column = Math.min(start.column, end.column); column <= Math.max(start.column, end.column); column++) {
-                values.push(resolveCell(row, column));
+                const raw = String(sheet.rows[row]?.[sheet.columns[column].field] ?? "").trim();
+              if (!raw) continue;
+              if (!raw.startsWith("=") && !Number.isFinite(Number(raw.replace(",", ".")))) continue;
+              values.push(resolveCell(row, column));
               }
             }
             return values;
