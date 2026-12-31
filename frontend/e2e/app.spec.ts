@@ -206,10 +206,6 @@ test("Limbo permite excluir definitivamente uma nota e sua hierarquia", async ({
   const confirmDialog = page.locator(".confirm-dialog");
   await expect(confirmDialog).toBeVisible();
   await expect(confirmDialog).toContainText(childTitle);
-  const deletion = page.waitForResponse((response) => {
-    return response.request().method() === "DELETE"
-      && new URL(response.url()).pathname === `/api/limbo/${encodeURIComponent((limboRow.getAttribute("data-note-id") as unknown as string) ?? "")}`;
-  }).catch(() => null);
   const deleteResponse = page.waitForResponse((response) =>
     response.request().method() === "DELETE" && new URL(response.url()).pathname.startsWith("/api/limbo/"),
   );
@@ -218,7 +214,6 @@ test("Limbo permite excluir definitivamente uma nota e sua hierarquia", async ({
   await expect(confirmDialog).toBeHidden();
   await expect(page.locator(".limbo-row").filter({ hasText: parentTitle })).toHaveCount(0);
   await expect(page.locator(".limbo-row").filter({ hasText: childTitle })).toHaveCount(0);
-  void deletion;
 });
 
 test("mobile navigation opens the note drawer and keeps desktop layout separate", async ({ page }) => {
