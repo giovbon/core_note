@@ -45,6 +45,7 @@ export default function AttachmentWorkspace(props: AttachmentWorkspaceProps) {
   createEffect(() => {
     const current = attachment();
     if (current.id !== draftAttachmentId) {
+      if (draftAttachmentId) props.onTitleCommit();
       draftAttachmentId = current.id;
       props.setNameDraft(current.fileName);
     }
