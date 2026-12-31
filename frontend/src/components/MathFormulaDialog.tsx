@@ -13,7 +13,16 @@ export default function MathFormulaDialog(props: {
   onConfirm: (latex: string) => void;
 }) {
   const [latex, setLatex] = createSignal(props.initialLatex || "\\frac{a}{b}");
+  let sourceInput: HTMLTextAreaElement | undefined;
   const normalized = createMemo(() => latex().trim());
+  const currentLatex = () => (sourceInput?.value ?? latex()).trim();
+  function confirm(dialog: { close: () => void }) {
+    const value = currentLatex();
+    if (!value) return;
+    setLatex(value);
+    props.onConfirm(value);
+    dialog.close();
+  }
   const preview = createMemo(() => {
     const value = normalized();
     if (!value) return "";
@@ -43,10 +52,7 @@ export default function MathFormulaDialog(props: {
       render={(dialog) => (
         <form class="math-formula-panel" onSubmit={(event) => {
           event.preventDefault();
-          const value = normalized();
-          if (!value) return;
-          props.onConfirm(value);
-          dialog.close();
+          confirm(dialog);
         }}>
           <header class="math-formula-header">
             <div class="math-formula-symbol" aria-hidden="true">∑</div>
@@ -65,8 +71,11 @@ export default function MathFormulaDialog(props: {
           <textarea
             id="math-formula-source"
             class="math-formula-source"
+            ref={(element) => {
+              sourceInput = element;
+              element.addEventListener("input", () => setLatex(element.value));
+            }}
             value={latex()}
-            onInput={(event) => setLatex(event.currentTarget.value)}
             spellcheck={false}
             autocapitalize="off"
             autocomplete="off"
@@ -85,7 +94,7 @@ export default function MathFormulaDialog(props: {
 
           <footer class="math-formula-actions">
             <Button variant="ghost" onClick={() => dialog.close()}>Cancelar</Button>
-            <Button variant="primary" type="button" disabled={!normalized()} onClick={() => { props.onConfirm(normalized()); dialog.close(); }}>Inserir fórmula</Button>
+            <Button variant="primary" type="button" disabled={!normalized()} onClick={() => confirm(dialog)}>Inserir fórmula</Button>
           </footer>
         </form>
       )}
