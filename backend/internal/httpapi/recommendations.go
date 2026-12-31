@@ -148,40 +148,38 @@ func (s *Server) noteRecommendations(w http.ResponseWriter, r *http.Request) {
 	}
 
 
-    candidateLimit := relatedLimit
-    if candidateLimit < tagSourceNotesLimit {
-        candidateLimit = tagSourceNotesLimit
-    }
-    scored := make([]scoredRelatedNote, 0, candidateLimit)
-    candidateQuery := `
-        SELECT n.id, n.title, e.vector
-        FROM notes n
-        JOIN note_embeddings e ON e.note_id = n.id
-        WHERE n.id <> ? AND n.is_deleted = 0
+	candidateLimit := relatedLimit
+	if candidateLimit < tagSourceNotesLimit {
+		candidateLimit = tagSourceNotesLimit
+	}
+	scored := make([]scoredRelatedNote, 0, candidateLimit)
+	candidateQuery := `
+		SELECT n.id, n.title, e.vector
+		FROM notes n
+		JOIN note_embeddings e ON e.note_id = n.id
+		WHERE n.id <> ? AND n.is_deleted = 0
           AND e.model_id = ? AND e.dimensions = ?
           AND e.note_updated_at = n.updated_at
           AND ` + meaningfulSemanticNoteSQL
-    err = scanEncodedEmbeddingRows(
-        r.Context(), s.db, candidateQuery,
-        []any{noteID, semantic.ModelID, targetDimensions},
-        func(candidateID, title string, blob []byte) error {
-            score, valid := semantic.CosineSimilarityEncoded(target, blob)
-            if !valid {
-                return nil
-            }
-            candidate := scoredRelatedNote{
-                RelatedNote: RelatedNote{NoteID: candidateID, Title: title},
-                score: score,
-                normalizedTitle: normalizedSuggestionTitle(title),
-            }
-            scored = insertScoredRelatedNote(scored, candidate, candidateLimit)
-            return nil
-        },
-    )
-    if err != nil {
-        writeError(w, http.StatusInternalServerError, "database_error", "Could not compare note embeddings")
-        return
-    }
+	err = scanEncodedEmbeddingRows(
+		r.Context(), s.db, candidateQuery,
+		[]any{noteID, semantic.ModelID, targetDimensions},
+		func(candidateID, title string, blob []byte) error {
+			score, valid := semantic.CosineSimilarityEncoded(target, blob)
+			if !valid {
+				return nil
+			}
+			candidate := scoredRelatedNote{
+				RelatedNote: RelatedNote{NoteID: candidateID, Title: title}, score: score, normalizedTitle: normalizedSuggestionTitle(title),
+			}
+			scored = insertScoredRelatedNote(scored, candidate, candidateLimit)
+			return nil
+		},
+	)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "database_error", "Could not compare note embeddings")
+		return
+	}
 
 	related := make([]RelatedNote, 0, relatedLimit)
 	if len(scored) > 0 {
@@ -221,22 +219,22 @@ func sourceSimilarity(related []scoredRelatedNote, noteID string, limit int) flo
 }
 func (s *Server) countIndexedNotes(r *http.Request) int {
 
-    var count int
-    err := s.db.QueryRowContext(r.Context(), `
-        SELECT COUNT(*)
-        FROM note_embeddings e
-        JOIN notes n ON n.id = e.note_id
-        WHERE n.is_deleted = 0
+	var count int
+	err := s.db.QueryRowContext(r.Context(), `
+		SELECT COUNT(*)
+		FROM note_embeddings e
+		JOIN notes n ON n.id = e.note_id
+		WHERE n.is_deleted = 0
           AND e.model_id = ?
           AND e.dimensions > 0
           AND e.note_updated_at = n.updated_at
           AND ` + meaningfulSemanticNoteSQL,
-        semantic.ModelID,
-    ).Scan(&count)
-    if err != nil {
-        return 0
-    }
-    return count
+		semantic.ModelID,
+	).Scan(&count)
+	if err != nil {
+		return 0
+	}
+	return count
 }
 
 // suggestTagsFromScoredNotes proposes tags used by the nearest notes. When

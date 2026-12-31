@@ -4,11 +4,11 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"testing/fstest"
 
 	"path/filepath"
 	"testing"
-	"net/url"
 
 	"example.com/notes-core/backend/internal/database"
 )
@@ -88,7 +88,6 @@ func TestSuggestNotesEscapesWildcardsAndValidatesLimit(t *testing.T) {
 		t.Fatalf("invalid limit status = %d, want 400", response.Code)
 	}
 }
-
 
 func TestSuggestNotesTrigramHandlesQuotesAndNoteLifecycle(t *testing.T) {
 	db, err := database.Open(filepath.Join(t.TempDir(), "suggest-trigram.db"))

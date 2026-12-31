@@ -7,9 +7,7 @@ func TestInsertScoredRelatedNoteKeepsBoundedStableRanking(t *testing.T) {
 	add := func(id, title string, score float64) {
 		t.Helper()
 		items = insertScoredRelatedNote(items, scoredRelatedNote{
-			RelatedNote: RelatedNote{NoteID: id, Title: title},
-			score: score,
-			normalizedTitle: normalizedSuggestionTitle(title),
+			RelatedNote: RelatedNote{NoteID: id, Title: title}, score: score, normalizedTitle: normalizedSuggestionTitle(title),
 		}, 3)
 	}
 	add("z", "Zulu", 0.8)
@@ -32,9 +30,7 @@ func TestInsertScoredRelatedNoteKeepsBoundedStableRanking(t *testing.T) {
 	tied := make([]scoredRelatedNote, 0, 2)
 	for _, id := range []string{"first", "second"} {
 		tied = insertScoredRelatedNote(tied, scoredRelatedNote{
-			RelatedNote: RelatedNote{NoteID: id, Title: "Same"},
-			score: 0.7,
-			normalizedTitle: "same",
+			RelatedNote: RelatedNote{NoteID: id, Title: "Same"}, score: 0.7, normalizedTitle: "same",
 		}, 2)
 	}
 	if tied[0].NoteID != "first" || tied[1].NoteID != "second" {

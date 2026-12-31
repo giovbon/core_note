@@ -121,37 +121,35 @@ func (s *Server) captureSuggestionsForVector(ctx context.Context, queryVector []
 		return nil, nil, err
 	}
 
-    similar := make([]scoredRelatedNote, 0, captureSimilarNotesLimit)
-    candidateQuery := `
-        SELECT n.id, n.title, e.vector
-        FROM notes n
-        JOIN note_embeddings e ON e.note_id = n.id
-        WHERE n.is_deleted = 0
+	similar := make([]scoredRelatedNote, 0, captureSimilarNotesLimit)
+	candidateQuery := `
+		SELECT n.id, n.title, e.vector
+		FROM notes n
+		JOIN note_embeddings e ON e.note_id = n.id
+		WHERE n.is_deleted = 0
           AND e.model_id = ? AND e.dimensions = ?
           AND e.note_updated_at = n.updated_at
           AND ` + meaningfulSemanticNoteSQL
-    err = scanEncodedEmbeddingRows(
-        ctx, s.db, candidateQuery, []any{semantic.ModelID, dimensions},
-        func(noteID, title string, blob []byte) error {
-            if len(exclusions) > 0 && exclusions[0][noteID] {
-                return nil
-            }
-            score, valid := semantic.CosineSimilarityEncoded(queryVector, blob)
-            if !valid || math.IsNaN(score) || math.IsInf(score, 0) {
-                return nil
-            }
-            candidate := scoredRelatedNote{
-                RelatedNote: RelatedNote{NoteID: noteID, Title: title},
-                score: score,
-                normalizedTitle: normalizedSuggestionTitle(title),
-            }
-            similar = insertScoredRelatedNote(similar, candidate, captureSimilarNotesLimit)
-            return nil
-        },
-    )
-    if err != nil {
-        return nil, nil, err
-    }
+	err = scanEncodedEmbeddingRows(
+		ctx, s.db, candidateQuery, []any{semantic.ModelID, dimensions},
+		func(noteID, title string, blob []byte) error {
+			if len(exclusions) > 0 && exclusions[0][noteID] {
+				return nil
+			}
+			score, valid := semantic.CosineSimilarityEncoded(queryVector, blob)
+			if !valid || math.IsNaN(score) || math.IsInf(score, 0) {
+				return nil
+			}
+			candidate := scoredRelatedNote{
+				RelatedNote: RelatedNote{NoteID: noteID, Title: title}, score: score, normalizedTitle: normalizedSuggestionTitle(title),
+			}
+			similar = insertScoredRelatedNote(similar, candidate, captureSimilarNotesLimit)
+			return nil
+		},
+	)
+	if err != nil {
+		return nil, nil, err
+	}
 
 	if len(similar) > 0 {
 		minScore := relatedSimilarityCutoff(similar[0].score, relatedMinScorePercent, relatedScoreFloorPercent)
