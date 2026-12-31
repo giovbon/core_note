@@ -12,6 +12,7 @@ describe("segurança do leitor EPUB", () => {
           <form action="https://example.com"><input /></form>
           <a href="javascript:alert(1)">link</a>
           <a onclick="alert(2)" href="https://example.com">externo</a>
+          <a href="chapter-2.xhtml#section">capítulo interno</a>
           <p onclick="alert(3)">texto</p>
           <img src="https://example.com/image.png" />
         </body>
@@ -21,7 +22,8 @@ describe("segurança do leitor EPUB", () => {
 
     expect(parsed.querySelector("script, iframe, form, input")).toBeNull();
     expect(parsed.querySelector("[onload], [onclick]")).toBeNull();
-    expect(parsed.querySelectorAll("a[href]")).toHaveLength(0);
+    expect(parsed.querySelectorAll("a[href]")).toHaveLength(1);
+    expect(parsed.querySelector("a[href]")?.getAttribute("href")).toBe("chapter-2.xhtml#section");
     expect(parsed.querySelector('img')?.getAttribute("src")).toBe("https://example.com/image.png");
     expect(parsed.querySelector('meta[http-equiv="Content-Security-Policy"]')?.getAttribute("content"))
       .toContain("script-src 'none'");

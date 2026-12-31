@@ -56,7 +56,7 @@ export async function sanitizeEpubMarkup(source: string | Blob, mimeType: string
       if (
         (name === "href" || name.endsWith(":href")) &&
         value && !value.startsWith("#") &&
-        (!isSvg || !/^(blob:|data:)/i.test(value))
+        (isSvg || /^(?:[a-z][a-z0-9+.-]*:|\\/\\/)/i.test(value))
       ) {
         element.removeAttribute(attribute.name);
       }
