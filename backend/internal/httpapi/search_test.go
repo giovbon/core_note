@@ -277,7 +277,6 @@ func TestSearchDatabaseFailureReturnsServerError(t *testing.T) {
 	}
 }
 
-
 func TestSearchIndexesAttachmentFileNamesAcrossLifecycle(t *testing.T) {
 	root := t.TempDir()
 	db, err := database.Open(filepath.Join(root, "attachment-search.db"))
