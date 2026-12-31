@@ -456,7 +456,6 @@ describe("RichTextEditor internal links", () => {
     });
     editorInput!.value = "\\sqrt{x}";
     editorInput!.dispatchEvent(new Event("input", { bubbles: true }));
-    console.log("MATH_EDIT_INPUT", editorInput!.value);
     [...container!.querySelectorAll<HTMLButtonElement>("button")]
       .find(button => button.textContent?.includes("Inserir fórmula"))?.click();
     console.log("MATH_EDIT_STATE", JSON.stringify(editorDom!.editor.state.doc.toJSON()));
@@ -504,10 +503,8 @@ describe("RichTextEditor internal links", () => {
     const input = container!.querySelector<HTMLTextAreaElement>("#math-formula-source")!;
     input.value = "\\sum_{i=1}^{n} i";
     input.dispatchEvent(new Event("input", { bubbles: true }));
-    console.log("MATH_BLOCK_INPUT", input.value);
     [...container!.querySelectorAll<HTMLButtonElement>("button")]
       .find(button => button.textContent?.includes("Inserir fórmula"))?.click();
-    console.log("MATH_BLOCK_STATE", JSON.stringify(editorDom.editor.state.doc.toJSON()));
 
     await vi.waitFor(() => {
       const saved = editorDom.editor.state.doc.toJSON();
