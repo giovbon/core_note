@@ -86,7 +86,7 @@ export default function AttachmentWorkspace(props: AttachmentWorkspaceProps) {
             </Show>
           </div>
       </header>
-      <Show when={attachment().mediaType.startsWith("image/")}
+      <Show when={attachment().mediaType.startsWith("image/")}>
         <div class="file-preview"><img src={api.attachmentDownloadUrl(attachment().id)} alt={attachment().fileName} title="Clique para ampliar" onClick={props.onOpenImage} /></div>
       </Show>
       <Show when={props.isPdf(attachment())}>
