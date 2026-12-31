@@ -1,7 +1,8 @@
 import type { Accessor, Setter } from "solid-js";
-import { Show, createSignal, onCleanup } from "solid-js";
+import { Show, createEffect, onCleanup } from "solid-js";
 import { api, type Attachment } from "../api";
 import { Icon, type IconName } from "./Icons";
+import AutoGrowTextarea from "../ui/AutoGrowTextarea";
 import PdfPreview from "./PdfPreview";
 import EpubPreview from "./EpubPreview";
 
@@ -23,20 +24,16 @@ function createMobilePdfViewport(): Accessor<boolean> {
 
 interface AttachmentWorkspaceProps {
   attachment: Accessor<Attachment>;
-  message: Accessor<string>;
-  renaming: Accessor<boolean>;
   nameDraft: Accessor<string>;
   setNameDraft: Setter<string>;
-  renameBusy: Accessor<boolean>;
   isPdf: (attachment: Attachment) => boolean;
   isEpub: (attachment: Attachment) => boolean;
   kindLabel: (attachment: Attachment) => string;
   formatSize: (size: number) => string;
   attachmentIcon: (attachment: Attachment) => IconName;
   noteTitleById: (id: string) => string;
-  onStartRename: (attachment: Attachment) => void;
-  onSaveRename: () => void;
-  onCancelRename: () => void;
+  onTitleInput: (attachment: Attachment, value: string) => void;
+  onTitleCommit: () => void;
   onOpenImage: () => void;
   onOpenNote: (id: string) => void;
 }
@@ -44,6 +41,15 @@ interface AttachmentWorkspaceProps {
 export default function AttachmentWorkspace(props: AttachmentWorkspaceProps) {
   const attachment = props.attachment;
   const mobilePdf = createMobilePdfViewport();
+  let draftAttachmentId = "";
+  createEffect(() => {
+    const current = attachment();
+    if (current.id !== draftAttachmentId) {
+      draftAttachmentId = current.id;
+      props.setNameDraft(current.fileName);
+    }
+  });
+  onCleanup(() => props.onTitleCommit());
   return (
     <article class={
       props.isPdf(attachment()) ? "note-editor file-note pdf-note"
@@ -53,24 +59,16 @@ export default function AttachmentWorkspace(props: AttachmentWorkspaceProps) {
       <Show when={!props.isPdf(attachment())}>
         <header class="file-note-header">
           <div class="file-note-header-info">
-            <Show when={props.renaming()} fallback={
-              <h1 class="file-note-title">
-                <button class="file-note-title-button" type="button" title="Clique para renomear" onClick={() => props.onStartRename(attachment())}>{attachment().fileName}</button>
-              </h1>
-            }>
-              <input
-                ref={(element) => queueMicrotask(() => {
-                  if (document.activeElement !== element) { element.focus(); element.select(); }
-                })}
-                class="ds-input file-note-rename-input" aria-label="Nome do anexo"
-                value={props.nameDraft()} disabled={props.renameBusy()} autofocus
-                onInput={(event) => props.setNameDraft(event.currentTarget.value)}
-                onKeyDown={(event) => {
-                  if (event.key === "Enter") { event.preventDefault(); props.onSaveRename(); }
-                  else if (event.key === "Escape") { event.preventDefault(); props.onCancelRename(); }
-                }}
+            <h1 class="file-note-title">
+              <AutoGrowTextarea
+                class="title-input"
+                ariaLabel="Título do anexo"
+                placeholder="Nome do arquivo"
+                value={props.nameDraft()}
+                onValueInput={(value) => props.onTitleInput(attachment(), value)}
+                onValueBlur={props.onTitleCommit}
               />
-            </Show>
+            </h1>
             <p class="note-meta">{props.kindLabel(attachment())} · {props.formatSize(attachment().size)} · {new Date(attachment().createdAt).toLocaleString("pt-BR")}</p>
             <p class="file-note-origin">
               <Show when={attachment().parentId} fallback={<>Na raiz · origem{" "}
@@ -83,11 +81,6 @@ export default function AttachmentWorkspace(props: AttachmentWorkspaceProps) {
             </p>
           </div>
           <div class="file-note-actions">
-            <Show when={props.message()}><span class="save-message">{props.message()}</span></Show>
-            <Show when={props.renaming()}>
-              <button class="button button-primary" type="button" disabled={props.renameBusy()} onClick={props.onSaveRename}><Icon name="check" size={14} /><span>Salvar nome</span></button>
-              <button class="button button-ghost" type="button" disabled={props.renameBusy()} onClick={props.onCancelRename}>Cancelar</button>
-            </Show>
             <Show when={attachment().mediaType.startsWith("image/")}>
               <button class="button button-ghost" type="button" title="Ver imagem ampliada em tela cheia" onClick={props.onOpenImage}><Icon name="maximize" size={14} /><span>Ampliar</span></button>
             </Show>
