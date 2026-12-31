@@ -45,6 +45,20 @@ async function clickTreeNote(page: Page, title: string) {
   await expect(page.locator(".title-input")).toHaveValue(title);
 }
 
+test("Ctrl+Shift+V cria uma nota rápida dentro de captura_rápida", async ({ page }) => {
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  await login(page);
+
+  const copiedText = "Texto capturado pelo atalho " + Date.now();
+  await page.evaluate(async (value) => navigator.clipboard.writeText(value), copiedText);
+  await page.keyboard.press("Control+Shift+V");
+
+  await expect(page.locator(".title-input")).toHaveValue(/^\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}$/);
+  await expect(page.locator(".tiptap-content")).toContainText(copiedText);
+  await expect(page.locator(".tree-title").filter({ hasText: "captura_rápida" })).toBeVisible();
+  await expect(page.locator(".tree-title").filter({ hasText: copiedText })).toBeVisible();
+});
+
 test("login, rich note autosave, child notes and reload", async ({ page }) => {
   await login(page);
   await createRootNote(page);
