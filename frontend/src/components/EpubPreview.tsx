@@ -211,8 +211,8 @@ export default function EpubPreview(props: { attachment: Accessor<Attachment> })
 
   return (
     <section class="epub-preview" aria-label="Leitor de EPUB" aria-busy={status() === "loading" ? "true" : "false"}>
-      <div class={`epub-reader-stage${status() !== "ready" ? " epub-reader-stage-hidden" : ""}`}>
-        <div class="epub-reader-mount" ref={mount} />
+      <div class="epub-reader-stage">
+        <div class={`epub-reader-mount${status() !== "ready" ? " epub-reader-mount-hidden" : ""}`} ref={mount} />
         <Show when={status() === "loading"}>
           <div class="epub-state">Abrindo livro…</div>
         </Show>
