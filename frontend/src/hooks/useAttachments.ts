@@ -78,6 +78,11 @@ export function createAttachments(deps: AttachmentDependencies) {
     setPendingAttachmentDelete(item);
   }
 
+  let inlineRenameTimer: number | undefined;
+  let inlineRenameRevision = 0;
+  let inlineRenamePending: { attachmentId: string; fileName: string; revision: number } | null = null;
+  let inlineRenameTask: Promise<void> | null = null;
+
   function applyRenamedAttachment(renamed: Attachment, notify = true) {
     setAttachmentsByParent((currentMap) => {
       const next: Record<string, Attachment[]> = {};
@@ -88,15 +93,13 @@ export function createAttachments(deps: AttachmentDependencies) {
     });
     if (selectedAttachment()?.id === renamed.id) {
       setSelectedAttachment(renamed);
+      if (inlineRenamePending?.attachmentId !== renamed.id) {
+        setAttachmentNameDraft(renamed.fileName);
+      }
     }
     setChildOrderRevision((revision) => revision + 1);
     if (notify) setMessage(`Anexo renomeado para "${renamed.fileName}".`);
   }
-
-  let inlineRenameTimer: number | undefined;
-  let inlineRenameRevision = 0;
-  let inlineRenamePending: { attachmentId: string; fileName: string; revision: number } | null = null;
-  let inlineRenameTask: Promise<void> | null = null;
 
   function updateAttachmentTitle(item: Attachment, value: string) {
     setAttachmentNameDraft(value);

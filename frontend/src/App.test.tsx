@@ -140,7 +140,7 @@ function setupDefaults() {
   vi.mocked(api.updateSettings).mockImplementation(async (settings) => settings);
 }
 
-function changeInput(input: HTMLInputElement, value: string) {
+function changeInput(input: HTMLInputElement | HTMLTextAreaElement, value: string) {
   input.value = value;
   input.dispatchEvent(new Event("input", { bubbles: true }));
 }
@@ -592,10 +592,10 @@ describe("App", () => {
     openButton!.click();
 
     await vi.waitFor(() => expect(root.querySelector(".epub-reader-test")).not.toBeNull());
-    expect(root.querySelector(".file-note-title")?.textContent).toBe("livro.epub");
+    expect(root.querySelector<HTMLTextAreaElement>(".file-note-title .title-input")?.value).toBe("livro.epub");
   });
 
-  it("renomeia anexo pelo menu de contexto e não exibe cabeçalho em PDF", async () => {
+  it("renomeia anexo pelo menu de contexto e mantém o título inline em PDF", async () => {
     const attachment: Attachment = {
       id: "att-1",
       noteId: "note-a",
@@ -615,7 +615,8 @@ describe("App", () => {
     root.querySelector<HTMLButtonElement>(".attachment-row .tree-label")!.click();
     await vi.waitFor(() => expect(root.querySelector(".pdf-preview")).not.toBeNull());
     expect(root.querySelector(".pdf-preview iframe")?.getAttribute("src")).toBe(api.attachmentPreviewUrl("att-1"));
-    expect(root.querySelector(".file-note-header")).toBeNull();
+    expect(root.querySelector(".file-note-header")).not.toBeNull();
+    expect(root.querySelector<HTMLTextAreaElement>(".file-note-title .title-input")?.value).toBe("antigo.pdf");
     expect(root.querySelector(".pdf-header-toggle")).toBeNull();
 
     const row = root.querySelector<HTMLElement>(".attachment-row")!;
@@ -636,10 +637,11 @@ describe("App", () => {
     await vi.waitFor(() => {
       expect(root.querySelector(".rename-attachment-dialog")).toBeNull();
       expect(root.querySelector(".attachment-row .tree-title")?.textContent).toBe("renomeado.pdf");
+      expect(root.querySelector<HTMLTextAreaElement>(".file-note-title .title-input")?.value).toBe("renomeado.pdf");
     });
   });
 
-  it("renomeia anexo clicando diretamente no título, sem botão Renomear", async () => {
+  it("renomeia anexo editando diretamente o título inline e salva sem botão", async () => {
     const attachment: Attachment = {
       id: "att-1",
       noteId: "note-a",
@@ -657,24 +659,21 @@ describe("App", () => {
     await vi.waitFor(() => expect(root.querySelectorAll(".attachment-row")).toHaveLength(1));
 
     root.querySelector<HTMLButtonElement>(".attachment-row .tree-label")!.click();
-    await vi.waitFor(() => expect(root.querySelector(".file-note-title")?.textContent).toBe(attachment.fileName));
+    const title = await vi.waitFor(() => {
+      const field = root.querySelector<HTMLTextAreaElement>(".file-note-title .title-input");
+      expect(field?.value).toBe(attachment.fileName);
+      return field!;
+    });
 
     const actionLabels = Array.from(root.querySelectorAll<HTMLButtonElement>(".file-note-actions button"))
       .map((button) => button.textContent?.trim() ?? "");
     expect(actionLabels).not.toContain("Renomear");
 
-    root.querySelector<HTMLButtonElement>(".file-note-title-button")!.click();
-    const input = await vi.waitFor(() => {
-      const field = root.querySelector<HTMLInputElement>(".file-note-rename-input");
-      expect(field?.value).toBe(attachment.fileName);
-      return field!;
-    });
-    changeInput(input, "foto-renomeada.png");
-    await Promise.resolve();
-    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+    changeInput(title, "foto-renomeada.png");
+    title.dispatchEvent(new Event("blur"));
 
     await vi.waitFor(() => expect(api.renameAttachment).toHaveBeenCalledWith("att-1", "foto-renomeada.png"));
-    await vi.waitFor(() => expect(root.querySelector(".file-note-title")?.textContent).toBe("foto-renomeada.png"));
+    await vi.waitFor(() => expect(root.querySelector<HTMLTextAreaElement>(".file-note-title .title-input")?.value).toBe("foto-renomeada.png"));
   });
 
   it("lista links de saída no painel de detalhes e abre o destino", async () => {
