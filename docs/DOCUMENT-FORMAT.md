@@ -72,7 +72,8 @@ A raiz segue o JSON de ProseMirror:
 
 Atributos permitidos:
 - `heading.level`: inteiro entre 1 e 6.
-- `orderedList.start`: inteiro positivo.\n- `taskItem.checked`: booleano que informa se a tarefa está concluída.
+- `orderedList.start`: inteiro positivo.
+- `taskItem.checked`: booleano que informa se a tarefa está concluída.
 - `codeBlock.language`: string opcional de até 40 bytes.
 - `inlineMath.latex` e `blockMath.latex`: expressão LaTeX não vazia de até 16 KiB. Fórmulas em linha só aparecem dentro de parágrafos/títulos; equações em bloco ocupam um bloco independente.
 
