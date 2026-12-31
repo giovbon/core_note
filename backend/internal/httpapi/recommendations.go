@@ -147,7 +147,6 @@ func (s *Server) noteRecommendations(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-
 	candidateLimit := relatedLimit
 	if candidateLimit < tagSourceNotesLimit {
 		candidateLimit = tagSourceNotesLimit
@@ -228,7 +227,7 @@ func (s *Server) countIndexedNotes(r *http.Request) int {
           AND e.model_id = ?
           AND e.dimensions > 0
           AND e.note_updated_at = n.updated_at
-          AND ` + meaningfulSemanticNoteSQL,
+          AND `+meaningfulSemanticNoteSQL,
 		semantic.ModelID,
 	).Scan(&count)
 	if err != nil {
