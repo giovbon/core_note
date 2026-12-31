@@ -1,10 +1,10 @@
-# Formato de documento v1
+# Formato de documento v2
 
 ## Objetivo
 
 O conteúdo rico das notas usa JSON compatível com o modelo de documentos do ProseMirror, formato nativo utilizado pelo TipTap. A aplicação não persiste HTML como fonte de verdade.
 
-O formato fica armazenado em `notes.document_json`. A coluna `notes.document_version` identifica a versão do schema da aplicação. A versão atual é **1**.
+O formato fica armazenado em `notes.document_json`. A coluna `notes.document_version` identifica a versão do schema da aplicação. A versão atual é **2**. Documentos ricos já gravados como v1 continuam válidos e não são regravados automaticamente; uma nova gravação do documento passa a usar v2.
 
 ## Compatibilidade com notas existentes
 
@@ -18,7 +18,7 @@ Para notas ricas:
 
 Quando um cliente envia `content` em uma atualização, a nota volta explicitamente ao modo texto simples e `document_json` é limpo. Atualizações que alteram somente título ou tipo preservam o documento rico. Para salvar conteúdo rico, o cliente envia `document`, não `content`.
 
-## Estrutura v1
+## Estrutura v2
 
 A raiz segue o JSON de ProseMirror:
 
