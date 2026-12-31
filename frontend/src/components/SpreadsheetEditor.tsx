@@ -72,7 +72,7 @@ export default function SpreadsheetEditor(props: { value: string; onChange: (val
     try {
       const [module] = await Promise.all([
         import("tabulator-tables"),
-        import("tabulator-tables/dist/css/tabulator_midnight.min.css"),
+        import("tabulator-tables/dist/css/tabulator.min.css"),
       ]);
       if (disposed) return;
       table = new module.TabulatorFull(host, {
@@ -107,35 +107,49 @@ export default function SpreadsheetEditor(props: { value: string; onChange: (val
     <div class="spreadsheet-toolbar">
       <button class="button" type="button" onClick={addRow}>+ Linha</button>
       <button class="button" type="button" onClick={addColumn}>+ Coluna</button>
-      <details class="spreadsheet-help" open={helpOpen()} onToggle={(event) => setHelpOpen(event.currentTarget.open)}>
-        <summary class="button button-ghost button-sm" aria-label="Dicas da planilha">
+      <div class="spreadsheet-help-wrap">
+        <button
+          class="button button-ghost button-sm spreadsheet-help-trigger"
+          type="button"
+          aria-label="Dicas da planilha"
+          aria-expanded={helpOpen()}
+          aria-controls="spreadsheet-help-panel"
+          onClick={() => setHelpOpen(!helpOpen())}
+        >
           <span class="spreadsheet-help-icon" aria-hidden="true">?</span>
           <span>Dicas</span>
-        </summary>
-        <div class="spreadsheet-help-popover">
-          <div class="spreadsheet-help-heading">Como usar fórmulas</div>
-          <p>Digite uma formula diretamente em uma celula. Comece sempre com <code>=</code>.</p>
-          <div class="spreadsheet-help-section">
-            <span class="spreadsheet-help-label">Funcoes disponiveis</span>
-            <div class="spreadsheet-formula-list">
-              <div><code>=SUM(A1:A5)</code><span>Soma os valores</span></div>
-              <div><code>=AVERAGE(A1:A5)</code><span>Calcula a média</span></div>
-              <div><code>=MIN(A1:A5)</code><span>Retorna o menor valor</span></div>
-              <div><code>=MAX(A1:A5)</code><span>Retorna o maior valor</span></div>
-              <div><code>=COUNT(A1:A5)</code><span>Conta as células numéricas</span></div>
+        </button>
+        {helpOpen() && (
+          <aside class="spreadsheet-help-popover" id="spreadsheet-help-panel" aria-label="Dicas da planilha">
+            <div class="spreadsheet-help-header">
+              <div>
+                <div class="spreadsheet-help-heading">Ajuda da planilha</div>
+                <p>Digite uma formula diretamente em uma celula. Toda formula comeca com <code>=</code>.</p>
+              </div>
+              <button class="icon-button spreadsheet-help-close" type="button" aria-label="Fechar dicas" onClick={() => setHelpOpen(false)}>×</button>
             </div>
-          </div>
-          <div class="spreadsheet-help-section">
-            <span class="spreadsheet-help-label">Operadores</span>
-            <p><code>+</code> soma · <code>-</code> subtração · <code>*</code> multiplicação · <code>/</code> divisão · <code>^</code> potência · <code>()</code> agrupamento</p>
-          </div>
-          <div class="spreadsheet-help-section">
-            <span class="spreadsheet-help-label">Referências</span>
-            <p>Use <code>A1</code> para uma celula ou <code>A1:A5</code> para um intervalo. Exemplo: <code>=A1+B2*3</code>.</p>
-          </div>
-          <div class="spreadsheet-help-foot">Clique com o botão direito no cabeçalho para renomear ou excluir colunas. Na linha, para excluí-la.</div>
-        </div>
-      </details>
+            <div class="spreadsheet-help-section">
+              <span class="spreadsheet-help-label">Funcoes disponiveis</span>
+              <div class="spreadsheet-formula-list">
+                <div><code>=SUM(A1:A5)</code><span>Soma os valores</span></div>
+                <div><code>=AVERAGE(A1:A5)</code><span>Calcula a média</span></div>
+                <div><code>=MIN(A1:A5)</code><span>Retorna o menor valor</span></div>
+                <div><code>=MAX(A1:A5)</code><span>Retorna o maior valor</span></div>
+                <div><code>=COUNT(A1:A5)</code><span>Conta as células numéricas</span></div>
+              </div>
+            </div>
+            <div class="spreadsheet-help-section">
+              <span class="spreadsheet-help-label">Operadores</span>
+              <p><code>+</code> soma · <code>-</code> subtração · <code>*</code> multiplicação · <code>/</code> divisão · <code>^</code> potência · <code>()</code> agrupamento</p>
+            </div>
+            <div class="spreadsheet-help-section">
+              <span class="spreadsheet-help-label">Referências</span>
+              <p>Use <code>A1</code> para uma célula ou <code>A1:A5</code> para um intervalo. Exemplo: <code>=A1+B2*3</code>.</p>
+            </div>
+            <div class="spreadsheet-help-foot">Clique com o botão direito no cabeçalho para renomear ou excluir colunas. Na linha, para excluí-la.</div>
+          </aside>
+        )}
+      </div>tails>
     </div>
     <div class="spreadsheet-grid" ref={host} />
   </section>;
