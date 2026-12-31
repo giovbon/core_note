@@ -643,7 +643,7 @@ describe("RichTextEditor task progress", () => {
     await vi.waitFor(() => expect(container!.querySelectorAll(".task-item")).toHaveLength(3));
     const editorDom = container.querySelector(".tiptap-content") as HTMLElement & { editor: any };
     editorDom.editor.commands.focus();
-    editorDom.editor.commands.insertContent("/progress");
+    editorDom.editor.commands.insertContent(" /progress");
     await vi.waitFor(() => expect(container!.querySelector(".suggestion-popup")).not.toBeNull());
     const command = Array.from(container.querySelectorAll<HTMLButtonElement>(".suggestion-item"))
       .find((button) => button.textContent?.includes("Progresso das tarefas"));
