@@ -56,8 +56,7 @@ export default function AttachmentWorkspace(props: AttachmentWorkspaceProps) {
         : props.isEpub(attachment()) ? "note-editor file-note epub-note"
           : "note-editor file-note"
     }>
-      <Show when={!props.isPdf(attachment())}>
-        <header class="file-note-header">
+      <header class="file-note-header">
           <div class="file-note-header-info">
             <h1 class="file-note-title">
               <AutoGrowTextarea
@@ -85,9 +84,8 @@ export default function AttachmentWorkspace(props: AttachmentWorkspaceProps) {
               <button class="button button-ghost" type="button" title="Ver imagem ampliada em tela cheia" onClick={props.onOpenImage}><Icon name="maximize" size={14} /><span>Ampliar</span></button>
             </Show>
           </div>
-        </header>
-      </Show>
-      <Show when={attachment().mediaType.startsWith("image/")}>
+      </header>
+      <Show when={attachment().mediaType.startsWith("image/")}
         <div class="file-preview"><img src={api.attachmentDownloadUrl(attachment().id)} alt={attachment().fileName} title="Clique para ampliar" onClick={props.onOpenImage} /></div>
       </Show>
       <Show when={props.isPdf(attachment())}>

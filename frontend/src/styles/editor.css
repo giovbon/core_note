@@ -963,4 +963,5 @@
   overflow: hidden;
 }
 .note-editor.file-note.epub-note > * { max-width: none; margin-left: 0; margin-right: 0; }
+.note-editor.file-note.pdf-note > .file-note-header,
 .note-editor.file-note.epub-note > .file-note-header { flex: none; padding: 16px 24px 10px; }
