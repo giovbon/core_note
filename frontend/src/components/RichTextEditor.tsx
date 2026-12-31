@@ -284,7 +284,6 @@ export default function RichTextEditor(props: Props) {
     } else {
       instance.chain().focus().insertBlockMath({ latex }).run();
     }
-    setFormulaDialog(null);
     instance.commands.focus();
   }
 
