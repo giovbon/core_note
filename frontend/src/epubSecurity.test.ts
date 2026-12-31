@@ -4,6 +4,7 @@ import { sanitizeEpubMarkup, secureEpubBook } from "./epubSecurity";
 describe("segurança do leitor EPUB", () => {
   it("remove scripts, elementos ativos, handlers de eventos e injeta CSP em XHTML", async () => {
     const input = `<?xml version="1.0"?>
+      <?xml-stylesheet type="text/css" href="https://example.com/book.css"?>
       <html xmlns="http://www.w3.org/1999/xhtml">
         <head><title>Livro</title><link rel="stylesheet" href="blob:foliate-book-style" /></head>
         <body onload="alert(1)">
@@ -21,7 +22,8 @@ describe("segurança do leitor EPUB", () => {
     const result = await sanitizeEpubMarkup(input, "application/xhtml+xml");
     const parsed = new DOMParser().parseFromString(result, "application/xhtml+xml");
 
-    expect(parsed.querySelector("script, iframe, form, input")).toBeNull();
+    expect(parsed.querySelector("script, iframe, form, input, base")).toBeNull();
+    expect(result).not.toContain("xml-stylesheet");
     expect(parsed.querySelector("[onload], [onclick]")).toBeNull();
     expect(parsed.querySelectorAll("a[href]")).toHaveLength(1);
     expect(parsed.querySelector("a[href]")?.getAttribute("href")).toBe("chapter-2.xhtml#section");

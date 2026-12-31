@@ -30,7 +30,10 @@ export async function sanitizeEpubMarkup(source: string | Blob, mimeType: string
     throw new Error("O EPUB contém um capítulo XML inválido.");
   }
 
-  document.querySelectorAll("script, iframe, frame, object, embed, portal, form, foreignObject")
+  for (const child of Array.from(document.childNodes)) {
+    if (child.nodeType === 7) child.remove();
+  }
+  document.querySelectorAll("script, iframe, frame, object, embed, portal, form, foreignObject, base")
     .forEach((element) => element.remove());
   document.querySelectorAll('meta[http-equiv="refresh" i]').forEach((element) => element.remove());
 
