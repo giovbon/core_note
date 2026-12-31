@@ -20,8 +20,12 @@ interface FoliateLocation {
   fraction?: number;
 }
 
+interface FoliateRendererElement extends HTMLElement {
+  setStyles?: (styles: string) => void;
+}
+
 interface FoliateViewElement extends HTMLElement {
-  renderer?: HTMLElement;
+  renderer?: FoliateRendererElement;
   open(book: FoliateBook): Promise<void>;
   init(options: { lastLocation?: string; showTextStart?: boolean }): Promise<void>;
   prev(): Promise<void>;
@@ -72,12 +76,38 @@ function clearSavedLocation(key: string): void {
   catch { /* Mantém a leitura mesmo sem armazenamento local. */ }
 }
 
+const DARK_READER_STYLES = `
+  :root, html, body {
+    color-scheme: dark !important;
+    background: #10151b !important;
+    color: #dce4ed !important;
+  }
+  html, body {
+    margin: 0 !important;
+    padding: 0 !important;
+    min-height: 100% !important;
+  }
+  body * {
+    color: #dce4ed !important;
+    background-color: transparent !important;
+    border-color: #39434f !important;
+  }
+  body a, body a * {
+    color: #9fc8ff !important;
+  }
+  body pre, body code, body blockquote, body th, body td {
+    border-color: #39434f !important;
+  }
+  ::selection {
+    color: #ffffff !important;
+    background: #34567a !important;
+  }
+`;
+
 export default function EpubPreview(props: { attachment: Accessor<Attachment> }) {
   const attachmentId = createMemo(() => props.attachment().id);
   const [status, setStatus] = createSignal<"loading" | "ready" | "error">("loading");
   const [error, setError] = createSignal("");
-  const [title, setTitle] = createSignal("");
-  const [author, setAuthor] = createSignal("");
   const [chapters, setChapters] = createSignal<ReaderChapter[]>([]);
   const [progress, setProgress] = createSignal(0);
   let mount: HTMLDivElement | undefined;
@@ -93,8 +123,6 @@ export default function EpubPreview(props: { attachment: Accessor<Attachment> })
 
       setStatus("loading");
       setError("");
-      setTitle("");
-      setAuthor("");
       setChapters([]);
       setProgress(0);
       activeView = undefined;
@@ -132,9 +160,6 @@ export default function EpubPreview(props: { attachment: Accessor<Attachment> })
           }
           secureEpubBook(book);
 
-          const metadata = book.metadata ?? {};
-          setTitle(metadataText(metadata.title) || attachment.fileName.replace(/\.epub$/i, ""));
-          setAuthor(metadataText(metadata.author ?? metadata.authors ?? metadata.creator));
           setChapters(flattenToc(book.toc ?? []));
 
           reader = document.createElement("foliate-view") as FoliateViewElement;
@@ -153,7 +178,13 @@ export default function EpubPreview(props: { attachment: Accessor<Attachment> })
 
           await reader.open(book);
           if (disposed) return;
-          reader.renderer?.setAttribute("flow", "paginated");
+          const renderer = reader.renderer;
+          renderer?.setAttribute("flow", "paginated");
+          renderer?.setAttribute("margin", "0");
+          renderer?.setAttribute("gap", "0");
+          renderer?.setAttribute("max-inline-size", "100vw");
+          renderer?.setAttribute("max-block-size", "100vh");
+          renderer?.setAttribute("max-column-count", "1");
 
           const savedLocation = readSavedLocation(locationKey);
           if (savedLocation) {
@@ -166,7 +197,9 @@ export default function EpubPreview(props: { attachment: Accessor<Attachment> })
           } else {
             await reader.init({ showTextStart: true });
           }
-          if (!disposed) setStatus("ready");
+          if (disposed) return;
+          renderer?.setStyles?.(DARK_READER_STYLES);
+          setStatus("ready");
         } catch (cause) {
           if (disposed) return;
           setError(cause instanceof Error ? cause.message : "Não foi possível abrir este EPUB.");
@@ -178,56 +211,65 @@ export default function EpubPreview(props: { attachment: Accessor<Attachment> })
 
   return (
     <section class="epub-preview" aria-label="Leitor de EPUB" aria-busy={status() === "loading" ? "true" : "false"}>
-      <div class="epub-reader-toolbar">
-        <div class="epub-reader-book">
-          <strong>{title() || "Livro EPUB"}</strong>
-          <Show when={author()}><span>{author()}</span></Show>
-        </div>
-        <div class="epub-reader-actions">
-          <Show when={chapters().length > 0}>
-            <details class="epub-toc">
-              <summary>Sumário</summary>
-              <nav aria-label="Sumário do livro">
-                <For each={chapters()}>
-                  {(chapter) => (
-                    <button
-                      type="button"
-                      class="epub-toc-item"
-                      style={{ "padding-left": `${12 + chapter.depth * 14}px` }}
-                      onClick={(event) => {
-                        void activeView?.goTo(chapter.href);
-                        const details = event.currentTarget.closest("details");
-                        if (details) details.open = false;
-                      }}
-                    >
-                      {chapter.label}
-                    </button>
-                  )}
-                </For>
-              </nav>
-            </details>
-          </Show>
-          <button class="button button-ghost" type="button" disabled={status() !== "ready"} onClick={() => void activeView?.prev()}>
-            ‹ Anterior
-          </button>
-          <button class="button button-ghost" type="button" disabled={status() !== "ready"} onClick={() => void activeView?.next()}>
-            Próximo ›
-          </button>
-          <span class="epub-progress" aria-label={`Progresso da leitura: ${progress()}%`}>{progress()}%</span>
-        </div>
-      </div>
-
-      <Show when={status() === "loading"}>
-        <div class="epub-state">Abrindo livro…</div>
-      </Show>
-      <Show when={status() === "error"}>
-        <div class="epub-state epub-state-error" role="alert">
-          <span>{error()}</span>
-          <a href={api.attachmentDownloadUrl(props.attachment().id)} download={props.attachment().fileName}>Baixar EPUB</a>
-        </div>
-      </Show>
       <div class={`epub-reader-stage${status() !== "ready" ? " epub-reader-stage-hidden" : ""}`}>
         <div class="epub-reader-mount" ref={mount} />
+        <Show when={status() === "loading"}>
+          <div class="epub-state">Abrindo livro…</div>
+        </Show>
+        <Show when={status() === "error"}>
+          <div class="epub-state epub-state-error" role="alert">
+            <span>{error()}</span>
+            <a href={api.attachmentDownloadUrl(props.attachment().id)} download={props.attachment().fileName}>Baixar EPUB</a>
+          </div>
+        </Show>
+        <div class="epub-reader-overlay">
+          <div class="epub-reader-actions" aria-label="Controles de leitura">
+            <Show when={chapters().length > 0}>
+              <details class="epub-toc">
+                <summary aria-label="Abrir sumário">Sumário</summary>
+                <nav aria-label="Sumário do livro">
+                  <For each={chapters()}>
+                    {(chapter) => (
+                      <button
+                        type="button"
+                        class="epub-toc-item"
+                        style={{ "padding-left": `${12 + chapter.depth * 14}px` }}
+                        onClick={(event) => {
+                          void activeView?.goTo(chapter.href);
+                          const details = event.currentTarget.closest("details");
+                          if (details) details.open = false;
+                        }}
+                      >
+                        {chapter.label}
+                      </button>
+                    )}
+                  </For>
+                </nav>
+              </details>
+            </Show>
+            <button
+              class="epub-control-button"
+              type="button"
+              title="Página anterior"
+              aria-label="Página anterior"
+              disabled={status() !== "ready"}
+              onClick={() => void activeView?.prev()}
+            >
+              ‹
+            </button>
+            <button
+              class="epub-control-button"
+              type="button"
+              title="Próxima página"
+              aria-label="Próxima página"
+              disabled={status() !== "ready"}
+              onClick={() => void activeView?.next()}
+            >
+              ›
+            </button>
+            <span class="epub-progress" aria-label={`Progresso da leitura: ${progress()}%`}>{progress()}%</span>
+          </div>
+        </div>
       </div>
     </section>
   );
