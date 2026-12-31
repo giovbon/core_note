@@ -40,7 +40,7 @@ export function markdownDocument(markdown: string, source: string, options?: { s
           const first = item.children?.[0];
           const marker = first?.children?.[0];
           return first?.type === "paragraph" && marker?.type === "text"
-            && /^\\[([ xX])\\](?:\\s|$)/.test(marker.value ?? "");
+            && /^\[([ xX])\](?:\s|$)/.test(marker.value ?? "");
         });
         if (hasTaskItems) {
           return [{
@@ -53,7 +53,7 @@ export function markdownDocument(markdown: string, source: string, options?: { s
                 const inline = [...(first.children ?? [])];
                 const leading = inline[0];
                 if (leading?.type === "text") {
-                  const marker = /^\\[([ xX])\\]\\s?/.exec(leading.value ?? "");
+                  const marker = /^\[([ xX])\]\s?/.exec(leading.value ?? "");
                   if (marker) {
                     checked = marker[1].toLowerCase() === "x";
                     const remaining = (leading.value ?? "").slice(marker[0].length);
