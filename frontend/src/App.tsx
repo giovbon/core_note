@@ -53,7 +53,6 @@ export default function App(props: { onLogout?: () => void } = {}) {
   const [selectedId, setSelectedId] = createSignal<string | null>(null);
   const [selectedBranchId, setSelectedBranchId] = createSignal<string | null>(null);
   const [selectedAttachment, setSelectedAttachment] = createSignal<Attachment | null>(null);
-  const [renamingAttachment, setRenamingAttachment] = createSignal(false);
   const [renamingAttachmentTarget, setRenamingAttachmentTarget] = createSignal<Attachment | null>(null);
   const [attachmentNameDraft, setAttachmentNameDraft] = createSignal("");
   const [attachmentRenameBusy, setAttachmentRenameBusy] = createSignal(false);
@@ -217,13 +216,13 @@ export default function App(props: { onLogout?: () => void } = {}) {
     refreshTree, loadTreePage, loadTreeAttachments, setMessage, setPendingAttachmentNoteId,
     setTreeMenu, contextAttachmentInput: () => contextAttachmentInput,
     setPendingAttachmentDelete, selectedAttachment, setSelectedAttachment,
-    setRenamingAttachment, renamingAttachmentTarget, setRenamingAttachmentTarget,
+    renamingAttachmentTarget, setRenamingAttachmentTarget,
     attachmentRenameBusy, setAttachmentRenameBusy, setAttachmentRenameError,
     attachmentNameDraft, setAttachmentNameDraft, setImageViewerOpen,
   });
   const {
     uploadNoteAttachment, requestUploadToNote, requestDeleteAttachment,
-    startRenamingAttachment, cancelRenamingAttachment, saveAttachmentName,
+    updateAttachmentTitle, flushAttachmentTitleRename,
     requestRenameAttachment, cancelAttachmentRenameDialog, saveAttachmentRenameDialog,
     removeNoteAttachment, formatAttachmentSize, attachmentIcon,
     attachmentKindLabel, isPdfAttachment, isEpubAttachment,
@@ -334,7 +333,7 @@ export default function App(props: { onLogout?: () => void } = {}) {
 
     if (
       captureOpen() || settingsOpen() || newNoteTarget() || pendingDelete() ||
-      pendingAttachmentDelete() || imageViewerOpen() || renamingAttachment() ||
+      pendingAttachmentDelete() || imageViewerOpen() ||
       renamingAttachmentTarget() || organizeTarget() || treeMenu() || attachmentMenu() ||
       document.querySelector("dialog[open], [role='dialog']")
     ) return;
@@ -606,20 +605,16 @@ export default function App(props: { onLogout?: () => void } = {}) {
                 <>
                   <AttachmentWorkspace
                     attachment={attachment}
-                    message={message}
-                    renaming={renamingAttachment}
                     nameDraft={attachmentNameDraft}
                     setNameDraft={setAttachmentNameDraft}
-                    renameBusy={attachmentRenameBusy}
                     isPdf={isPdfAttachment}
                     isEpub={isEpubAttachment}
                     kindLabel={attachmentKindLabel}
                     formatSize={formatAttachmentSize}
                     attachmentIcon={attachmentIcon}
                     noteTitleById={noteTitleById}
-                    onStartRename={startRenamingAttachment}
-                    onSaveRename={() => void saveAttachmentName()}
-                    onCancelRename={cancelRenamingAttachment}
+                    onTitleInput={updateAttachmentTitle}
+                    onTitleCommit={() => void flushAttachmentTitleRename()}
                     onOpenImage={() => setImageViewerOpen(true)}
                     onOpenNote={(id) => void openNote(id)}
                   />
