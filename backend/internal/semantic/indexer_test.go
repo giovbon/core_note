@@ -2,6 +2,8 @@ package semantic
 
 import (
 	"database/sql"
+	"encoding/json"
+	"errors"
 	"math"
 	"path/filepath"
 	"strings"
@@ -269,6 +271,86 @@ func TestProcessBatchSkipsEmptyNotesWithoutCallingWorker(t *testing.T) {
 	if len(notes) != 1 || len(notes[0].Attributes) != 1 ||
 		notes[0].Attributes[0] != (NoteAttribute{Name: "assunto", Value: "infraestrutura"}) {
 		t.Fatalf("pending note labels = %#v, want the local semantic label", notes)
+	}
+}
+
+func workerResponseJSON(t *testing.T, response workerResponse) []byte {
+	t.Helper()
+	encoded, err := json.Marshal(response)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return encoded
+}
+
+func TestParseWorkerResponseOrdersAndNormalizesVectors(t *testing.T) {
+	items := []workerInput{{ID: "a", Text: "first"}, {ID: "b", Text: "second"}}
+	response := workerResponse{
+		ModelID: ModelID, Dimensions: 2,
+		Items: []workerOutput{
+			{ID: "b", Embedding: []float32{3, 4}},
+			{ID: "a", Embedding: []float32{1, 0}},
+		},
+	}
+	parsed, err := parseWorkerResponse(workerResponseJSON(t, response), items, true)
+	if err != nil {
+		t.Fatalf("parse valid response: %v", err)
+	}
+	if parsed.dimensions != 2 || len(parsed.vectors) != 2 {
+		t.Fatalf("parsed response = %#v", parsed)
+	}
+	if parsed.vectors[0][0] != 1 || parsed.vectors[1][0] != 0.6 || parsed.vectors[1][1] != 0.8 {
+		t.Fatalf("ordered normalized vectors = %v, want [[1 0] [0.6 0.8]]", parsed.vectors)
+	}
+
+	zeroResponse := workerResponse{
+		ModelID: ModelID, Dimensions: 2,
+		Items: []workerOutput{{ID: "a", Embedding: []float32{0, 0}}, {ID: "b", Embedding: []float32{1, 0}}},
+	}
+	if _, err := parseWorkerResponse(workerResponseJSON(t, zeroResponse), items, false); err != nil {
+		t.Fatalf("query embedding should accept a finite zero vector before caller normalization: %v", err)
+	}
+	if _, err := parseWorkerResponse(workerResponseJSON(t, zeroResponse), items, true); err == nil {
+		t.Fatal("batch normalization accepted a zero vector")
+	}
+}
+
+func TestParseWorkerResponseRejectsInvalidPayloads(t *testing.T) {
+	items := []workerInput{{ID: "a", Text: "first"}, {ID: "b", Text: "second"}}
+	valid := workerResponse{
+		ModelID: ModelID, Dimensions: 2,
+		Items: []workerOutput{{ID: "a", Embedding: []float32{1, 0}}, {ID: "b", Embedding: []float32{0, 1}}},
+	}
+	withMutation := func(mutate func(*workerResponse)) workerResponse {
+		response := valid
+		response.Items = append([]workerOutput(nil), valid.Items...)
+		mutate(&response)
+		return response
+	}
+	tests := []struct {
+		name      string
+		payload   []byte
+		normalize bool
+	}{
+		{"malformed json", []byte("{"), false},
+		{"wrong model", workerResponseJSON(t, withMutation(func(r *workerResponse) { r.ModelID = "other" })), false},
+		{"no dimensions", workerResponseJSON(t, withMutation(func(r *workerResponse) { r.Dimensions = 0 })), false},
+		{"wrong count", workerResponseJSON(t, withMutation(func(r *workerResponse) { r.Items = r.Items[:1] })), false},
+		{"wrong item dimensions", workerResponseJSON(t, withMutation(func(r *workerResponse) { r.Items[0].Embedding = []float32{1} })), false},
+		{"missing id", workerResponseJSON(t, withMutation(func(r *workerResponse) { r.Items[1].ID = "missing" })), false},
+		{"non-finite or out-of-range query value", []byte(strings.Replace(string(workerResponseJSON(t, valid)), `"embedding":[1,0]`, `"embedding":[1e999,0]`, 1)), false},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			_, err := parseWorkerResponse(test.payload, items, test.normalize)
+			if err == nil {
+				t.Fatal("parseWorkerResponse accepted an invalid payload")
+			}
+			var invalid *invalidWorkerResponseError
+			if !errors.As(err, &invalid) {
+				t.Fatalf("error = %T %v, want invalidWorkerResponseError", err, err)
+			}
+		})
 	}
 }
 

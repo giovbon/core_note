@@ -1,0 +1,45 @@
+:root {
+  font-family: var(--font-sans);
+  color: var(--text);
+  background: var(--bg);
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+html, body { height: 100%; }
+body {
+  margin: 0;
+  min-width: 760px;
+  overflow: hidden;
+  color: var(--text);
+  background:
+    radial-gradient(1100px 520px at 15% -10%, rgba(92, 139, 198, 0.16), transparent 60%),
+    radial-gradient(900px 520px at 95% 110%, rgba(70, 108, 158, 0.10), transparent 62%),
+    var(--bg);
+}
+button, input, textarea, select { font: inherit; }
+button { color: inherit; }
+a { color: var(--link); }
+
+* { scrollbar-width: auto; scrollbar-color: #34475c transparent; }
+::-webkit-scrollbar { width: 16px; height: 16px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb {
+  border: 3px solid transparent;
+  border-radius: 999px;
+  background: #34475c;
+  background-clip: content-box;
+}
+::-webkit-scrollbar-thumb:hover { background: #4a6480; background-clip: content-box; }
+
+.icon { display: block; flex: none; }
+
+.app-shell {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  min-height: 0;
+  overflow: hidden;
+}

@@ -414,74 +414,58 @@ func (s *Server) loadPortableExport(ctx context.Context) (portableExport, error)
 		Blobs:       make([]archiveBlob, 0),
 	}
 
-	noteRows, err := tx.QueryContext(ctx, `
+	notes, err := queryRows(ctx, tx, `
 		SELECT id, title, type, mime, content, document_json, document_version,
 		       is_deleted, created_at, updated_at
 		FROM notes
 		ORDER BY id
-	`)
-	if err != nil {
-		return portableExport{}, err
-	}
-	for noteRows.Next() {
+	`, func(rows *sql.Rows) (portableNote, error) {
 		var item portableNote
 		var document sql.NullString
 		var deleted int
-		if err := noteRows.Scan(
+		if err := rows.Scan(
 			&item.ID, &item.Title, &item.Type, &item.MIME, &item.Content,
 			&document, &item.DocumentVersion, &deleted, &item.CreatedAt, &item.UpdatedAt,
 		); err != nil {
-			noteRows.Close()
-			return portableExport{}, err
+			return portableNote{}, err
 		}
 		if document.Valid {
 			item.Document = json.RawMessage(document.String)
 		}
 		item.IsDeleted = deleted != 0
-		result.Notes = append(result.Notes, item)
-	}
-	if err := noteRows.Err(); err != nil {
-		noteRows.Close()
+		return item, nil
+	})
+	if err != nil {
 		return portableExport{}, err
 	}
-	if err := noteRows.Close(); err != nil {
-		return portableExport{}, err
-	}
+	result.Notes = notes
 
-	attachmentRows, err := tx.QueryContext(ctx, `
+	attachments, err := queryRows(ctx, tx, `
 		SELECT a.id, a.note_id, a.parent_id, a.blob_sha256, a.file_name, a.created_at, a.is_inline
 		FROM note_attachments a
 		JOIN notes n ON n.id = a.note_id
 		WHERE n.is_deleted = 0
 		ORDER BY a.note_id, a.created_at, a.id
-	`)
-	if err != nil {
-		return portableExport{}, err
-	}
-	for attachmentRows.Next() {
+	`, func(rows *sql.Rows) (portableAttachment, error) {
 		var item portableAttachment
 		var parentID sql.NullString
 		var isInline int
-		if err := attachmentRows.Scan(&item.ID, &item.NoteID, &parentID, &item.BlobSHA256, &item.FileName, &item.CreatedAt, &isInline); err != nil {
-			attachmentRows.Close()
-			return portableExport{}, err
+		if err := rows.Scan(&item.ID, &item.NoteID, &parentID, &item.BlobSHA256, &item.FileName, &item.CreatedAt, &isInline); err != nil {
+			return portableAttachment{}, err
 		}
 		if parentID.Valid {
 			value := parentID.String
 			item.ParentID = &value
 		}
 		item.IsInline = isInline != 0
-		result.Attachments = append(result.Attachments, item)
-	}
-	if err := attachmentRows.Err(); err != nil {
-		attachmentRows.Close()
+		return item, nil
+	})
+	if err != nil {
 		return portableExport{}, err
 	}
-	if err := attachmentRows.Close(); err != nil {
-		return portableExport{}, err
-	}
+	result.Attachments = attachments
 
-	blobRows, err := tx.QueryContext(ctx, `
+	blobs, err := queryRows(ctx, tx, `
 		SELECT b.sha256, b.size, b.media_type, b.created_at
 		FROM blobs b
 		WHERE EXISTS (
@@ -491,25 +475,17 @@ func (s *Server) loadPortableExport(ctx context.Context) (portableExport, error)
 			WHERE a.blob_sha256 = b.sha256 AND n.is_deleted = 0
 		)
 		ORDER BY b.sha256
-	`)
+	`, func(rows *sql.Rows) (archiveBlob, error) {
+		var item archiveBlob
+		if err := rows.Scan(&item.SHA256, &item.Size, &item.MediaType, &item.CreatedAt); err != nil {
+			return archiveBlob{}, err
+		}
+		return item, nil
+	})
 	if err != nil {
 		return portableExport{}, err
 	}
-	for blobRows.Next() {
-		var item archiveBlob
-		if err := blobRows.Scan(&item.SHA256, &item.Size, &item.MediaType, &item.CreatedAt); err != nil {
-			blobRows.Close()
-			return portableExport{}, err
-		}
-		result.Blobs = append(result.Blobs, item)
-	}
-	if err := blobRows.Err(); err != nil {
-		blobRows.Close()
-		return portableExport{}, err
-	}
-	if err := blobRows.Close(); err != nil {
-		return portableExport{}, err
-	}
+	result.Blobs = blobs
 
 	if err := tx.Commit(); err != nil {
 		return portableExport{}, err

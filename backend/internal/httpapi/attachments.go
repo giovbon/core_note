@@ -67,29 +67,21 @@ func nullableAttachmentParent(parentID *string) any {
 	return *parentID
 }
 
+func queryAttachmentIDs(ctx context.Context, tx *sql.Tx, query string, args ...any) ([]string, error) {
+	return queryRows(ctx, tx, query, func(rows *sql.Rows) (string, error) {
+		var id string
+		err := rows.Scan(&id)
+		return id, err
+	}, args...)
+}
+
 func compactAttachmentPositions(ctx context.Context, tx *sql.Tx, parentID *string, isInline int) error {
-	rows, err := tx.QueryContext(ctx, `
+	ids, err := queryAttachmentIDs(ctx, tx, `
 		SELECT id FROM note_attachments
 		WHERE parent_id IS ? AND is_inline = ?
 		ORDER BY position, created_at, id
 	`, nullableAttachmentParent(parentID), isInline)
 	if err != nil {
-		return err
-	}
-	ids := make([]string, 0)
-	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
-			rows.Close()
-			return err
-		}
-		ids = append(ids, id)
-	}
-	if err := rows.Err(); err != nil {
-		rows.Close()
-		return err
-	}
-	if err := rows.Close(); err != nil {
 		return err
 	}
 	for position, id := range ids {
@@ -101,28 +93,12 @@ func compactAttachmentPositions(ctx context.Context, tx *sql.Tx, parentID *strin
 }
 
 func placeAttachmentAt(ctx context.Context, tx *sql.Tx, parentID *string, isInline int, movingAttachmentID string, requested *int64) error {
-	rows, err := tx.QueryContext(ctx, `
+	ids, err := queryAttachmentIDs(ctx, tx, `
 		SELECT id FROM note_attachments
 		WHERE parent_id IS ? AND is_inline = ? AND id <> ?
 		ORDER BY position, created_at, id
 	`, nullableAttachmentParent(parentID), isInline, movingAttachmentID)
 	if err != nil {
-		return err
-	}
-	ids := make([]string, 0)
-	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
-			rows.Close()
-			return err
-		}
-		ids = append(ids, id)
-	}
-	if err := rows.Err(); err != nil {
-		rows.Close()
-		return err
-	}
-	if err := rows.Close(); err != nil {
 		return err
 	}
 	position := int64(len(ids))
@@ -150,16 +126,14 @@ func (s *Server) listAttachmentsForParent(w http.ResponseWriter, r *http.Request
 		writeError(w, http.StatusBadRequest, "invalid_pagination", err.Error())
 		return
 	}
-	var total int64
-	if err := s.db.QueryRowContext(r.Context(), `
+	parentArg := nullableAttachmentParent(parentID)
+	items, total, ok := queryPage(w, r, s.db,
+		`
 		SELECT COUNT(*) FROM note_attachments a
 		JOIN notes owner ON owner.id = a.note_id AND owner.is_deleted = 0
 		WHERE a.parent_id IS ? AND a.is_inline = 0
-	`, nullableAttachmentParent(parentID)).Scan(&total); err != nil {
-		writeError(w, http.StatusInternalServerError, "database_error", "Could not count attachments")
-		return
-	}
-	rows, err := s.db.QueryContext(r.Context(), `
+	`, []any{parentArg},
+		`
 		SELECT a.id, a.note_id, a.parent_id, a.blob_sha256, a.file_name, b.media_type, b.size, a.created_at, a.position
 		FROM note_attachments a
 		JOIN blobs b ON b.sha256 = a.blob_sha256
@@ -167,28 +141,27 @@ func (s *Server) listAttachmentsForParent(w http.ResponseWriter, r *http.Request
 		WHERE a.parent_id IS ? AND a.is_inline = 0
 		ORDER BY a.position, a.created_at, a.id
 		LIMIT ? OFFSET ?
-	`, nullableAttachmentParent(parentID), page.Limit, page.Offset)
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "database_error", "Could not load attachments")
-		return
-	}
-	defer rows.Close()
-	items := make([]Attachment, 0)
-	for rows.Next() {
-		var item Attachment
-		var parent sql.NullString
-		if err := rows.Scan(&item.ID, &item.NoteID, &parent, &item.SHA256, &item.FileName, &item.MediaType, &item.Size, &item.CreatedAt, &item.Position); err != nil {
-			writeError(w, http.StatusInternalServerError, "database_error", "Could not read attachments")
-			return
-		}
-		if parent.Valid {
-			value := parent.String
-			item.ParentID = &value
-		}
-		items = append(items, item)
-	}
-	if err := rows.Err(); err != nil {
-		writeError(w, http.StatusInternalServerError, "database_error", "Could not finish reading attachments")
+	`, []any{parentArg, page.Limit, page.Offset},
+		pageQueryMessages{
+			count:  "Could not count attachments",
+			load:   "Could not load attachments",
+			read:   "Could not read attachments",
+			finish: "Could not finish reading attachments",
+		},
+		func(rows *sql.Rows) (Attachment, error) {
+			var item Attachment
+			var parent sql.NullString
+			if err := rows.Scan(&item.ID, &item.NoteID, &parent, &item.SHA256, &item.FileName, &item.MediaType, &item.Size, &item.CreatedAt, &item.Position); err != nil {
+				return Attachment{}, err
+			}
+			if parent.Valid {
+				value := parent.String
+				item.ParentID = &value
+			}
+			return item, nil
+		},
+	)
+	if !ok {
 		return
 	}
 	writePageHeaders(w, page, total)

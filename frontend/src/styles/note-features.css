@@ -1,0 +1,28 @@
+/* Per-note child views */
+.child-notes { margin-top: 48px; margin-bottom: 32px; }
+.child-notes-header { display:flex; align-items:center; gap:8px; margin:12px 0; }
+.child-notes-header small { opacity:.65; }
+.child-notes-items { display:grid; grid-template-columns:1fr; align-content:start; gap:4px; }
+.child-note { text-align:left; color:inherit; font:inherit; background:rgba(128,128,128,.07); border:1px solid rgba(128,128,128,.16); border-radius:var(--radius); padding:9px 12px; cursor:pointer; display:flex; flex-direction:row; align-items:center; gap:10px; min-width:0; transition:background var(--duration-fast) var(--ease-standard), border-color var(--duration-fast) var(--ease-standard); text-decoration:none !important; }
+.child-note:active { transform: translateY(0.5px); }
+.child-note:hover { background:rgba(128,128,128,.2); border-color:rgba(128,128,128,.35); }
+.child-note-title { flex:1; min-width:0; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.child-note-icon { display:grid; place-items:center; flex:none; color:var(--muted); }
+.child-note-meta { opacity:.65; font-size:13px; margin:0; flex:none; }
+
+/* Reorder siblings directly from the tree */
+.tree-reorder { display:flex; align-items:center; flex:0 0 auto; opacity:0; pointer-events:none; }
+.tree-row:hover .tree-reorder, .tree-row:focus-within .tree-reorder { opacity:1; pointer-events:auto; }
+.tree-reorder-button { display:grid; place-items:center; width:19px; height:24px; padding:0; border:0; border-radius:4px; color:var(--muted); background:transparent; cursor:pointer; }
+.tree-reorder-button:hover:not(:disabled) { background:var(--panel-3); color:var(--text); }
+.tree-reorder-button.danger:hover:not(:disabled) { background:var(--danger-soft); color:var(--danger); }
+.tree-reorder-button:disabled { opacity:.3; cursor:default; }
+@media (hover:none) { .tree-reorder { opacity:1; pointer-events:auto; } }
+
+
+
+/* Inline images in rich-text notes */
+.rich-editor-actions { display:flex; align-items:center; gap:8px; margin: 0 0 12px; }
+.tiptap-content img.note-inline-image { display:inline-block; max-width:min(100%, 760px); max-height:720px; height:auto; object-fit:contain; border-radius:8px; vertical-align:middle; cursor:pointer; }
+.tiptap-content img.note-inline-image.ProseMirror-selectednode { outline:2px solid var(--accent); outline-offset:3px; }
+

@@ -23,11 +23,13 @@ import { createNoteAutosave, type NoteSaveState } from "./hooks/useNoteAutosave"
 import { createNoteNavigation } from "./hooks/useNoteNavigation";
 import { createAttachments } from "./hooks/useAttachments";
 import { createSidebarLayout, initialStoredBoolean, persistStoredBoolean, type SidebarMode } from "./hooks/useSidebarLayout";
+import { createKeyedTitleCollapse, createStaticTitleCollapse } from "./hooks/useTitleCollapse";
 import { createNoteRecommendations } from "./hooks/useNoteRecommendations";
 import { createTasks } from "./hooks/useTasks";
 import { createSearchSessions } from "./hooks/useSearchSessions";
 import { createNoteAttributes } from "./hooks/useNoteAttributes";
 import { createNoteMutations } from "./hooks/useNoteMutations";
+import { createNoteLinks } from "./hooks/useNoteLinks";
 
 function clampTextNoteFontSize(size: number): number {
   return Math.max(TEXT_NOTE_FONT_SIZE_MIN, Math.min(TEXT_NOTE_FONT_SIZE_MAX, Math.round(size)));
@@ -85,37 +87,15 @@ export default function App(props: { onLogout?: () => void } = {}) {
       onCleanup(() => window.removeEventListener("keydown", close));
     },
   );
-  const [mapTitleCollapsed, setMapTitleCollapsed] = createSignal(false);
-  function mapTitleKey() { return "notes-core.mindmap-title-collapsed." + (selectedId() ?? ""); }
-  createEffect(() => mapTitleKey(), (key) => {
-    try { setMapTitleCollapsed(localStorage.getItem(key) === "true"); } catch { setMapTitleCollapsed(false); }
-  });
-  function toggleMapTitle() {
-    const next = !mapTitleCollapsed();
-    setMapTitleCollapsed(next);
-    try { localStorage.setItem(mapTitleKey(), String(next)); } catch { /* storage unavailable */ }
-  }
-  const [sheetTitleCollapsed, setSheetTitleCollapsed] = createSignal(false);
-  function sheetTitleKey() { return "notes-core.sheet-title-collapsed." + (selectedId() ?? ""); }
-  createEffect(
-    () => sheetTitleKey(),
-    (key) => {
-      try { setSheetTitleCollapsed(localStorage.getItem(key) === "true"); } catch { setSheetTitleCollapsed(false); }
-    },
+  const { collapsed: mapTitleCollapsed, toggle: toggleMapTitle } = createKeyedTitleCollapse(
+    () => "notes-core.mindmap-title-collapsed." + (selectedId() ?? ""),
   );
-  function toggleSheetTitle() {
-    const next = !sheetTitleCollapsed();
-    setSheetTitleCollapsed(next);
-    try { localStorage.setItem(sheetTitleKey(), String(next)); } catch { /* storage unavailable */ }
-  }
-  const [drawingTitleCollapsed, setDrawingTitleCollapsed] = createSignal(
-    (() => { try { return localStorage.getItem("drawing-title-collapsed") === "true"; } catch { return false; } })()
+  const { collapsed: sheetTitleCollapsed, toggle: toggleSheetTitle } = createKeyedTitleCollapse(
+    () => "notes-core.sheet-title-collapsed." + (selectedId() ?? ""),
   );
-  function toggleDrawingTitle() {
-    const next = !drawingTitleCollapsed();
-    setDrawingTitleCollapsed(next);
-    try { localStorage.setItem("drawing-title-collapsed", String(next)); } catch { /* storage unavailable */ }
-  }
+  const { collapsed: drawingTitleCollapsed, toggle: toggleDrawingTitle } = createStaticTitleCollapse(
+    "drawing-title-collapsed",
+  );
   const [message, setMessage] = createSignal("");
   let attachmentInput: HTMLInputElement | undefined;
   let contextAttachmentInput: HTMLInputElement | undefined;
@@ -145,31 +125,12 @@ export default function App(props: { onLogout?: () => void } = {}) {
     attachTreeViewport, handleTreeScroll, expandBranchesForNote, getTreeViewport,
   } = noteTree;
 
-  const [backlinks, setBacklinks] = createSignal<SearchResult[]>([]);
-  const [backlinkError, setBacklinkError] = createSignal("");
-  const [outgoingLinks, setOutgoingLinks] = createSignal<SearchResult[]>([]);
-  const [outgoingLinkError, setOutgoingLinkError] = createSignal("");
+  const {
+    backlinks, setBacklinks, backlinkError, setBacklinkError,
+    outgoingLinks, setOutgoingLinks, outgoingLinkError, setOutgoingLinkError,
+    refreshNoteLinks,
+  } = createNoteLinks(selectedId);
   const [attachmentBusy, setAttachmentBusy] = createSignal(false);
-  let noteLinksRequest = 0;
-
-  function refreshNoteLinks(id: string) {
-    const request = ++noteLinksRequest;
-    void Promise.allSettled([api.backlinks(id), api.links(id)]).then(([backlinksResult, linksResult]) => {
-      if (request !== noteLinksRequest || selectedId() !== id) return;
-      if (backlinksResult.status === "fulfilled") {
-        setBacklinks(backlinksResult.value);
-        setBacklinkError("");
-      } else {
-        setBacklinkError(backlinksResult.reason instanceof Error ? backlinksResult.reason.message : "Falha ao carregar backlinks");
-      }
-      if (linksResult.status === "fulfilled") {
-        setOutgoingLinks(linksResult.value);
-        setOutgoingLinkError("");
-      } else {
-        setOutgoingLinkError(linksResult.reason instanceof Error ? linksResult.reason.message : "Falha ao carregar links de saída");
-      }
-    });
-  }
   const {
     attributes, setAttributes, inheritedAttributes, setInheritedAttributes,
     inheritedAttributeError, setInheritedAttributeError,

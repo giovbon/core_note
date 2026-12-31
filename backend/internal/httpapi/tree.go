@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"database/sql"
 	"net/http"
 )
 
@@ -31,12 +32,6 @@ func (s *Server) tree(w http.ResponseWriter, r *http.Request) {
 		JOIN notes n ON n.id = b.child_id
 		WHERE n.is_deleted = 0 AND b.parent_id IS ?
 	`
-	var total int64
-	if err := s.db.QueryRowContext(r.Context(), countQuery, nullableQueryParent(parentID)).Scan(&total); err != nil {
-		writeError(w, http.StatusInternalServerError, "database_error", "Could not count note tree items")
-		return
-	}
-
 	query := `
 		SELECT b.id, n.id, n.title, n.type, n.updated_at,
 		       EXISTS(
@@ -53,28 +48,29 @@ func (s *Server) tree(w http.ResponseWriter, r *http.Request) {
 		ORDER BY b.position, n.title COLLATE NOCASE
 		LIMIT ? OFFSET ?
 	`
-	rows, err := s.db.QueryContext(r.Context(), query, r.URL.Query().Get("preview") == "1", nullableQueryParent(parentID), page.Limit, page.Offset)
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "database_error", "Could not load note tree")
-		return
-	}
-	defer rows.Close()
-
-	items := make([]TreeItem, 0)
-	for rows.Next() {
-		var item TreeItem
-		var hasChildren, hasAttachments, isCloned int
-		if err := rows.Scan(&item.BranchID, &item.NoteID, &item.Title, &item.Type, &item.UpdatedAt, &hasChildren, &hasAttachments, &isCloned, &item.Preview); err != nil {
-			writeError(w, http.StatusInternalServerError, "database_error", "Could not read note tree")
-			return
-		}
-		item.HasChildren = hasChildren != 0
-		item.HasAttachments = hasAttachments != 0
-		item.IsCloned = isCloned != 0
-		items = append(items, item)
-	}
-	if err := rows.Err(); err != nil {
-		writeError(w, http.StatusInternalServerError, "database_error", "Could not finish reading note tree")
+	parentArg := nullableQueryParent(parentID)
+	items, total, ok := queryPage(w, r, s.db,
+		countQuery, []any{parentArg},
+		query, []any{r.URL.Query().Get("preview") == "1", parentArg, page.Limit, page.Offset},
+		pageQueryMessages{
+			count:  "Could not count note tree items",
+			load:   "Could not load note tree",
+			read:   "Could not read note tree",
+			finish: "Could not finish reading note tree",
+		},
+		func(rows *sql.Rows) (TreeItem, error) {
+			var item TreeItem
+			var hasChildren, hasAttachments, isCloned int
+			if err := rows.Scan(&item.BranchID, &item.NoteID, &item.Title, &item.Type, &item.UpdatedAt, &hasChildren, &hasAttachments, &isCloned, &item.Preview); err != nil {
+				return TreeItem{}, err
+			}
+			item.HasChildren = hasChildren != 0
+			item.HasAttachments = hasAttachments != 0
+			item.IsCloned = isCloned != 0
+			return item, nil
+		},
+	)
+	if !ok {
 		return
 	}
 	writePageHeaders(w, page, total)

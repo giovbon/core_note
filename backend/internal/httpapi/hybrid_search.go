@@ -156,17 +156,16 @@ func (s *Server) hybridSearchCandidatesWithLimit(r *http.Request, parsed parsedS
 	if candidateLimit > hybridMaxCandidateLimit {
 		candidateLimit = hybridMaxCandidateLimit
 	}
-	withPrefix, filterClauses, filterArgs := buildSearchFilterClauses(parsed)
-	match := ftsMatchTerms(parsed.Terms)
+	spec := buildLexicalSearchQuery(parsed)
 
-	textResults, err := s.hybridTextCandidates(r, withPrefix, filterClauses, filterArgs, match, candidateLimit)
+	textResults, err := s.hybridTextCandidates(r, spec, candidateLimit)
 	if err != nil {
 		return nil, err
 	}
 
 	semanticResults := make([]semanticSearchCandidate, 0)
 	if semanticReady {
-		semanticResults, err = s.hybridSemanticCandidates(r, withPrefix, filterClauses, filterArgs, queryVector, settings.HybridSearchSemanticFloorPercent, candidateLimit)
+		semanticResults, err = s.hybridSemanticCandidates(r, spec.withPrefix, spec.filterClauses, spec.filterArgs, queryVector, settings.HybridSearchSemanticFloorPercent, candidateLimit)
 		if err != nil {
 			return nil, err
 		}
@@ -227,25 +226,18 @@ func (s *Server) hybridSearchCandidatesWithLimit(r *http.Request, parsed parsedS
 	return results, nil
 }
 
-func (s *Server) hybridTextCandidates(r *http.Request, withPrefix string, filters []string, filterArgs []any, match string, candidateLimit int) ([]HybridSearchResult, error) {
-	clauses := append([]string{}, filters...)
-	args := append([]any{}, filterArgs...)
-	from := " FROM notes n"
+func (s *Server) hybridTextCandidates(r *http.Request, spec lexicalSearchQuery, candidateLimit int) ([]HybridSearchResult, error) {
 	snippetExpr := "n.content"
 	orderBy := "n.updated_at DESC, n.title COLLATE NOCASE, n.id"
-	if match != "" {
-		from = " FROM notes_fts JOIN notes n ON n.id = notes_fts.note_id"
-		clauses = append(clauses, "notes_fts MATCH ?")
-		args = append(args, match)
+	if spec.match != "" {
 		snippetExpr = "snippet(notes_fts, 2, '<mark>', '</mark>', ' … ', 18)"
 		orderBy = "rank, n.title COLLATE NOCASE, n.id"
 	}
-	rows, err := s.db.QueryContext(r.Context(), withPrefix+`
-		SELECT n.id, n.title, n.type, n.updated_at, `+snippetExpr+from+`
-		WHERE `+strings.Join(clauses, " AND ")+`
+	rows, err := s.db.QueryContext(r.Context(), spec.withPrefix+`
+		SELECT n.id, n.title, n.type, n.updated_at, `+snippetExpr+spec.from+spec.where+`
 		ORDER BY `+orderBy+`
 		LIMIT ?
-	`, append(args, candidateLimit)...)
+	`, append(append([]any{}, spec.args...), candidateLimit)...)
 	if err != nil {
 		return nil, err
 	}
@@ -257,7 +249,7 @@ func (s *Server) hybridTextCandidates(r *http.Request, withPrefix string, filter
 		if err := rows.Scan(&item.NoteID, &item.Title, &item.Type, &item.UpdatedAt, &snippet); err != nil {
 			return nil, err
 		}
-		if match != "" {
+		if spec.match != "" {
 			item.Snippet, item.Highlights = parseMarkedSearchSnippet(snippet)
 		} else {
 			item.Snippet = truncateSearchSnippet(semantic.ExtractNoteBody(item.Type, snippet), 220)

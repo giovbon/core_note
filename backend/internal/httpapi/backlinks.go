@@ -16,10 +16,10 @@ func (s *Server) backlinks(w http.ResponseWriter, r *http.Request) {
 	}
 	const filter = ` FROM notes n WHERE n.is_deleted = 0 AND n.id <> ? AND n.document_json IS NOT NULL
  AND EXISTS (SELECT 1 FROM json_tree(n.document_json) j
- WHERE j.type = 'object' AND json_extract(CASE WHEN j.type = 'object' THEN j.value ELSE '{}' END, '$.type') = 'internalLink'
- AND json_extract(CASE WHEN j.type = 'object' THEN j.value ELSE '{}' END, '$.attrs.noteId') = ?) `
-	var total int64
-	if err := s.db.QueryRowContext(r.Context(), "SELECT COUNT(*)"+filter, id, id).Scan(&total); err != nil {
+ WHERE ` + internalLinkObjectPredicate + `
+ AND ` + internalLinkTargetIDExpr + ` = ?) `
+	total, err := queryCount(r.Context(), s.db, "SELECT COUNT(*)"+filter, id, id)
+	if err != nil {
 		writeError(w, http.StatusInternalServerError, "database_error", "Could not count backlinks")
 		return
 	}

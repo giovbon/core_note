@@ -503,6 +503,87 @@ func (i *Indexer) EmbedTexts(texts []string) ([][]float32, error) {
 	return i.EmbedTextsContext(context.Background(), texts)
 }
 
+// invalidWorkerResponseError marks a structurally invalid worker response so
+// batch indexing can discard the worker while query embeddings only report it.
+type invalidWorkerResponseError struct {
+	err error
+}
+
+func (e *invalidWorkerResponseError) Error() string { return e.err.Error() }
+func (e *invalidWorkerResponseError) Unwrap() error { return e.err }
+
+type workerEmbeddings struct {
+	dimensions int
+	vectors    [][]float32
+}
+
+func parseWorkerResponse(responseBytes []byte, items []workerInput, normalize bool) (workerEmbeddings, error) {
+	var response workerResponse
+	if err := json.Unmarshal(responseBytes, &response); err != nil {
+		return workerEmbeddings{}, &invalidWorkerResponseError{fmt.Errorf("decode embedding worker response: %w", err)}
+	}
+	if response.ModelID != ModelID || response.Dimensions <= 0 {
+		return workerEmbeddings{}, &invalidWorkerResponseError{fmt.Errorf("embedding worker returned incompatible model %q with %d dimensions", response.ModelID, response.Dimensions)}
+	}
+	itemLabel := func(id string) string { return id }
+	itemCountLabel := "texts"
+	if normalize {
+		itemLabel = func(id string) string { return "note " + id }
+		itemCountLabel = "notes"
+	}
+	if len(response.Items) != len(items) {
+		return workerEmbeddings{}, &invalidWorkerResponseError{fmt.Errorf("embedding worker returned %d vectors for %d %s", len(response.Items), len(items), itemCountLabel)}
+	}
+
+	byID := make(map[string][]float32, len(response.Items))
+	for _, item := range response.Items {
+		if len(item.Embedding) != response.Dimensions {
+			return workerEmbeddings{}, &invalidWorkerResponseError{fmt.Errorf("embedding for %s has %d dimensions", itemLabel(item.ID), len(item.Embedding))}
+		}
+		vector := item.Embedding
+		if normalize {
+			normalized, ok := NormalizeVector(item.Embedding)
+			if !ok {
+				return workerEmbeddings{}, &invalidWorkerResponseError{fmt.Errorf("embedding for %s cannot be normalized", itemLabel(item.ID))}
+			}
+			vector = normalized
+		} else {
+			for _, value := range item.Embedding {
+				if math.IsNaN(float64(value)) || math.IsInf(float64(value), 0) {
+					return workerEmbeddings{}, &invalidWorkerResponseError{fmt.Errorf("embedding for %s contains a non-finite value", itemLabel(item.ID))}
+				}
+			}
+		}
+		byID[item.ID] = vector
+	}
+
+	vectors := make([][]float32, len(items))
+	for index, item := range items {
+		vector, ok := byID[item.ID]
+		if !ok {
+			label := item.ID
+			if normalize {
+				label = "note " + item.ID
+			}
+			return workerEmbeddings{}, &invalidWorkerResponseError{fmt.Errorf("embedding worker omitted %s", label)}
+		}
+		vectors[index] = vector
+	}
+	return workerEmbeddings{dimensions: response.Dimensions, vectors: vectors}, nil
+}
+
+func (i *Indexer) requestEmbeddings(ctx context.Context, items []workerInput, normalize bool) (workerEmbeddings, error) {
+	payload, err := json.Marshal(workerRequest{Items: items})
+	if err != nil {
+		return workerEmbeddings{}, fmt.Errorf("encode embedding request: %w", err)
+	}
+	responseBytes, err := i.workerRequestContext(ctx, payload)
+	if err != nil {
+		return workerEmbeddings{}, err
+	}
+	return parseWorkerResponse(responseBytes, items, normalize)
+}
+
 // EmbedTextsContext shares the persistent worker with background indexing
 // while allowing HTTP request cancellation and application shutdown to stop
 // a worker exchange in progress.
@@ -513,53 +594,19 @@ func (i *Indexer) EmbedTextsContext(ctx context.Context, texts []string) ([][]fl
 	if len(texts) == 0 {
 		return [][]float32{}, nil
 	}
-	input := workerRequest{Items: make([]workerInput, 0, len(texts))}
+	items := make([]workerInput, 0, len(texts))
 	for index, text := range texts {
 		text = strings.TrimSpace(text)
 		if text == "" {
 			return nil, fmt.Errorf("embedding text %d is empty", index)
 		}
-		input.Items = append(input.Items, workerInput{ID: fmt.Sprintf("query-%d", index), Text: text})
+		items = append(items, workerInput{ID: fmt.Sprintf("query-%d", index), Text: text})
 	}
-	payload, err := json.Marshal(input)
-	if err != nil {
-		return nil, fmt.Errorf("encode query embedding request: %w", err)
-	}
-	responseBytes, err := i.workerRequestContext(ctx, payload)
+	embeddings, err := i.requestEmbeddings(ctx, items, false)
 	if err != nil {
 		return nil, err
 	}
-	var response workerResponse
-	if err := json.Unmarshal(responseBytes, &response); err != nil {
-		return nil, fmt.Errorf("decode query embedding response: %w", err)
-	}
-	if response.ModelID != ModelID || response.Dimensions <= 0 {
-		return nil, fmt.Errorf("embedding worker returned incompatible model %q with %d dimensions", response.ModelID, response.Dimensions)
-	}
-	if len(response.Items) != len(input.Items) {
-		return nil, fmt.Errorf("embedding worker returned %d vectors for %d texts", len(response.Items), len(input.Items))
-	}
-	byID := make(map[string][]float32, len(response.Items))
-	for _, item := range response.Items {
-		if len(item.Embedding) != response.Dimensions {
-			return nil, fmt.Errorf("embedding for %s has %d dimensions", item.ID, len(item.Embedding))
-		}
-		for _, value := range item.Embedding {
-			if math.IsNaN(float64(value)) || math.IsInf(float64(value), 0) {
-				return nil, fmt.Errorf("embedding for %s contains a non-finite value", item.ID)
-			}
-		}
-		byID[item.ID] = item.Embedding
-	}
-	vectors := make([][]float32, len(input.Items))
-	for index, item := range input.Items {
-		vector, ok := byID[item.ID]
-		if !ok {
-			return nil, fmt.Errorf("embedding worker omitted %s", item.ID)
-		}
-		vectors[index] = vector
-	}
-	return vectors, nil
+	return embeddings.vectors, nil
 }
 
 func (i *Indexer) processBatch(notes []noteSnapshot) error {
@@ -580,46 +627,21 @@ func (i *Indexer) processBatchContext(ctx context.Context, notes []noteSnapshot)
 	embeddingDimensions := 0
 	byID := make(map[string][]float32, len(indexable))
 	if len(indexable) > 0 {
-		input := workerRequest{Items: make([]workerInput, 0, len(indexable))}
+		items := make([]workerInput, 0, len(indexable))
 		for _, note := range indexable {
-			input.Items = append(input.Items, workerInput{ID: note.ID, Text: embeddingText(note)})
+			items = append(items, workerInput{ID: note.ID, Text: embeddingText(note)})
 		}
-		payload, err := json.Marshal(input)
+		embeddings, err := i.requestEmbeddings(ctx, items, true)
 		if err != nil {
-			return fmt.Errorf("encode worker request: %w", err)
-		}
-
-		responseBytes, err := i.workerRequestContext(ctx, payload)
-		if err != nil {
+			var invalidResponse *invalidWorkerResponseError
+			if errors.As(err, &invalidResponse) {
+				i.disposeWorker()
+			}
 			return err
 		}
-
-		var response workerResponse
-		if err := json.Unmarshal(responseBytes, &response); err != nil {
-			i.disposeWorker()
-			return fmt.Errorf("decode embedding worker response: %w", err)
-		}
-		if response.ModelID != ModelID || response.Dimensions <= 0 {
-			i.disposeWorker()
-			return fmt.Errorf("embedding worker returned incompatible model %q with %d dimensions", response.ModelID, response.Dimensions)
-		}
-		embeddingDimensions = response.Dimensions
-		if len(response.Items) != len(indexable) {
-			i.disposeWorker()
-			return fmt.Errorf("embedding worker returned %d vectors for %d notes", len(response.Items), len(indexable))
-		}
-
-		for _, item := range response.Items {
-			if len(item.Embedding) != response.Dimensions {
-				i.disposeWorker()
-				return fmt.Errorf("embedding for note %s has %d dimensions", item.ID, len(item.Embedding))
-			}
-			normalized, ok := NormalizeVector(item.Embedding)
-			if !ok {
-				i.disposeWorker()
-				return fmt.Errorf("embedding for note %s cannot be normalized", item.ID)
-			}
-			byID[item.ID] = normalized
+		embeddingDimensions = embeddings.dimensions
+		for index, note := range indexable {
+			byID[note.ID] = embeddings.vectors[index]
 		}
 	}
 

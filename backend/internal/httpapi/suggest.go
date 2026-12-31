@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"database/sql"
 	"net/http"
 	"strings"
 )
@@ -31,16 +32,11 @@ func (s *Server) suggestNotes(w http.ResponseWriter, r *http.Request) {
 	contains := "%" + escaped + "%"
 	prefix := escaped + "%"
 
-	var total int64
-	if err := s.db.QueryRowContext(r.Context(), `
+	countQuery := `
 		SELECT COUNT(*) FROM notes
 		WHERE is_deleted = 0 AND LOWER(title) LIKE ? ESCAPE '\'
-	`, contains).Scan(&total); err != nil {
-		writeError(w, http.StatusInternalServerError, "database_error", "Could not count note suggestions")
-		return
-	}
-
-	rows, err := s.db.QueryContext(r.Context(), `
+	`
+	listQuery := `
 		SELECT id, title, type FROM notes
 		WHERE is_deleted = 0 AND LOWER(title) LIKE ? ESCAPE '\'
 		ORDER BY
@@ -49,23 +45,23 @@ func (s *Server) suggestNotes(w http.ResponseWriter, r *http.Request) {
 			LOWER(title) COLLATE NOCASE,
 			updated_at DESC
 		LIMIT ? OFFSET ?
-	`, contains, prefix, page.Limit, page.Offset)
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "database_error", "Could not load note suggestions")
-		return
-	}
-	defer rows.Close()
-	items := make([]NoteSuggestion, 0)
-	for rows.Next() {
-		var item NoteSuggestion
-		if err := rows.Scan(&item.NoteID, &item.Title, &item.Type); err != nil {
-			writeError(w, http.StatusInternalServerError, "database_error", "Could not read note suggestions")
-			return
-		}
-		items = append(items, item)
-	}
-	if err := rows.Err(); err != nil {
-		writeError(w, http.StatusInternalServerError, "database_error", "Could not finish note suggestions")
+	`
+	items, total, ok := queryPage(w, r, s.db,
+		countQuery, []any{contains},
+		listQuery, []any{contains, prefix, page.Limit, page.Offset},
+		pageQueryMessages{
+			count:  "Could not count note suggestions",
+			load:   "Could not load note suggestions",
+			read:   "Could not read note suggestions",
+			finish: "Could not finish note suggestions",
+		},
+		func(rows *sql.Rows) (NoteSuggestion, error) {
+			var item NoteSuggestion
+			err := rows.Scan(&item.NoteID, &item.Title, &item.Type)
+			return item, err
+		},
+	)
+	if !ok {
 		return
 	}
 	writePageHeaders(w, page, total)

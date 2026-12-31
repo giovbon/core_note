@@ -234,27 +234,46 @@ async function responseError(response: Response): Promise<APIError> {
   return new APIError(detail, response.status, code, requestId);
 }
 
+async function fetchAPI(path: string, init?: RequestInit): Promise<Response> {
+  const response = await fetch(path, { credentials: "same-origin", ...init });
+  notifyUnauthorized(response, path);
+  if (!response.ok) throw await responseError(response);
+  return response;
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(path, {
-    credentials: "same-origin",
+  const response = await fetchAPI(path, {
     ...init,
     headers: {
       "Content-Type": "application/json",
       ...init?.headers,
     },
   });
-
-  notifyUnauthorized(response, path);
-  if (!response.ok) throw await responseError(response);
   if (response.status === 204) return undefined as T;
   return (await response.json()) as T;
 }
 
 async function requestForm<T>(path: string, form: FormData): Promise<T> {
-  const response = await fetch(path, { method: "POST", body: form, credentials: "same-origin" });
-  notifyUnauthorized(response, path);
-  if (!response.ok) throw await responseError(response);
+  const response = await fetchAPI(path, { method: "POST", body: form });
   return (await response.json()) as T;
+}
+
+interface Page<T> {
+  items: T[];
+  total: number;
+  hasMore: boolean;
+}
+
+async function requestPage<T>(path: string): Promise<Page<T>> {
+  const response = await fetchAPI(path, { headers: { "Content-Type": "application/json" } });
+  const items = (await response.json()) as T[];
+  const rawTotal = response.headers.get("X-Total-Count");
+  const totalHeader = rawTotal === null ? Number.NaN : Number(rawTotal);
+  return {
+    items,
+    total: Number.isFinite(totalHeader) && totalHeader >= 0 ? totalHeader : items.length,
+    hasMore: response.headers.get("X-Has-More") === "true",
+  };
 }
 
 // Collection endpoints are consumed page by page so every HTTP response stays
@@ -266,16 +285,9 @@ async function requestAll<T>(path: string): Promise<T[]> {
 
   while (true) {
     const separator = path.includes("?") ? "&" : "?";
-    const response = await fetch(
-      `${path}${separator}limit=${pageSize}&offset=${offset}`,
-      { headers: { "Content-Type": "application/json" }, credentials: "same-origin" },
-    );
-    notifyUnauthorized(response, path);
-    if (!response.ok) throw await responseError(response);
-
-    const page = (await response.json()) as T[];
-    items.push(...page);
-    if (response.headers.get("X-Has-More") !== "true" || page.length === 0) break;
+    const page = await requestPage<T>(`${path}${separator}limit=${pageSize}&offset=${offset}`);
+    items.push(...page.items);
+    if (!page.hasMore || page.items.length === 0) break;
     offset += pageSize;
   }
   return items;
@@ -306,22 +318,7 @@ export const api = {
     params.set("limit", String(limit));
     params.set("offset", String(offset));
     if (preview) params.set("preview", "1");
-
-    const response = await fetch(`/api/tree?${params.toString()}`, {
-      headers: { "Content-Type": "application/json" },
-      credentials: "same-origin",
-    });
-    notifyUnauthorized(response, "/api/tree");
-    if (!response.ok) throw await responseError(response);
-
-    const items = (await response.json()) as TreeItem[];
-    const rawTotal = response.headers.get("X-Total-Count");
-    const totalHeader = rawTotal === null ? Number.NaN : Number(rawTotal);
-    return {
-      items,
-      total: Number.isFinite(totalHeader) && totalHeader >= 0 ? totalHeader : items.length,
-      hasMore: response.headers.get("X-Has-More") === "true",
-    };
+    return requestPage<TreeItem>(`/api/tree?${params.toString()}`);
   },
   tree(parentId?: string): Promise<TreeItem[]> {
     const params = new URLSearchParams();
@@ -377,22 +374,7 @@ export const api = {
     if (parentId) params.set("parentId", parentId);
     params.set("limit", String(limit));
     params.set("offset", String(offset));
-
-    const response = await fetch(`/api/limbo?${params.toString()}`, {
-      headers: { "Content-Type": "application/json" },
-      credentials: "same-origin",
-    });
-    notifyUnauthorized(response, "/api/limbo");
-    if (!response.ok) throw await responseError(response);
-
-    const items = (await response.json()) as TreeItem[];
-    const rawTotal = response.headers.get("X-Total-Count");
-    const totalHeader = rawTotal === null ? Number.NaN : Number(rawTotal);
-    return {
-      items,
-      total: Number.isFinite(totalHeader) && totalHeader >= 0 ? totalHeader : items.length,
-      hasMore: response.headers.get("X-Has-More") === "true",
-    };
+    return requestPage<TreeItem>(`/api/limbo?${params.toString()}`);
   },
   limbo(parentId?: string): Promise<TreeItem[]> {
     const params = new URLSearchParams();

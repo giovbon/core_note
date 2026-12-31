@@ -72,6 +72,17 @@ func TestFakeEmbeddingWorkerProcess(t *testing.T) {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(2)
 		}
+		if os.Getenv("FAKE_WORKER_INVALID_RESPONSE") == "1" {
+			if err := json.NewEncoder(writer).Encode(workerResponse{ModelID: "incompatible", Dimensions: testEmbeddingDimensions}); err != nil {
+				fmt.Fprintln(os.Stderr, err)
+				os.Exit(2)
+			}
+			if err := writer.Flush(); err != nil {
+				fmt.Fprintln(os.Stderr, err)
+				os.Exit(2)
+			}
+			continue
+		}
 		response := workerResponse{ModelID: ModelID, Dimensions: testEmbeddingDimensions}
 		response.Items = make([]workerOutput, 0, len(request.Items))
 		for _, item := range request.Items {
@@ -304,6 +315,35 @@ func TestWorkerProcessTimeoutKillsAndResetsWorker(t *testing.T) {
 	}
 	if count != 0 {
 		t.Fatalf("stored embeddings after timeout = %d, want 0", count)
+	}
+}
+
+func TestInvalidWorkerResponseKeepsQueryWorkerAndDisposesBatchWorker(t *testing.T) {
+	db := openIndexerTestDB(t)
+	note := noteSnapshot{ID: "note-a", Title: "Nota A", Type: "text", Content: "corpo", UpdatedAt: "2025-01-01"}
+	insertIndexerNote(t, db, note)
+
+	indexer := &Indexer{
+		db: db,
+		workerPath: fakeWorkerScript(t, map[string]string{
+			"FAKE_WORKER_INVALID_RESPONSE": "1",
+		}),
+		requestTimeout: 5 * time.Second,
+	}
+	t.Cleanup(indexer.disposeWorker)
+
+	if _, err := indexer.EmbedTextsContext(context.Background(), []string{"consulta"}); err == nil || !strings.Contains(err.Error(), "incompatible model") {
+		t.Fatalf("EmbedTextsContext error = %v, want incompatible model", err)
+	}
+	if indexer.worker == nil {
+		t.Fatal("query embedding should keep the worker attached after an invalid response")
+	}
+
+	if err := indexer.processBatch([]noteSnapshot{note}); err == nil || !strings.Contains(err.Error(), "incompatible model") {
+		t.Fatalf("processBatch error = %v, want incompatible model", err)
+	}
+	if indexer.worker != nil {
+		t.Fatal("batch indexing should dispose the worker after an invalid response")
 	}
 }
 

@@ -194,6 +194,121 @@ func (s *Server) createNote(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, note)
 }
 
+type noteUpdateHTTPError struct {
+	status  int
+	code    string
+	message string
+}
+
+func (e *noteUpdateHTTPError) Error() string {
+	return e.message
+}
+
+type noteUpdateAttempt struct {
+	retry         bool
+	linkedNoteIDs []string
+}
+
+// updateNoteAttempt runs one optimistic update attempt with a transaction
+// scoped to the call. The caller may retry when retry is true because another
+// writer changed the note between the version read and the conditional UPDATE.
+func (s *Server) updateNoteAttempt(
+	ctx context.Context,
+	id string,
+	hasExpected bool,
+	expectedTime time.Time,
+	expectedRaw string,
+	sets []string,
+	args []any,
+	updatedTitle string,
+	hasTitle bool,
+	refreshSearch bool,
+) (noteUpdateAttempt, error) {
+	var storedUpdatedAt string
+	if err := s.db.QueryRowContext(ctx, `SELECT updated_at FROM notes WHERE id = ? AND is_deleted = 0`, id).Scan(&storedUpdatedAt); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return noteUpdateAttempt{}, &noteUpdateHTTPError{http.StatusNotFound, "note_not_found", "Note not found"}
+		}
+		return noteUpdateAttempt{}, &noteUpdateHTTPError{http.StatusInternalServerError, "database_error", "Could not load note version"}
+	}
+	storedTime, storedTimeErr := time.Parse(time.RFC3339Nano, storedUpdatedAt)
+	if hasExpected {
+		matches := storedTimeErr == nil && storedTime.Equal(expectedTime)
+		if storedTimeErr != nil {
+			matches = storedUpdatedAt == expectedRaw
+		}
+		if !matches {
+			return noteUpdateAttempt{}, &noteUpdateHTTPError{http.StatusConflict, "note_conflict", "A nota foi alterada em outro lugar. Recarregue a versão mais recente antes de salvar."}
+		}
+	}
+
+	updatedAt := time.Now().UTC()
+	if storedTimeErr == nil && !updatedAt.After(storedTime) {
+		updatedAt = storedTime.Add(time.Nanosecond)
+	}
+	if hasExpected && !updatedAt.After(expectedTime) {
+		updatedAt = expectedTime.Add(time.Nanosecond)
+	}
+
+	updateSets := append(append([]string(nil), sets...), "updated_at = ?")
+	updateArgs := append(append([]any(nil), args...), updatedAt.Format(time.RFC3339Nano), id, storedUpdatedAt)
+	query := "UPDATE notes SET " + strings.Join(updateSets, ", ") + " WHERE id = ? AND is_deleted = 0 AND updated_at = ?"
+
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return noteUpdateAttempt{}, &noteUpdateHTTPError{http.StatusInternalServerError, "database_error", "Could not start note update transaction"}
+	}
+	defer tx.Rollback()
+
+	result, err := tx.ExecContext(ctx, query, updateArgs...)
+	if err != nil {
+		return noteUpdateAttempt{}, &noteUpdateHTTPError{http.StatusInternalServerError, "database_error", "Could not update note"}
+	}
+	rows, err := result.RowsAffected()
+	if err != nil {
+		return noteUpdateAttempt{}, &noteUpdateHTTPError{http.StatusInternalServerError, "database_error", "Could not verify note update"}
+	}
+	if rows == 0 {
+		if hasExpected {
+			var exists int
+			err := tx.QueryRowContext(ctx, "SELECT 1 FROM notes WHERE id = ? AND is_deleted = 0", id).Scan(&exists)
+			if errors.Is(err, sql.ErrNoRows) {
+				return noteUpdateAttempt{}, &noteUpdateHTTPError{http.StatusNotFound, "note_not_found", "Note not found"}
+			}
+			if err != nil {
+				return noteUpdateAttempt{}, &noteUpdateHTTPError{http.StatusInternalServerError, "database_error", "Could not verify note version"}
+			}
+			return noteUpdateAttempt{}, &noteUpdateHTTPError{http.StatusConflict, "note_conflict", "A nota foi alterada em outro lugar. Recarregue a versão mais recente antes de salvar."}
+		}
+		// Another writer changed or removed the note between the version
+		// read and this update. Retry so updated_at stays monotonic even
+		// for updates without an explicit version token.
+		return noteUpdateAttempt{retry: true}, nil
+	}
+	if refreshSearch {
+		var noteType, noteContent string
+		if err := tx.QueryRowContext(ctx, `SELECT type, content FROM notes WHERE id = ?`, id).Scan(&noteType, &noteContent); err != nil {
+			return noteUpdateAttempt{}, &noteUpdateHTTPError{http.StatusInternalServerError, "database_error", "Could not refresh note search text"}
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE notes SET search_content = ? WHERE id = ?`,
+			notetext.Extract(noteType, noteContent), id); err != nil {
+			return noteUpdateAttempt{}, &noteUpdateHTTPError{http.StatusInternalServerError, "database_error", "Could not refresh note search text"}
+		}
+	}
+	var linkedNoteIDs []string
+	if hasTitle {
+		var linkErr error
+		linkedNoteIDs, linkErr = s.updateLinksToNote(ctx, tx, id, updatedTitle)
+		if linkErr != nil {
+			return noteUpdateAttempt{}, &noteUpdateHTTPError{http.StatusInternalServerError, "database_error", "Could not update links to the renamed note"}
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return noteUpdateAttempt{}, &noteUpdateHTTPError{http.StatusInternalServerError, "database_error", "Could not save note update"}
+	}
+	return noteUpdateAttempt{linkedNoteIDs: linkedNoteIDs}, nil
+}
+
 func (s *Server) updateNote(w http.ResponseWriter, r *http.Request) {
 	var req updateNoteRequest
 	if !decodeJSON(w, r, &req) {
@@ -263,105 +378,27 @@ func (s *Server) updateNote(w http.ResponseWriter, r *http.Request) {
 		}
 		expectedTime = previous
 	}
+	refreshSearch := req.Type != nil || len(req.Document) > 0 || req.Content != nil
 
 	const maxUpdateAttempts = 5
 	for attempt := 0; attempt < maxUpdateAttempts; attempt++ {
-		var storedUpdatedAt string
-		if err := s.db.QueryRowContext(r.Context(), `SELECT updated_at FROM notes WHERE id = ? AND is_deleted = 0`, id).Scan(&storedUpdatedAt); err != nil {
-			if errors.Is(err, sql.ErrNoRows) {
-				writeError(w, http.StatusNotFound, "note_not_found", "Note not found")
+		result, err := s.updateNoteAttempt(
+			r.Context(), id, hasExpected, expectedTime, expectedRaw,
+			sets, args, updatedTitle, hasTitle, refreshSearch,
+		)
+		if err != nil {
+			if updateErr, ok := err.(*noteUpdateHTTPError); ok {
+				writeError(w, updateErr.status, updateErr.code, updateErr.message)
 			} else {
-				writeError(w, http.StatusInternalServerError, "database_error", "Could not load note version")
+				writeError(w, http.StatusInternalServerError, "database_error", "Could not update note")
 			}
 			return
 		}
-		storedTime, storedTimeErr := time.Parse(time.RFC3339Nano, storedUpdatedAt)
-		if hasExpected {
-			matches := storedTimeErr == nil && storedTime.Equal(expectedTime)
-			if storedTimeErr != nil {
-				matches = storedUpdatedAt == expectedRaw
-			}
-			if !matches {
-				writeError(w, http.StatusConflict, "note_conflict", "A nota foi alterada em outro lugar. Recarregue a versão mais recente antes de salvar.")
-				return
-			}
-		}
-
-		updatedAt := time.Now().UTC()
-		if storedTimeErr == nil && !updatedAt.After(storedTime) {
-			updatedAt = storedTime.Add(time.Nanosecond)
-		}
-		if hasExpected && !updatedAt.After(expectedTime) {
-			updatedAt = expectedTime.Add(time.Nanosecond)
-		}
-
-		updateSets := append(append([]string(nil), sets...), "updated_at = ?")
-		updateArgs := append(append([]any(nil), args...), updatedAt.Format(time.RFC3339Nano), id, storedUpdatedAt)
-		query := "UPDATE notes SET " + strings.Join(updateSets, ", ") + " WHERE id = ? AND is_deleted = 0 AND updated_at = ?"
-
-		tx, err := s.db.BeginTx(r.Context(), nil)
-		if err != nil {
-			writeError(w, http.StatusInternalServerError, "database_error", "Could not start note update transaction")
-			return
-		}
-		defer tx.Rollback()
-
-		result, err := tx.ExecContext(r.Context(), query, updateArgs...)
-		if err != nil {
-			writeError(w, http.StatusInternalServerError, "database_error", "Could not update note")
-			return
-		}
-		rows, err := result.RowsAffected()
-		if err != nil {
-			writeError(w, http.StatusInternalServerError, "database_error", "Could not verify note update")
-			return
-		}
-		if rows == 0 {
-			if hasExpected {
-				var exists int
-				err := tx.QueryRowContext(r.Context(), "SELECT 1 FROM notes WHERE id = ? AND is_deleted = 0", id).Scan(&exists)
-				if errors.Is(err, sql.ErrNoRows) {
-					writeError(w, http.StatusNotFound, "note_not_found", "Note not found")
-				} else if err != nil {
-					writeError(w, http.StatusInternalServerError, "database_error", "Could not verify note version")
-				} else {
-					writeError(w, http.StatusConflict, "note_conflict", "A nota foi alterada em outro lugar. Recarregue a versão mais recente antes de salvar.")
-				}
-				return
-			}
-			// Another writer changed or removed the note between the version
-			// read and this update. Retry so updated_at stays monotonic even
-			// for updates without an explicit version token.
-			_ = tx.Rollback()
+		if result.retry {
 			continue
 		}
-		if req.Type != nil || len(req.Document) > 0 || req.Content != nil {
-			var noteType, noteContent string
-			if err := tx.QueryRowContext(r.Context(), `SELECT type, content FROM notes WHERE id = ?`, id).Scan(&noteType, &noteContent); err != nil {
-				writeError(w, http.StatusInternalServerError, "database_error", "Could not refresh note search text")
-				return
-			}
-			if _, err := tx.ExecContext(r.Context(), `UPDATE notes SET search_content = ? WHERE id = ?`,
-				notetext.Extract(noteType, noteContent), id); err != nil {
-				writeError(w, http.StatusInternalServerError, "database_error", "Could not refresh note search text")
-				return
-			}
-		}
-		var linkedNoteIDs []string
-		if hasTitle {
-			var linkErr error
-			linkedNoteIDs, linkErr = s.updateLinksToNote(r.Context(), tx, id, updatedTitle)
-			if linkErr != nil {
-				writeError(w, http.StatusInternalServerError, "database_error", "Could not update links to the renamed note")
-				return
-			}
-		}
-		if err := tx.Commit(); err != nil {
-			writeError(w, http.StatusInternalServerError, "database_error", "Could not save note update")
-			return
-		}
 		s.indexer.WakeNote(id)
-		for _, linkedNoteID := range linkedNoteIDs {
+		for _, linkedNoteID := range result.linkedNoteIDs {
 			s.indexer.WakeNote(linkedNoteID)
 		}
 		s.getNote(w, r)

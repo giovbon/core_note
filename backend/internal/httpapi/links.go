@@ -12,6 +12,12 @@ import (
 	"example.com/notes-core/backend/internal/notetext"
 )
 
+const (
+	jsonTreeObjectValue         = `CASE WHEN j.type = 'object' THEN j.value ELSE '{}' END`
+	internalLinkObjectPredicate = `j.type = 'object' AND json_extract(` + jsonTreeObjectValue + `, '$.type') = 'internalLink'`
+	internalLinkTargetIDExpr    = `json_extract(` + jsonTreeObjectValue + `, '$.attrs.noteId')`
+)
+
 // updateLinksToNote rewrites the visible text of every internalLink mark that
 // points to noteID, so links stored in other documents follow title changes.
 func (s *Server) updateLinksToNote(ctx context.Context, tx *sql.Tx, noteID, title string) ([]string, error) {
@@ -20,9 +26,8 @@ func (s *Server) updateLinksToNote(ctx context.Context, tx *sql.Tx, noteID, titl
 		WHERE document_json IS NOT NULL
 		AND EXISTS (
 			SELECT 1 FROM json_tree(notes.document_json) j
-			WHERE j.type = 'object'
-			AND json_extract(CASE WHEN j.type = 'object' THEN j.value ELSE '{}' END, '$.type') = 'internalLink'
-			AND json_extract(CASE WHEN j.type = 'object' THEN j.value ELSE '{}' END, '$.attrs.noteId') = ?
+			WHERE `+internalLinkObjectPredicate+`
+			AND `+internalLinkTargetIDExpr+` = ?
 		)
 	`, noteID)
 	if err != nil {
@@ -177,11 +182,10 @@ func (s *Server) outgoingLinks(w http.ResponseWriter, r *http.Request) {
 	}
 
 	const cte = `WITH targets(note_id) AS (
-		SELECT DISTINCT json_extract(CASE WHEN j.type = 'object' THEN j.value ELSE '{}' END, '$.attrs.noteId')
+		SELECT DISTINCT ` + internalLinkTargetIDExpr + `
 		FROM notes src, json_tree(src.document_json) j
 		WHERE src.id = ? AND src.document_json IS NOT NULL
-		  AND j.type = 'object'
-		  AND json_extract(CASE WHEN j.type = 'object' THEN j.value ELSE '{}' END, '$.type') = 'internalLink'
+		  AND ` + internalLinkObjectPredicate + `
 	) `
 	const from = ` FROM targets t JOIN notes n ON n.id = t.note_id AND n.is_deleted = 0 `
 

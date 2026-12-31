@@ -52,8 +52,8 @@ func (s *Server) listAttributes(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	noteID := r.PathValue("id")
-	var total int64
-	if err := s.db.QueryRowContext(r.Context(), `SELECT COUNT(*) FROM attributes WHERE note_id = ?`, noteID).Scan(&total); err != nil {
+	total, err := queryCount(r.Context(), s.db, `SELECT COUNT(*) FROM attributes WHERE note_id = ?`, noteID)
+	if err != nil {
 		writeError(w, http.StatusInternalServerError, "database_error", "Could not count attributes")
 		return
 	}
@@ -129,8 +129,8 @@ func (s *Server) listInheritedAttributes(w http.ResponseWriter, r *http.Request)
 		JOIN notes source ON source.id = a.note_id AND source.is_deleted = 0
 		WHERE a.is_inheritable = 1
 	`
-	var total int64
-	if err := s.db.QueryRowContext(r.Context(), countQuery, noteID).Scan(&total); err != nil {
+	total, err := queryCount(r.Context(), s.db, countQuery, noteID)
+	if err != nil {
 		writeError(w, http.StatusInternalServerError, "database_error", "Could not count inherited attributes")
 		return
 	}

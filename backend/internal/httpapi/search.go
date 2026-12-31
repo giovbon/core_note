@@ -182,6 +182,38 @@ func buildSearchFilterClauses(parsed parsedSearchQuery) (string, []string, []any
 	return prefix, clauses, args
 }
 
+type lexicalSearchQuery struct {
+	withPrefix    string
+	filterClauses []string
+	filterArgs    []any
+	match         string
+	from          string
+	where         string
+	args          []any
+}
+
+// buildLexicalSearchQuery assembles the FROM/WHERE/args shared by plain and
+// hybrid lexical search. Ranking and snippet differences remain with each
+// endpoint so their established output stays unchanged.
+func buildLexicalSearchQuery(parsed parsedSearchQuery) lexicalSearchQuery {
+	match := ftsMatchTerms(parsed.Terms)
+	withPrefix, filterClauses, filterArgs := buildSearchFilterClauses(parsed)
+	clauses := make([]string, 0, 1+len(filterClauses))
+	args := make([]any, 0, 1+len(filterArgs))
+	from := " FROM notes n"
+	if match != "" {
+		from = " FROM notes_fts JOIN notes n ON n.id = notes_fts.note_id"
+		clauses = append(clauses, "notes_fts MATCH ?")
+		args = append(args, match)
+	}
+	clauses = append(clauses, filterClauses...)
+	args = append(args, filterArgs...)
+	return lexicalSearchQuery{
+		withPrefix: withPrefix, filterClauses: filterClauses, filterArgs: filterArgs,
+		match: match, from: from, where: " WHERE " + strings.Join(clauses, " AND "), args: args,
+	}
+}
+
 func (s *Server) search(w http.ResponseWriter, r *http.Request) {
 	page, err := parsePagination(r, searchPageSize)
 	if err != nil {
@@ -204,22 +236,9 @@ func (s *Server) search(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	match := ftsMatchTerms(parsed.Terms)
-	withPrefix, filterClauses, filterArgs := buildSearchFilterClauses(parsed)
-	clauses := make([]string, 0, 1+len(filterClauses))
-	args := make([]any, 0, 1+len(filterArgs))
-	from := " FROM notes n"
-	if match != "" {
-		from = " FROM notes_fts JOIN notes n ON n.id = notes_fts.note_id"
-		clauses = append(clauses, "notes_fts MATCH ?")
-		args = append(args, match)
-	}
-	clauses = append(clauses, filterClauses...)
-	args = append(args, filterArgs...)
-	where := " WHERE " + strings.Join(clauses, " AND ")
-
+	spec := buildLexicalSearchQuery(parsed)
 	var total int64
-	if err := s.db.QueryRowContext(r.Context(), withPrefix+"SELECT COUNT(*)"+from+where, args...).Scan(&total); err != nil {
+	if err := s.db.QueryRowContext(r.Context(), spec.withPrefix+"SELECT COUNT(*)"+spec.from+spec.where, spec.args...).Scan(&total); err != nil {
 		slog.Error("search count failed", "error", err)
 		writeError(w, http.StatusInternalServerError, "database_error", "Could not execute search")
 		return
@@ -227,13 +246,13 @@ func (s *Server) search(w http.ResponseWriter, r *http.Request) {
 
 	snippetExpr := "CASE WHEN n.type IN ('text', 'code') THEN substr(n.content, 1, 200) ELSE substr(COALESCE(n.search_content, ''), 1, 200) END"
 	orderBy := "n.updated_at DESC, n.title COLLATE NOCASE, n.id"
-	if match != "" {
+	if spec.match != "" {
 		snippetExpr = "snippet(notes_fts, 2, '<mark>', '</mark>', ' … ', 16)"
 		orderBy = "rank, n.title COLLATE NOCASE, n.id"
 	}
-	resultArgs := append(append([]any{}, args...), page.Limit, page.Offset)
-	rows, err := s.db.QueryContext(r.Context(), withPrefix+`
-		SELECT n.id, n.title, n.type, n.updated_at, `+snippetExpr+from+where+`
+	resultArgs := append(append([]any{}, spec.args...), page.Limit, page.Offset)
+	rows, err := s.db.QueryContext(r.Context(), spec.withPrefix+`
+		SELECT n.id, n.title, n.type, n.updated_at, `+snippetExpr+spec.from+spec.where+`
 		ORDER BY `+orderBy+`
 		LIMIT ? OFFSET ?
 	`, resultArgs...)

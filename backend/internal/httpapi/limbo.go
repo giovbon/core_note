@@ -41,12 +41,6 @@ func (s *Server) limboTree(w http.ResponseWriter, r *http.Request) {
 		args = append(args, parentID)
 	}
 
-	var total int64
-	if err := s.db.QueryRowContext(r.Context(), `SELECT COUNT(*)`+from+condition, args...).Scan(&total); err != nil {
-		writeError(w, http.StatusInternalServerError, "database_error", "Could not count Limbo notes")
-		return
-	}
-
 	query := `
 		SELECT b.id, n.id, n.title, n.type, n.updated_at, COALESCE(n.deleted_at, n.updated_at),
 		       EXISTS(
@@ -62,31 +56,31 @@ func (s *Server) limboTree(w http.ResponseWriter, r *http.Request) {
 	queryArgs = append(queryArgs, r.URL.Query().Get("preview") == "1")
 	queryArgs = append(queryArgs, args...)
 	queryArgs = append(queryArgs, page.Limit, page.Offset)
-	rows, err := s.db.QueryContext(r.Context(), query, queryArgs...)
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "database_error", "Could not load Limbo tree")
-		return
-	}
-	defer rows.Close()
-
-	items := make([]TreeItem, 0)
-	for rows.Next() {
-		var item TreeItem
-		var hasChildren, hasAttachments, isCloned int
-		if err := rows.Scan(
-			&item.BranchID, &item.NoteID, &item.Title, &item.Type, &item.UpdatedAt, &item.DeletedAt,
-			&hasChildren, &hasAttachments, &isCloned, &item.Preview,
-		); err != nil {
-			writeError(w, http.StatusInternalServerError, "database_error", "Could not read Limbo tree")
-			return
-		}
-		item.HasChildren = hasChildren != 0
-		item.HasAttachments = hasAttachments != 0
-		item.IsCloned = isCloned != 0
-		items = append(items, item)
-	}
-	if err := rows.Err(); err != nil {
-		writeError(w, http.StatusInternalServerError, "database_error", "Could not finish reading Limbo tree")
+	items, total, ok := queryPage(w, r, s.db,
+		`SELECT COUNT(*)`+from+condition, args,
+		query, queryArgs,
+		pageQueryMessages{
+			count:  "Could not count Limbo notes",
+			load:   "Could not load Limbo tree",
+			read:   "Could not read Limbo tree",
+			finish: "Could not finish reading Limbo tree",
+		},
+		func(rows *sql.Rows) (TreeItem, error) {
+			var item TreeItem
+			var hasChildren, hasAttachments, isCloned int
+			if err := rows.Scan(
+				&item.BranchID, &item.NoteID, &item.Title, &item.Type, &item.UpdatedAt, &item.DeletedAt,
+				&hasChildren, &hasAttachments, &isCloned, &item.Preview,
+			); err != nil {
+				return TreeItem{}, err
+			}
+			item.HasChildren = hasChildren != 0
+			item.HasAttachments = hasAttachments != 0
+			item.IsCloned = isCloned != 0
+			return item, nil
+		},
+	)
+	if !ok {
 		return
 	}
 	writePageHeaders(w, page, total)

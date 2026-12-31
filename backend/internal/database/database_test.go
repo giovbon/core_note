@@ -46,6 +46,116 @@ func TestOpenAppliesSchemaAndFTSTriggers(t *testing.T) {
 	}
 }
 
+func TestNotesFTSTriggersMatchCanonicalSearchDocument(t *testing.T) {
+	db, err := Open(filepath.Join(t.TempDir(), "fts-trigger-parity.db"))
+	if err != nil {
+		t.Fatalf("Open() error = %v", err)
+	}
+	defer db.Close()
+	ctx := context.Background()
+
+	canonical := func(noteID string) string {
+		t.Helper()
+		var content string
+		if err := db.QueryRowContext(ctx, `
+			SELECT trim(
+				(CASE
+					WHEN n.type IN ('text', 'code') THEN n.content
+					ELSE COALESCE(n.search_content, '')
+				END)
+				|| char(10)
+				|| COALESCE((
+					SELECT group_concat(a.file_name, char(10))
+					FROM note_attachments a
+					WHERE a.note_id = n.id AND a.is_inline = 0
+				), '')
+			)
+			FROM notes n
+			WHERE n.id = ?
+		`, noteID).Scan(&content); err != nil {
+			t.Fatalf("canonical FTS document for %s: %v", noteID, err)
+		}
+		return content
+	}
+	assertSynced := func(stage, noteID string) {
+		t.Helper()
+		var indexed string
+		if err := db.QueryRowContext(ctx, `SELECT content FROM notes_fts WHERE note_id = ?`, noteID).Scan(&indexed); err != nil {
+			t.Fatalf("%s: read FTS row for %s: %v", stage, noteID, err)
+		}
+		if want := canonical(noteID); indexed != want {
+			t.Fatalf("%s: FTS content for %s = %q, want %q", stage, noteID, indexed, want)
+		}
+	}
+
+	if _, err := db.ExecContext(ctx, `
+		INSERT INTO notes(id, title, type, mime, content, search_content, created_at, updated_at)
+		VALUES
+			('note-1', 'Primeira', 'text', 'text/plain', 'corpo um', '', 'now', 'now'),
+			('note-2', 'Segunda', 'drawing', 'application/json', '{"elements":[]}', 'desenho extraido', 'now', 'now')
+	`); err != nil {
+		t.Fatalf("insert notes: %v", err)
+	}
+	assertSynced("insert note", "note-1")
+	assertSynced("insert drawing", "note-2")
+
+	blobSHA := "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	if _, err := db.ExecContext(ctx, `
+		INSERT INTO blobs(sha256, size, media_type, created_at)
+		VALUES(?, 1, 'application/pdf', 'now')
+	`, blobSHA); err != nil {
+		t.Fatalf("insert blob: %v", err)
+	}
+	if _, err := db.ExecContext(ctx, `
+		INSERT INTO note_attachments(id, note_id, parent_id, blob_sha256, file_name, created_at)
+		VALUES('att-1', 'note-1', 'note-1', ?, 'manualzz.pdf', 'now')
+	`, blobSHA); err != nil {
+		t.Fatalf("insert attachment: %v", err)
+	}
+	assertSynced("insert attachment", "note-1")
+
+	if _, err := db.ExecContext(ctx, `UPDATE note_attachments SET file_name = 'guiarenamed.pdf' WHERE id = 'att-1'`); err != nil {
+		t.Fatalf("rename attachment: %v", err)
+	}
+	assertSynced("rename attachment", "note-1")
+
+	if _, err := db.ExecContext(ctx, `UPDATE note_attachments SET note_id = 'note-2', parent_id = 'note-2' WHERE id = 'att-1'`); err != nil {
+		t.Fatalf("move attachment owner: %v", err)
+	}
+	assertSynced("move attachment old owner", "note-1")
+	assertSynced("move attachment new owner", "note-2")
+
+	if _, err := db.ExecContext(ctx, `UPDATE note_attachments SET is_inline = 1 WHERE id = 'att-1'`); err != nil {
+		t.Fatalf("mark attachment inline: %v", err)
+	}
+	assertSynced("inline attachment", "note-2")
+	if _, err := db.ExecContext(ctx, `UPDATE note_attachments SET is_inline = 0 WHERE id = 'att-1'`); err != nil {
+		t.Fatalf("restore attachment to file list: %v", err)
+	}
+	assertSynced("non-inline attachment", "note-2")
+
+	if _, err := db.ExecContext(ctx, `UPDATE notes SET title = 'Titulo novo', content = 'corpo novo' WHERE id = 'note-1'`); err != nil {
+		t.Fatalf("update note: %v", err)
+	}
+	assertSynced("update note", "note-1")
+
+	if _, err := db.ExecContext(ctx, `DELETE FROM note_attachments WHERE id = 'att-1'`); err != nil {
+		t.Fatalf("delete attachment: %v", err)
+	}
+	assertSynced("delete attachment", "note-2")
+
+	if _, err := db.ExecContext(ctx, `DELETE FROM notes WHERE id = 'note-2'`); err != nil {
+		t.Fatalf("delete note: %v", err)
+	}
+	var count int
+	if err := db.QueryRowContext(ctx, `SELECT COUNT(*) FROM notes_fts WHERE note_id = 'note-2'`).Scan(&count); err != nil {
+		t.Fatalf("count deleted note FTS rows: %v", err)
+	}
+	if count != 0 {
+		t.Fatalf("deleted note FTS rows = %d, want 0", count)
+	}
+}
+
 func TestOpenConfiguresEveryPooledConnection(t *testing.T) {
 	db, err := Open(filepath.Join(t.TempDir(), "pooled-pragmas.db"))
 	if err != nil {
