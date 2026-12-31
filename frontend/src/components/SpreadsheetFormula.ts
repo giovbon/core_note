@@ -17,7 +17,7 @@ function tokenize(source: string): Token[] {
     const rest = source.slice(i);
     const whitespace = rest.match(/^\s+/);
     if (whitespace) { i += whitespace[0].length; continue; }
-    const match = rest.match(/^(?:\$?[A-Z]+\$?\d+|\d+(?:\.\d+)?(?:[eE][+-]?\d+)?|[A-Z_][A-Z0-9_]*|[()+\-*/^,:])/);
+    const match = rest.match(/^(?:\$?[A-Z]+\$?\d+|\d+(?:\.\d+)?(?:[eE][+-]?\d+)?|[A-Z_][A-Z0-9_]*|[()+\-*/^,:])/i);
     if (!match) throw new FormulaError("#ERROR!");
     const value = match[0].toUpperCase();
     const type: Token["type"] = /^\$?[A-Z]+\$?\d+$/.test(value) ? "ref"

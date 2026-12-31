@@ -568,7 +568,7 @@ describe("RichTextEditor task lists", () => {
 
     await vi.waitFor(() => expect(container!.querySelector(".tiptap-content")).not.toBeNull());
     const editorDom = container.querySelector(".tiptap-content") as HTMLElement & {
-      editor: { commands: { focus: () => void; insertContent: (content: string) => void }; state: { selection: { $from: { parent: { type: { name: string } }; depth: number; node: (depth: number) => { type: { name: string } } } } };
+      editor: any;
     };
     editorDom.editor.commands.focus();
     editorDom.editor.commands.insertContent("/li");
