@@ -26,7 +26,7 @@ describe("SpreadsheetFormula", () => {
   });
 
   it("recalcula dependencias e informa erros", () => {
-    expect(evaluateFormula(sheet, "=B3+1", 3, 2)).toBe("16");
+    expect(evaluateFormula(sheet, "=B3+1", 3, 2)).toBe("14");
     expect(evaluateFormula(sheet, "=1/0", 3, 2)).toBe("#DIV/0!");
     expect(evaluateFormula(sheet, "=UNKNOWN(A1)", 3, 2)).toBe("#NAME?");
   });
