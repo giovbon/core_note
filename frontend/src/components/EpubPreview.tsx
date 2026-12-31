@@ -226,7 +226,7 @@ export default function EpubPreview(props: { attachment: Accessor<Attachment> })
           <a href={api.attachmentDownloadUrl(props.attachment().id)} download={props.attachment().fileName}>Baixar EPUB</a>
         </div>
       </Show>
-      <div class="epub-reader-stage" classList={{ "epub-reader-stage-hidden": status() !== "ready" }}>
+      <div class={`epub-reader-stage${status() !== "ready" ? " epub-reader-stage-hidden" : ""}`}>
         <div class="epub-reader-mount" ref={mount} />
       </div>
     </section>

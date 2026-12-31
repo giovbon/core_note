@@ -31,7 +31,7 @@ export default function SpreadsheetEditor(props: { value: string; onChange: (val
     if (!table || disposed) return;
     sheet.rows = table.getData() as Record<string, string>[];
     props.onChange(JSON.stringify(sheet));
-    table.redraw(true);
+    (table as unknown as { redraw: (force?: boolean) => void }).redraw(true);
   }
 
   function definitions() {
@@ -112,9 +112,9 @@ export default function SpreadsheetEditor(props: { value: string; onChange: (val
           class="button button-ghost button-sm spreadsheet-help-trigger"
           type="button"
           aria-label="Dicas da planilha"
-          aria-expanded={helpOpen()}
+          aria-expanded={helpOpen() ? "true" : "false"}
           aria-controls="spreadsheet-help-panel"
-          onClick={() => setHelpOpen(!helpOpen())}
+          onClick={() => { setHelpOpen(!helpOpen()); }}
         >
           <span class="spreadsheet-help-icon" aria-hidden="true">?</span>
           <span>Dicas</span>

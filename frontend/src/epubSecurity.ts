@@ -25,7 +25,7 @@ const CONTENT_POLICY = [
 export async function sanitizeEpubMarkup(source: string | Blob, mimeType: string): Promise<string> {
   const raw = typeof source === "string" ? source : await source.text();
   const isSvg = mimeType.toLowerCase() === "image/svg+xml";
-  const document = new DOMParser().parseFromString(raw, mimeType);
+  const document = new DOMParser().parseFromString(raw, mimeType as DOMParserSupportedType);
   if (document.querySelector("parsererror")) {
     throw new Error("O EPUB contém um capítulo XML inválido.");
   }
@@ -79,10 +79,11 @@ export async function sanitizeEpubMarkup(source: string | Blob, mimeType: string
     const namespace = document.documentElement.namespaceURI || "http://www.w3.org/1999/xhtml";
     let head = document.querySelector("head");
     if (!head) {
-      head = document.createElementNS(namespace, "head");
+      const newHead = document.createElementNS(namespace, "head") as HTMLHeadElement;
       const body = document.querySelector("body");
-      if (body) document.documentElement.insertBefore(head, body);
-      else document.documentElement.append(head);
+      if (body) document.documentElement.insertBefore(newHead, body);
+      else document.documentElement.append(newHead);
+      head = newHead;
     }
     const policy = document.createElementNS(namespace, "meta");
     policy.setAttribute("http-equiv", "Content-Security-Policy");
