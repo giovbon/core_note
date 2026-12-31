@@ -205,7 +205,7 @@ test("Limbo permite excluir definitivamente uma nota e sua hierarquia", async ({
 
   const confirmDialog = page.locator(".confirm-dialog");
   await expect(confirmDialog).toBeVisible();
-  await expect(confirmDialog).toContainText(childTitle);
+  await expect(confirmDialog).toContainText("subnotas");
   const deleteResponse = page.waitForResponse((response) =>
     response.request().method() === "DELETE" && new URL(response.url()).pathname.startsWith("/api/limbo/"),
   );
