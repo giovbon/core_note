@@ -439,7 +439,7 @@ export default function RichTextEditor(props: Props) {
 
   function slashCommands() {
     const query = suggestQuery().toLowerCase();
-    return availableSlashCommands.filter((command) => !query || command.id.startsWith(query));
+    return availableSlashCommands.filter((command) => !query || command.id.startsWith(query) || command.title.toLowerCase().startsWith(query));
   }
 
   function openMathDialog(mode: MathFormulaMode, latex = "", position?: number) {
