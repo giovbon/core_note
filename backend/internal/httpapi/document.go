@@ -147,7 +147,9 @@ func validateDocumentNode(raw []byte, context string, depth int, state *document
 		if context != "block" {
 			return fmt.Errorf("taskProgress node is only valid in a block position")
 		}
-		appendDocumentNewline(state)
+		if state.text.Len() > 0 {
+			appendDocumentNewline(state)
+		}
 	case "taskList":
 		if context != "block" {
 			return fmt.Errorf("taskList node is only valid in a block position")

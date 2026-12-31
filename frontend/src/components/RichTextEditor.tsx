@@ -262,10 +262,11 @@ function getTaskProgress(doc: ProseMirrorNode): { total: number; completed: numb
   let total = 0;
   let completed = 0;
   doc.descendants((node) => {
-    if (node.type.name !== "taskItem") return true;
-    total += 1;
-    if (Boolean(node.attrs.checked)) completed += 1;
-    return false;
+    if (node.type.name === "taskItem") {
+      total += 1;
+      if (Boolean(node.attrs.checked)) completed += 1;
+    }
+    return true;
   });
   return { total, completed, percent: total ? Math.round(completed / total * 100) : 0 };
 }
