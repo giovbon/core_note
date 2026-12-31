@@ -66,13 +66,15 @@ A raiz segue o JSON de ProseMirror:
 |---|---|
 | Raiz | `doc` |
 | Blocos | `paragraph`, `heading`, `bulletList`, `orderedList`, `listItem`, `blockquote`, `codeBlock`, `horizontalRule` |
-| Inline | `text`, `hardBreak` |
+| Inline | `text`, `hardBreak`, `inlineMath` |
+| Blocos matemáticos | `blockMath` |
 | Marcas de texto | `bold`, `italic`, `strike`, `code`, `internalLink` |
 
 Atributos permitidos:
 - `heading.level`: inteiro entre 1 e 6.
 - `orderedList.start`: inteiro positivo.
 - `codeBlock.language`: string opcional de até 40 bytes.
+- `inlineMath.latex` e `blockMath.latex`: expressão LaTeX não vazia de até 16 KiB. Fórmulas em linha só aparecem dentro de parágrafos/títulos; equações em bloco ocupam um bloco independente.
 
 As expressões estruturais seguem o StarterKit do TipTap: o documento contém blocos; parágrafos e títulos contêm nós inline; listas contêm itens; itens e citações contêm blocos; blocos de código contêm somente texto sem marcas.
 
@@ -114,6 +116,6 @@ Digite `[[` no editor para abrir o seletor de notas; o texto digitado após `[[`
 
 ## Entrada e renderização de conteúdo
 
-O editor renderiza documentos pelo schema do ProseMirror, não como HTML arbitrário. A colagem aceita somente texto simples (quebras de linha viram parágrafos); HTML e arquivos da área de transferência não são importados. O arraste de conteúdo externo para o editor é ignorado. Links internos são marcas com ID validado, não URLs fornecidas pelo documento. Notas de código são exibidas como texto pelo CodeMirror.
+O editor renderiza documentos pelo schema do ProseMirror, não como HTML arbitrário. A colagem aceita somente texto simples (quebras de linha viram parágrafos); HTML e arquivos da área de transferência não são importados. Fórmulas são inseridas pelo comando `/math` (em linha) ou `/equation` (em bloco), usando LaTeX. Clique em uma fórmula existente para editar sua expressão. O arraste de conteúdo externo para o editor é ignorado. Links internos são marcas com ID validado, não URLs fornecidas pelo documento. Notas de código são exibidas como texto pelo CodeMirror.
 
 A API valida a estrutura antes de salvar. Conteúdo antigo em texto simples permanece texto; caracteres como `<` e `>` não são interpretados como HTML. O título e os resultados de busca são exibidos como texto pela interface. Este comportamento não substitui autenticação antes de expor o serviço à rede.
