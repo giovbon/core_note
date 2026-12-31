@@ -432,7 +432,7 @@ export default function RichTextEditor(props: Props) {
 
   const availableSlashCommands = [
     { id: "image", title: "Inserir imagem", description: "Anexar imagem ao texto" },
-    { id: "tasks", title: "Lista de tarefas", description: "Lista com caixas de marcacao" },
+    { id: "tasks", title: "Lista de tarefas", description: "Lista com caixas de marcação" },
     { id: "math", title: "Fórmula em linha", description: "Inserir expressão no parágrafo" },
     { id: "equation", title: "Equação em bloco", description: "Inserir fórmula destacada" },
   ];
