@@ -277,14 +277,14 @@ export default function RichTextEditor(props: Props) {
     const instance = editor();
     if (!pending || !instance) return;
     if (pending.position !== undefined) {
-      if (pending.mode === "inline") instance.commands.updateInlineMath({ latex, pos: pending.position });
-      else instance.commands.updateBlockMath({ latex, pos: pending.position });
+      const chain = instance.chain().setNodeSelection(pending.position);
+      if (pending.mode === "inline") chain.updateInlineMath({ latex }).run();
+      else chain.updateBlockMath({ latex }).run();
     } else if (pending.mode === "inline") {
-      instance.chain().focus().insertInlineMath({ latex }).run();
+      instance.commands.insertInlineMath({ latex });
     } else {
-      instance.chain().focus().insertBlockMath({ latex }).run();
+      instance.commands.insertBlockMath({ latex });
     }
-    instance.commands.focus();
   }
 
   function canCreateSuggestion() {
