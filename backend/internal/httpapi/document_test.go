@@ -202,3 +202,45 @@ func TestCapturedExternalLinkDocument(t *testing.T) {
 		t.Fatal("unsafe link accepted")
 	}
 }
+
+
+
+func TestValidateAndProjectDocumentWithMathematicalFormulas(t *testing.T) {
+	input := []byte(`{"type":"doc","content":[
+		{"type":"paragraph","content":[
+			{"type":"text","text":"A energia é "},
+			{"type":"inlineMath","attrs":{"latex":"E=mc^2"}},
+			{"type":"text","text":"."}
+		]},
+		{"type":"blockMath","attrs":{"latex":"\\\\int_0^1 x^2 \\, dx = \\frac{1}{3}"}}
+	]}`)
+	_, projection, err := validateAndProjectDocument(input)
+	if err != nil {
+		t.Fatalf("validate mathematical document: %v", err)
+	}
+	want := "A energia é E=mc^2.\n\\int_0^1 x^2 \\, dx = \\frac{1}{3}"
+	if projection != want {
+		t.Fatalf("projection = %q, want %q", projection, want)
+	}
+}
+
+func TestValidateAndProjectDocumentRejectsInvalidMathematicalNodes(t *testing.T) {
+	tests := []struct {
+		name string
+		json string
+	}{
+		{name: "inline math in block position", json: `{"type":"doc","content":[{"type":"inlineMath","attrs":{"latex":"x^2"}}]}`},
+		{name: "block math in inline position", json: `{"type":"doc","content":[{"type":"paragraph","content":[{"type":"blockMath","attrs":{"latex":"x^2"}}]}]}`},
+		{name: "missing latex", json: `{"type":"doc","content":[{"type":"paragraph","content":[{"type":"inlineMath","attrs":{}}]}]}`},
+		{name: "empty latex", json: `{"type":"doc","content":[{"type":"blockMath","attrs":{"latex":"  "}}]}`},
+		{name: "unknown math attribute", json: `{"type":"doc","content":[{"type":"blockMath","attrs":{"latex":"x^2","html":"<b>x</b>"}}]}`},
+		{name: "oversized latex", json: `{"type":"doc","content":[{"type":"blockMath","attrs":{"latex":"` + strings.Repeat("x", 16*1024+1) + `"}}]}`},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			if _, _, err := validateAndProjectDocument([]byte(test.json)); err == nil {
+				t.Fatal("expected invalid mathematical node to be rejected")
+			}
+		})
+	}
+}
