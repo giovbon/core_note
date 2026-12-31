@@ -2,12 +2,15 @@ import { createEffect, createMemo, createSignal, For, onCleanup, onSettled, Show
 import { Editor, Mark, Node, mergeAttributes } from "@tiptap/core";
 import { Slice, type Node as ProseMirrorNode } from "@tiptap/pm/model";
 import StarterKit from "@tiptap/starter-kit";
+import { Mathematics } from "@tiptap/extension-mathematics";
+import "katex/dist/katex.min.css";
 import { NoteTable, NoteTableRow, NoteTableHeader, NoteTableCell } from "./NoteTable";
 import { markdownDocument } from "../markdownDocument";
 import "./NoteTable.css";
 import { api, type NoteSuggestion, type ProseMirrorDocument } from "../api";
 import { findMarkerOccurrence, type TaskRevealTarget } from "../taskMarkers";
 import { Icon } from "./Icons";
+import MathFormulaDialog, { type MathFormulaMode } from "./MathFormulaDialog";
 
 interface Props {
   noteId: string;
@@ -103,6 +106,8 @@ const persistedNodeAttrs: Record<string, readonly string[]> = {
   orderedList: ["start"],
   codeBlock: ["language"],
   image: ["attachmentId", "alt", "title"],
+  inlineMath: ["latex"],
+  blockMath: ["latex"],
 };
 
 function toPersistedDocument(document: ProseMirrorDocument): ProseMirrorDocument {
@@ -150,6 +155,7 @@ export default function RichTextEditor(props: Props) {
   const [selectionVersion, setSelectionVersion] = createSignal(0);
   const [editorFocused, setEditorFocused] = createSignal(false);
   const [viewportTick, setViewportTick] = createSignal(0);
+  const [formulaDialog, setFormulaDialog] = createSignal<{ mode: MathFormulaMode; latex: string; position?: number } | null>(null);
 
   const [suggestOpen, setSuggestOpen] = createSignal(false);
   const [suggestMode, setSuggestMode] = createSignal<SuggestMode>("trigger");
@@ -250,8 +256,36 @@ export default function RichTextEditor(props: Props) {
     positionSuggestion(instance, start);
   }
 
-  function slashImageAvailable() {
-    return suggestQuery().length === 0 || "image".startsWith(suggestQuery().toLowerCase());
+  const availableSlashCommands = [
+    { id: "image", title: "Inserir imagem", description: "Anexar imagem ao texto" },
+    { id: "math", title: "Fórmula em linha", description: "Inserir expressão no parágrafo" },
+    { id: "equation", title: "Equação em bloco", description: "Inserir fórmula destacada" },
+  ];
+
+  function slashCommands() {
+    const query = suggestQuery().toLowerCase();
+    return availableSlashCommands.filter((command) => !query || command.id.startsWith(query));
+  }
+
+  function openMathDialog(mode: MathFormulaMode, latex = "", position?: number) {
+    closeSuggestions();
+    setFormulaDialog({ mode, latex, ...(position === undefined ? {} : { position }) });
+  }
+
+  function confirmMathFormula(latex: string) {
+    const pending = formulaDialog();
+    const instance = editor();
+    if (!pending || !instance) return;
+    if (pending.position !== undefined) {
+      if (pending.mode === "inline") instance.commands.updateInlineMath({ latex, pos: pending.position });
+      else instance.commands.updateBlockMath({ latex, pos: pending.position });
+    } else if (pending.mode === "inline") {
+      instance.chain().focus().insertInlineMath({ latex }).run();
+    } else {
+      instance.chain().focus().insertBlockMath({ latex }).run();
+    }
+    setFormulaDialog(null);
+    instance.commands.focus();
   }
 
   function canCreateSuggestion() {
@@ -262,21 +296,22 @@ export default function RichTextEditor(props: Props) {
   }
 
   function suggestionItemCount() {
-    if (suggestMode() === "slash") return slashImageAvailable() ? 1 : 0;
+    if (suggestMode() === "slash") return slashCommands().length;
     if (suggestMode() === "wrap") return suggestItems().length;
     return suggestItems().length + (canCreateSuggestion() ? 1 : 0);
   }
 
   function chooseSlashCommand() {
     const instance = editor();
-    if (!instance) return;
-    if (!slashImageAvailable()) { closeSuggestions(); return; }
+    const command = slashCommands()[suggestIndex()];
+    if (!instance || !command) { closeSuggestions(); return; }
     const from = suggestStart();
     const to = instance.state.selection.from;
     closeSuggestions();
     instance.view.dispatch(instance.state.tr.delete(from, to));
     instance.commands.focus();
-    chooseInlineImage();
+    if (command.id === "image") chooseInlineImage();
+    else openMathDialog(command.id === "math" ? "inline" : "block");
   }
 
   function chooseCurrentSuggestion() {
@@ -410,6 +445,11 @@ export default function RichTextEditor(props: Props) {
       extensions: [
         InternalLink,
         InlineImage,
+        Mathematics.configure({
+          inlineOptions: { onClick: (node, pos) => openMathDialog("inline", String(node.attrs.latex ?? ""), pos) },
+          blockOptions: { onClick: (node, pos) => openMathDialog("block", String(node.attrs.latex ?? ""), pos) },
+          katexOptions: { throwOnError: false, trust: false },
+        }),
         NoteTable, NoteTableRow, NoteTableHeader, NoteTableCell,
         StarterKit.configure({
           // External links are supported by the document schema.
@@ -699,6 +739,14 @@ export default function RichTextEditor(props: Props) {
         </div>
       </Show>
       <div class="rich-editor-surface" ref={editorElement} />
+      <Show when={formulaDialog()}>{pending =>
+        <MathFormulaDialog
+          mode={pending().mode}
+          initialLatex={pending().latex}
+          onClose={() => setFormulaDialog(null)}
+          onConfirm={confirmMathFormula}
+        />
+      }</Show>
       <Show when={suggestOpen()}>
         <div
           ref={suggestionElement}
@@ -747,16 +795,22 @@ export default function RichTextEditor(props: Props) {
               </Show>
             </Show>
           }>
-            <Show when={slashImageAvailable()} fallback={<div class="suggestion-empty">Nenhum comando encontrado</div>}>
+            <Show when={slashCommands().length > 0} fallback={<div class="suggestion-empty">Nenhum comando encontrado</div>}>
               <ul class="suggestion-list">
-                <li role="option" aria-selected={suggestIndex() === 0 ? "true" : "false"}>
-                  <button type="button" class={suggestIndex() === 0 ? "suggestion-item active" : "suggestion-item"}
-                    onMouseDown={keepSelection} onMouseEnter={() => setSuggestIndex(0)} onClick={chooseSlashCommand}>
-                    <Icon name="image" size={14} />
-                    <span class="suggestion-title">Inserir imagem</span>
-                    <span class="suggestion-kind">arquivo</span>
-                  </button>
-                </li>
+                <For each={slashCommands()}>
+                  {(command, index) => (
+                    <li role="option" aria-selected={suggestIndex() === index() ? "true" : "false"}>
+                      <button type="button" class={suggestIndex() === index() ? "suggestion-item active" : "suggestion-item"}
+                        onMouseDown={keepSelection}
+                        onMouseEnter={() => setSuggestIndex(index())}
+                        onClick={() => { setSuggestIndex(index()); chooseSlashCommand(); }}>
+                        <span class="suggestion-math-icon">{command.id === "image" ? <Icon name="image" size={14} /> : "∑"}</span>
+                        <span class="suggestion-title">{command.title}<small>{command.description}</small></span>
+                        <span class="suggestion-kind">{command.id === "image" ? "arquivo" : "LaTeX"}</span>
+                      </button>
+                    </li>
+                  )}
+                </For>
               </ul>
             </Show>
           </Show>
