@@ -34,7 +34,42 @@ export function markdownDocument(markdown: string, source: string, options?: { s
       case "paragraph": return [{ type: "paragraph", content: children() }];
       case "heading": return [{ type: "heading", attrs: { level: Math.min(3, n.depth ?? 1) }, content: children() }];
       case "blockquote": return [{ type: "blockquote", content: children() }];
-      case "list": return [{ type: n.ordered ? "orderedList" : "bulletList", ...(n.ordered ? { attrs: { start: n.start ?? 1 } } : {}), content: children() }];
+      case "list": {
+        const items = n.children ?? [];
+        const hasTaskItems = !n.ordered && items.some((item) => {
+          const first = item.children?.[0];
+          const marker = first?.children?.[0];
+          return first?.type === "paragraph" && marker?.type === "text"
+            && /^\\[([ xX])\\](?:\\s|$)/.test(marker.value ?? "");
+        });
+        if (hasTaskItems) {
+          return [{
+            type: "taskList",
+            content: items.map((item) => {
+              const itemChildren = [...(item.children ?? [])];
+              let checked = false;
+              const first = itemChildren[0];
+              if (first?.type === "paragraph") {
+                const inline = [...(first.children ?? [])];
+                const leading = inline[0];
+                if (leading?.type === "text") {
+                  const marker = /^\\[([ xX])\\]\\s?/.exec(leading.value ?? "");
+                  if (marker) {
+                    checked = marker[1].toLowerCase() === "x";
+                    const remaining = (leading.value ?? "").slice(marker[0].length);
+                    if (remaining) inline[0] = { ...leading, value: remaining };
+                    else inline.shift();
+                    itemChildren[0] = { ...first, children: inline };
+                  }
+                }
+              }
+              const content = itemChildren.flatMap((child) => convert(child));
+              return { type: "taskItem", attrs: { checked }, content: content.length ? content : [{ type: "paragraph" }] };
+            }),
+          }];
+        }
+        return [{ type: n.ordered ? "orderedList" : "bulletList", ...(n.ordered ? { attrs: { start: n.start ?? 1 } } : {}), content: children() }];
+      }
       case "listItem": return [{ type: "listItem", content: children() }];
       case "code": return [{ type: "codeBlock", attrs: { language: n.lang ?? "" }, content: text(n.value ?? "", []) }];
       case "thematicBreak": return [{ type: "horizontalRule" }];

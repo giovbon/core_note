@@ -70,6 +70,8 @@ export interface ProseMirrorNode {
     | "bulletList"
     | "orderedList"
     | "listItem"
+    | "taskList"
+    | "taskItem"
     | "blockquote"
     | "codeBlock"
     | "horizontalRule"
@@ -78,7 +80,7 @@ export interface ProseMirrorNode {
     | "image"
     | "table" | "tableRow" | "tableCell" | "tableHeader"
     | "inlineMath" | "blockMath";
-  attrs?: { level?: number; start?: number; language?: string | null; attachmentId?: string; alt?: string | null; title?: string | null; latex?: string };
+  attrs?: { level?: number; start?: number; language?: string | null; attachmentId?: string; alt?: string | null; title?: string | null; latex?: string; checked?: boolean };
   content?: ProseMirrorNode[];
   text?: string;
   marks?: ProseMirrorMark[];

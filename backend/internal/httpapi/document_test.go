@@ -47,6 +47,21 @@ func TestValidateAndProjectDocument(t *testing.T) {
 	}
 }
 
+func TestValidateAndProjectDocumentTaskList(t *testing.T) {
+	raw := `{"type":"doc","content":[{"type":"taskList","content":[
+		{"type":"taskItem","attrs":{"checked":false},"content":[{"type":"paragraph","content":[{"type":"text","text":"Open task"}]}]},
+		{"type":"taskItem","attrs":{"checked":true},"content":[{"type":"paragraph","content":[{"type":"text","text":"Complete task"}]}]}
+	]}]}`
+	_, projection, err := validateAndProjectDocument([]byte(raw))
+	if err != nil {
+		t.Fatalf("validate task list: %v", err)
+	}
+	want := "- [ ] Open task\n- [x] Complete task"
+	if projection != want {
+		t.Fatalf("task projection = %q, want %q", projection, want)
+	}
+}
+
 func TestValidateAndProjectDocumentRejectsUnsupportedStructure(t *testing.T) {
 	tests := []struct {
 		name string
@@ -60,6 +75,7 @@ func TestValidateAndProjectDocumentRejectsUnsupportedStructure(t *testing.T) {
 		{name: "list item must start with paragraph", json: `{"type":"doc","content":[{"type":"bulletList","content":[{"type":"listItem","content":[{"type":"codeBlock","content":[{"type":"text","text":"code"}]}]}]}]}`},
 		{name: "code mark cannot be combined", json: `{"type":"doc","content":[{"type":"paragraph","content":[{"type":"text","text":"x","marks":[{"type":"code"},{"type":"bold"}]}]}]}`},
 		{name: "missing root content", json: `{"type":"doc"}`},
+		{name: "task item checked must be boolean", json: `{"type":"doc","content":[{"type":"taskList","content":[{"type":"taskItem","attrs":{"checked":"yes"},"content":[{"type":"paragraph"}]}]}]}`},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {

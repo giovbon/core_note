@@ -1,5 +1,6 @@
 import { createEffect, createMemo, createSignal, For, onCleanup, onSettled, Show } from "solid-js";
 import { Editor, Mark, Node, mergeAttributes } from "@tiptap/core";
+import { Plugin, TextSelection } from "@tiptap/pm/state";
 import { Slice, type Node as ProseMirrorNode } from "@tiptap/pm/model";
 import StarterKit from "@tiptap/starter-kit";
 import { Mathematics } from "@tiptap/extension-mathematics";
@@ -87,8 +88,180 @@ const InlineImage = Node.create({
   },
 });
 
+const TaskList = Node.create({
+  name: "taskList",
+  group: "block",
+  content: "taskItem+",
+  parseHTML() { return [{ tag: 'ul[data-type="taskList"]' }]; },
+  renderHTML({ HTMLAttributes }) {
+    return ["ul", mergeAttributes(HTMLAttributes, { "data-type": "taskList", class: "task-list" }), 0];
+  },
+  addProseMirrorPlugins() {
+    return [new Plugin({
+      props: {
+        handleTextInput: (view, from, to, text) => {
+          if (from !== to || text !== " ") return false;
+          const $from = view.state.doc.resolve(from);
+          if ($from.parent.type.name !== "paragraph") return false;
+          const before = $from.parent.textBetween(0, $from.parentOffset);
+          const checked = /^[-*+]\\s+\\[([ xX])\\]\\s$/.exec(before + text);
+          let listDepth = -1;
+          for (let depth = $from.depth; depth >= 1; depth -= 1) {
+            if ($from.node(depth).type.name === "bulletList") {
+              listDepth = depth;
+              break;
+            }
+          }
+          const inList = listDepth >= 1;
+          const typedMarker = inList
+            ? /^\\[([ xX])\\]\\s$/.exec(before + text)
+            : checked;
+          if (!typedMarker) return false;
+
+          const schema = view.state.schema;
+          const isChecked = typedMarker[1].toLowerCase() === "x";
+          if (inList) {
+            const list = $from.node(listDepth);
+            const currentItem = $from.node(listDepth + 1);
+            if (currentItem.firstChild !== $from.parent) return false;
+            const converted: ProseMirrorNode[] = [];
+            let targetIndex = -1;
+            list.forEach((item) => {
+              let itemChecked = false;
+              const blocks = item.content.content.map((block) => {
+                if (block.type.name !== "paragraph" || !block.firstChild?.isText) return block;
+                const first = block.firstChild;
+                const marker = /^\\[([ xX])\\]\\s?/.exec(first.text ?? "");
+                if (!marker) return block;
+                itemChecked = marker[1].toLowerCase() === "x";
+                const remaining = (first.text ?? "").slice(marker[0].length);
+                const content = block.content.content.slice();
+                if (remaining) content[0] = schema.text(remaining, first.marks);
+                else content.shift();
+                return block.type.create(block.attrs, content, block.marks);
+              });
+              if (item === currentItem) {
+                itemChecked = isChecked;
+                targetIndex = converted.length;
+              }
+              converted.push(schema.nodes.taskItem.create({ checked: itemChecked }, blocks));
+            });
+            if (targetIndex < 0) return false;
+            const taskList = schema.nodes.taskList.create(null, converted);
+            const listPos = $from.before(listDepth);
+            const tr = view.state.tr.replaceWith(listPos, listPos + list.nodeSize, taskList);
+            let cursor = listPos + 1;
+            for (let index = 0; index < targetIndex; index += 1) cursor += converted[index].nodeSize;
+            tr.setSelection(TextSelection.near(tr.doc.resolve(cursor + 2)));
+            view.dispatch(tr.scrollIntoView());
+            return true;
+          }
+
+          const paragraph = $from.parent;
+          const paragraphPos = $from.before($from.depth);
+          const item = schema.nodes.taskItem.create({ checked: isChecked }, [schema.nodes.paragraph.create()]);
+          const taskList = schema.nodes.taskList.create(null, [item]);
+          const tr = view.state.tr.replaceWith(paragraphPos, paragraphPos + paragraph.nodeSize, taskList);
+          tr.setSelection(TextSelection.near(tr.doc.resolve(paragraphPos + 3)));
+          view.dispatch(tr.scrollIntoView());
+          return true;
+        },
+      },
+    })];
+  },
+});
+
+const TaskItem = Node.create({
+  name: "taskItem",
+  content: "paragraph block*",
+  defining: true,
+  addAttributes() {
+    return {
+      checked: {
+        default: false,
+        parseHTML: (element) => element.getAttribute("data-checked") === "true"
+          || element.querySelector('input[type="checkbox"]')?.hasAttribute("checked") === true,
+        renderHTML: (attributes) => ({ "data-checked": String(Boolean(attributes.checked)) }),
+      },
+    };
+  },
+  parseHTML() {
+    return [{
+      tag: 'li[data-type="taskItem"]',
+      contentElement: (element) => element.querySelector(".task-item-content") ?? element,
+    }];
+  },
+  renderHTML({ node, HTMLAttributes }) {
+    const checked = Boolean(node.attrs.checked);
+    return ["li", mergeAttributes(HTMLAttributes, {
+      "data-type": "taskItem",
+      "data-checked": String(checked),
+      class: "task-item",
+    }), [
+      "label", { class: "task-checkbox", contenteditable: "false" },
+      ["input", { type: "checkbox", ...(checked ? { checked: "checked" } : {}), disabled: "disabled" }],
+      ["span", { class: "task-checkbox-mark" }],
+    ], ["div", { class: "task-item-content" }, 0]];
+  },
+  addNodeView() {
+    return ({ node, view, getPos }) => {
+      let currentNode = node;
+      const dom = document.createElement("li");
+      dom.className = "task-item";
+      dom.dataset.type = "taskItem";
+      const label = document.createElement("label");
+      label.className = "task-checkbox";
+      const checkbox = document.createElement("input");
+      checkbox.type = "checkbox";
+      const mark = document.createElement("span");
+      mark.className = "task-checkbox-mark";
+      label.append(checkbox, mark);
+      const contentDOM = document.createElement("div");
+      contentDOM.className = "task-item-content";
+      dom.append(label, contentDOM);
+
+      const syncCheckbox = () => {
+        const checked = Boolean(currentNode.attrs.checked);
+        checkbox.checked = checked;
+        checkbox.setAttribute("aria-label", checked ? "Marcar tarefa como pendente" : "Marcar tarefa como concluída");
+        dom.dataset.checked = String(checked);
+      };
+      const handleChange = () => {
+        if (typeof getPos !== "function") return;
+        const position = getPos();
+        if (typeof position !== "number") return;
+        const current = view.state.doc.nodeAt(position);
+        if (!current || current.type.name !== "taskItem") return;
+        view.dispatch(view.state.tr.setNodeMarkup(position, undefined, {
+          ...current.attrs,
+          checked: checkbox.checked,
+        }));
+      };
+      checkbox.addEventListener("change", handleChange);
+      syncCheckbox();
+
+      return {
+        dom,
+        contentDOM,
+        update(updatedNode) {
+          if (updatedNode.type.name !== "taskItem") return false;
+          currentNode = updatedNode;
+          syncCheckbox();
+          return true;
+        },
+        stopEvent(event) { return event.target === checkbox; },
+        ignoreMutation(mutation) { return mutation.type === "attributes" && mutation.target === checkbox; },
+        destroy() { checkbox.removeEventListener("change", handleChange); },
+      };
+    };
+  },
+});
+
 function toDocument(document: ProseMirrorDocument | null | undefined, text: string): ProseMirrorDocument {
   if (document) return document;
+  if (/(?:^|\\n)\\s*[-*+]\\s+\\[[ xX]\\](?:\\s|$)/m.test(text)) {
+    return markdownDocument(text, typeof window !== "undefined" ? window.location.href : "http://localhost/");
+  }
   return {
     type: "doc",
     content: [{
@@ -108,6 +281,7 @@ const persistedNodeAttrs: Record<string, readonly string[]> = {
   image: ["attachmentId", "alt", "title"],
   inlineMath: ["latex"],
   blockMath: ["latex"],
+  taskItem: ["checked"],
 };
 
 function toPersistedDocument(document: ProseMirrorDocument): ProseMirrorDocument {
@@ -258,6 +432,7 @@ export default function RichTextEditor(props: Props) {
 
   const availableSlashCommands = [
     { id: "image", title: "Inserir imagem", description: "Anexar imagem ao texto" },
+    { id: "tasks", title: "Lista de tarefas", description: "Lista com caixas de marcacao" },
     { id: "math", title: "Fórmula em linha", description: "Inserir expressão no parágrafo" },
     { id: "equation", title: "Equação em bloco", description: "Inserir fórmula destacada" },
   ];
@@ -310,7 +485,12 @@ export default function RichTextEditor(props: Props) {
     instance.view.dispatch(instance.state.tr.delete(from, to));
     instance.commands.focus();
     if (command.id === "image") chooseInlineImage();
-    else openMathDialog(command.id === "math" ? "inline" : "block");
+    else if (command.id === "tasks") {
+      instance.chain().focus().insertContent({
+        type: "taskList",
+        content: [{ type: "taskItem", attrs: { checked: false }, content: [{ type: "paragraph" }] }],
+      }).run();
+    } else openMathDialog(command.id === "math" ? "inline" : "block");
   }
 
   function chooseCurrentSuggestion() {
@@ -444,6 +624,8 @@ export default function RichTextEditor(props: Props) {
       extensions: [
         InternalLink,
         InlineImage,
+        TaskList,
+        TaskItem,
         Mathematics.configure({
           inlineOptions: { onClick: (node, pos) => openMathDialog("inline", String(node.attrs.latex ?? ""), pos) },
           blockOptions: { onClick: (node, pos) => openMathDialog("block", String(node.attrs.latex ?? ""), pos) },
@@ -465,9 +647,10 @@ export default function RichTextEditor(props: Props) {
           event.preventDefault();
           const text = event.clipboardData?.getData("text/plain");
           if (!text) return true;
-          if (text.includes("|")) {
+          const hasTaskMarkdown = /(?:^|\\n)\\s*[-*+]\\s+\\[[ xX]\\](?:\\s|$)/m.test(text);
+          if (text.includes("|") || hasTaskMarkdown) {
             const doc = markdownDocument(text, window.location.href);
-            if (doc.content.some(node => node.type === "table")) {
+            if (doc.content.some(node => node.type === "table" || node.type === "taskList")) {
               view.dispatch(view.state.tr.replaceSelection(view.state.schema.nodeFromJSON(doc).slice(0)).scrollIntoView());
               return true;
             }
@@ -803,9 +986,9 @@ export default function RichTextEditor(props: Props) {
                         onMouseDown={keepSelection}
                         onMouseEnter={() => setSuggestIndex(index())}
                         onClick={() => { setSuggestIndex(index()); chooseSlashCommand(); }}>
-                        <span class="suggestion-math-icon">{command.id === "image" ? <Icon name="image" size={14} /> : "∑"}</span>
+                        <span class="suggestion-math-icon">{command.id === "image" ? <Icon name="image" size={14} /> : command.id === "tasks" ? <Icon name="list" size={14} /> : "∑"}</span>
                         <span class="suggestion-title">{command.title}<small>{command.description}</small></span>
-                        <span class="suggestion-kind">{command.id === "image" ? "arquivo" : "LaTeX"}</span>
+                        <span class="suggestion-kind">{command.id === "image" ? "arquivo" : command.id === "tasks" ? "lista" : "LaTeX"}</span>
                       </button>
                     </li>
                   )}

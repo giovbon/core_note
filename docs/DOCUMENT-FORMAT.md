@@ -1,10 +1,10 @@
-# Formato de documento v2
+# Formato de documento v3
 
 ## Objetivo
 
 O conteúdo rico das notas usa JSON compatível com o modelo de documentos do ProseMirror, formato nativo utilizado pelo TipTap. A aplicação não persiste HTML como fonte de verdade.
 
-O formato fica armazenado em `notes.document_json`. A coluna `notes.document_version` identifica a versão do schema da aplicação. A versão atual é **2**. Documentos ricos já gravados como v1 continuam válidos e não são regravados automaticamente; uma nova gravação do documento passa a usar v2.
+O formato fica armazenado em `notes.document_json`. A coluna `notes.document_version` identifica a versão do schema da aplicação. A versão atual é **3**. Documentos ricos já gravados nas versões 1 e 2 continuam válidos e não são regravados automaticamente; uma nova gravação passa a usar v3.
 
 ## Compatibilidade com notas existentes
 
@@ -18,7 +18,7 @@ Para notas ricas:
 
 Quando um cliente envia `content` em uma atualização, a nota volta explicitamente ao modo texto simples e `document_json` é limpo. Atualizações que alteram somente título ou tipo preservam o documento rico. Para salvar conteúdo rico, o cliente envia `document`, não `content`.
 
-## Estrutura v2
+## Estrutura v3
 
 A raiz segue o JSON de ProseMirror:
 
@@ -65,14 +65,14 @@ A raiz segue o JSON de ProseMirror:
 | Categoria | Tipos |
 |---|---|
 | Raiz | `doc` |
-| Blocos | `paragraph`, `heading`, `bulletList`, `orderedList`, `listItem`, `blockquote`, `codeBlock`, `horizontalRule` |
+| Blocos | `paragraph`, `heading`, `bulletList`, `orderedList`, `listItem`, `taskList`, `taskItem`, `blockquote`, `codeBlock`, `horizontalRule` |
 | Inline | `text`, `hardBreak`, `inlineMath` |
 | Blocos matemáticos | `blockMath` |
 | Marcas de texto | `bold`, `italic`, `strike`, `code`, `internalLink` |
 
 Atributos permitidos:
 - `heading.level`: inteiro entre 1 e 6.
-- `orderedList.start`: inteiro positivo.
+- `orderedList.start`: inteiro positivo.\n- `taskItem.checked`: booleano que informa se a tarefa está concluída.
 - `codeBlock.language`: string opcional de até 40 bytes.
 - `inlineMath.latex` e `blockMath.latex`: expressão LaTeX não vazia de até 16 KiB. Fórmulas em linha só aparecem dentro de parágrafos/títulos; equações em bloco ocupam um bloco independente.
 
@@ -147,6 +147,6 @@ Digite `[[` no editor para abrir o seletor de notas; o texto digitado após `[[`
 
 ## Entrada e renderização de conteúdo
 
-O editor renderiza documentos pelo schema do ProseMirror, não como HTML arbitrário. A colagem aceita somente texto simples (quebras de linha viram parágrafos); HTML e arquivos da área de transferência não são importados. Fórmulas são inseridas pelo comando `/math` (em linha) ou `/equation` (em bloco), usando LaTeX. Clique em uma fórmula existente para editar sua expressão. O arraste de conteúdo externo para o editor é ignorado. Links internos são marcas com ID validado, não URLs fornecidas pelo documento. Notas de código são exibidas como texto pelo CodeMirror.
+O editor renderiza documentos pelo schema do ProseMirror, não como HTML arbitrário. A colagem aceita somente texto simples (quebras de linha viram parágrafos); HTML e arquivos da área de transferência não são importados. Fórmulas são inseridas pelo comando `/math` (em linha) ou `/equation` (em bloco), usando LaTeX. Clique em uma fórmula existente para editar sua expressão. Listas de tarefas são inseridas por `/tasks` ou reconhecidas a partir de Markdown `- [ ]` e `- [x]`. O arraste de conteúdo externo para o editor é ignorado. Links internos são marcas com ID validado, não URLs fornecidas pelo documento. Notas de código são exibidas como texto pelo CodeMirror.
 
 A API valida a estrutura antes de salvar. Conteúdo antigo em texto simples permanece texto; caracteres como `<` e `>` não são interpretados como HTML. O título e os resultados de busca são exibidos como texto pela interface. Este comportamento não substitui autenticação antes de expor o serviço à rede.

@@ -605,6 +605,42 @@
 .tiptap-content ul, .tiptap-content ol { margin: 8px 0 14px; padding-left: 24px; }
 .tiptap-content li { padding-left: 2px; }
 .tiptap-content li p { margin-bottom: 4px; }
+.tiptap-content ul.task-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 10px 0 16px;
+  padding-left: 0;
+  list-style: none;
+}
+.tiptap-content li.task-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 1px 0;
+  list-style: none;
+}
+.tiptap-content .task-checkbox {
+  display: inline-flex;
+  flex: none;
+  align-items: flex-start;
+  margin-top: 6px;
+  cursor: pointer;
+}
+.tiptap-content .task-checkbox input {
+  width: 15px;
+  height: 15px;
+  margin: 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+.tiptap-content .task-item-content { flex: 1; min-width: 0; }
+.tiptap-content .task-item-content p { margin: 0 0 4px; }
+.tiptap-content .task-item[data-checked="true"] .task-item-content { color: var(--muted); }
+.tiptap-content .task-item[data-checked="true"] .task-item-content > p:first-child {
+  text-decoration: line-through;
+  text-decoration-color: rgba(126, 141, 161, .55);
+}
 .tiptap-content blockquote {
   margin: 16px 0;
   padding: 2px 0 2px 15px;

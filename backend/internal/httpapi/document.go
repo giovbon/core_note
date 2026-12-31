@@ -9,7 +9,7 @@ import (
 )
 
 const (
-	currentDocumentVersion = 2
+	currentDocumentVersion = 3
 	maxDocumentNodes       = 10_000
 	maxDocumentDepth       = 32
 )
@@ -58,9 +58,9 @@ func validateDocumentNode(raw []byte, context string, depth int, state *document
 
 	allowed := []string{"type"}
 	switch nodeType {
-	case "doc", "paragraph", "bulletList", "listItem", "blockquote", "table", "tableRow", "tableCell", "tableHeader":
+	case "doc", "paragraph", "bulletList", "listItem", "taskList", "blockquote", "table", "tableRow", "tableCell", "tableHeader":
 		allowed = append(allowed, "content")
-	case "heading", "orderedList", "codeBlock", "image":
+	case "heading", "orderedList", "codeBlock", "image", "taskItem":
 		allowed = append(allowed, "attrs", "content")
 	case "inlineMath", "blockMath":
 		allowed = append(allowed, "attrs")
@@ -139,6 +139,54 @@ func validateDocumentNode(raw []byte, context string, depth int, state *document
 		}
 		for _, child := range children {
 			if err := validateDocumentNode(child, "codeInline", depth+1, state); err != nil {
+				return err
+			}
+		}
+		appendDocumentNewline(state)
+	case "taskList":
+		if context != "block" {
+			return fmt.Errorf("taskList node is only valid in a block position")
+		}
+		children, err := documentChildren(object, true)
+		if err != nil {
+			return err
+		}
+		for _, child := range children {
+			if err := validateDocumentNode(child, "taskItem", depth+1, state); err != nil {
+				return err
+			}
+		}
+		appendDocumentNewline(state)
+	case "taskItem":
+		if context != "taskItem" {
+			return fmt.Errorf("taskItem node must be inside a taskList")
+		}
+		if err := validateDocumentAttrs(object, nodeType); err != nil {
+			return err
+		}
+		children, err := documentChildren(object, true)
+		if err != nil {
+			return err
+		}
+		var firstChild map[string]json.RawMessage
+		if err := json.Unmarshal(children[0], &firstChild); err != nil {
+			return fmt.Errorf("taskItem must begin with a paragraph")
+		}
+		var firstType string
+		if err := json.Unmarshal(firstChild["type"], &firstType); err != nil || firstType != "paragraph" {
+			return fmt.Errorf("taskItem must begin with a paragraph")
+		}
+		attrs := make(map[string]json.RawMessage)
+		_ = json.Unmarshal(object["attrs"], &attrs)
+		var checked bool
+		_ = json.Unmarshal(attrs["checked"], &checked)
+		if checked {
+			state.text.WriteString("- [x] ")
+		} else {
+			state.text.WriteString("- [ ] ")
+		}
+		for _, child := range children {
+			if err := validateDocumentNode(child, "block", depth+1, state); err != nil {
 				return err
 			}
 		}
@@ -351,6 +399,16 @@ func validateDocumentAttrs(object map[string]json.RawMessage, nodeType string) e
 		var latex string
 		if err := json.Unmarshal(attrs["latex"], &latex); err != nil || strings.TrimSpace(latex) == "" || len(latex) > 16*1024 {
 			return fmt.Errorf("%s latex must be a non-empty string of at most 16 KiB", nodeType)
+		}
+	case "taskItem":
+		if err := rejectDocumentKeys(attrs, "checked"); err != nil {
+			return err
+		}
+		if checkedRaw, ok := attrs["checked"]; ok {
+			var checked bool
+			if err := json.Unmarshal(checkedRaw, &checked); err != nil {
+				return fmt.Errorf("taskItem checked must be a boolean")
+			}
 		}
 	case "codeBlock":
 		if err := rejectDocumentKeys(attrs, "language"); err != nil {

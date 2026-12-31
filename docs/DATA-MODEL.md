@@ -5,8 +5,8 @@
 Representa a nota propriamente dita: identidade, título, tipo, MIME, conteúdo, documento opcional e timestamps. A exclusão é lógica: a nota e todas as suas subnotas recebem `is_deleted = 1` e `deleted_at`, permanecendo no Limbo com branches, atributos, visualizações e anexos intactos para restauração. Após o período configurado em `limbo_retention_days` (padrão 7 dias), as linhas expiradas são removidas fisicamente em cascata, limpando também blobs sem outras referências.
 
 - `content`: texto simples de notas legadas ou projeção textual do documento rico para pesquisa.
-- `document_json`: JSON ProseMirror v2 para notas ricas; permanece `NULL` em notas de texto simples.
-- `document_version`: versão do schema do documento, atualmente 2 (documentos antigos podem continuar na v1).
+- `document_json`: JSON ProseMirror v3 para notas ricas; permanece `NULL` em notas de texto simples.
+- `document_version`: versão do schema do documento, atualmente 3 (documentos antigos podem continuar nas versões 1 e 2).
 
 A migration de documentos é aditiva. Notas já existentes permanecem com seu texto original e `document_json = NULL`; nenhuma conversão automática é executada.
 

@@ -28,7 +28,7 @@ Os números do baseline são dependentes da máquina e não devem ser tratados c
 
 Notas simples mantêm o texto original em `notes.content`. Notas ricas armazenam o JSON ProseMirror em `notes.document_json`, identificado por `notes.document_version`. A coluna `content` recebe somente uma projeção textual para manter a pesquisa FTS5 e compatibilidade com clientes antigos.
 
-A versão 1 é um subconjunto de nós e marcas compatível com o StarterKit do TipTap. A validação acontece na API antes da persistência. A especificação está em [DOCUMENT-FORMAT.md](DOCUMENT-FORMAT.md).
+A versão 3 mantém a compatibilidade com os documentos anteriores e adiciona listas de tarefas com estado marcado/não marcado. A validação acontece na API antes da persistência. A especificação está em [DOCUMENT-FORMAT.md](DOCUMENT-FORMAT.md).
 
 ## Indexação semântica
 

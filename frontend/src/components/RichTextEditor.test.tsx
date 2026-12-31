@@ -513,3 +513,73 @@ describe("RichTextEditor internal links", () => {
   });
 
 });
+
+
+describe("RichTextEditor task lists", () => {
+  let container: HTMLDivElement | undefined;
+  let dispose: (() => void) | undefined;
+
+  afterEach(() => {
+    dispose?.();
+    dispose = undefined;
+    container?.remove();
+    container = undefined;
+  });
+
+  it("renders legacy Markdown task lists and saves checkbox changes", async () => {
+    const onChange = vi.fn();
+    container = document.createElement("div");
+    document.body.appendChild(container);
+    dispose = render(() => (
+      <RichTextEditor
+        noteId="task-markdown-note"
+        document={null}
+        text="- [ ] Revisar rascunho\\n- [x] Enviar versao final"
+        onChange={onChange}
+        onOpenNote={() => {}}
+      />
+    ), container);
+
+    await vi.waitFor(() => expect(container!.querySelectorAll(".task-item")).toHaveLength(2));
+    const checkboxes = Array.from(container.querySelectorAll<HTMLInputElement>(".task-item input[type=checkbox]"));
+    expect(checkboxes.map((checkbox) => checkbox.checked)).toEqual([false, true]);
+    checkboxes[0].click();
+
+    await vi.waitFor(() => {
+      const saved = onChange.mock.calls.at(-1)?.[0] as ProseMirrorDocument | undefined;
+      const list = saved?.content.find((node) => node.type === "taskList");
+      expect(list?.content?.[0].attrs?.checked).toBe(true);
+    });
+  });
+
+  it("inserts a task list from the slash command menu", async () => {
+    const onChange = vi.fn();
+    container = document.createElement("div");
+    document.body.appendChild(container);
+    dispose = render(() => (
+      <RichTextEditor
+        noteId="task-slash-note"
+        document={{ type: "doc", content: [{ type: "paragraph" }] }}
+        text=""
+        onChange={onChange}
+        onOpenNote={() => {}}
+      />
+    ), container);
+
+    await vi.waitFor(() => expect(container!.querySelector(".tiptap-content")).not.toBeNull());
+    const editorDom = container.querySelector(".tiptap-content") as HTMLElement & {
+      editor: { commands: { focus: () => void; insertContent: (content: string) => void } };
+    };
+    editorDom.editor.commands.focus();
+    editorDom.editor.commands.insertContent("/");
+    await vi.waitFor(() => expect(container!.querySelector(".suggestion-popup")).not.toBeNull());
+    const command = Array.from(container.querySelectorAll<HTMLButtonElement>(".suggestion-item"))
+      .find((button) => button.textContent?.includes("Lista de tarefas"));
+    expect(command).toBeTruthy();
+    command!.click();
+
+    await vi.waitFor(() => expect(container!.querySelector(".task-list .task-item input[type=checkbox]")).not.toBeNull());
+    const saved = onChange.mock.calls.at(-1)?.[0] as ProseMirrorDocument;
+    expect(saved.content.some((node) => node.type === "taskList")).toBe(true);
+  });
+});
