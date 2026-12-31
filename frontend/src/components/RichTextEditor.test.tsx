@@ -571,7 +571,7 @@ describe("RichTextEditor task lists", () => {
       editor: { commands: { focus: () => void; insertContent: (content: string) => void } };
     };
     editorDom.editor.commands.focus();
-    editorDom.editor.commands.insertContent("/");
+    editorDom.editor.commands.insertContent("/li");
     await vi.waitFor(() => expect(container!.querySelector(".suggestion-popup")).not.toBeNull());
     const command = Array.from(container.querySelectorAll<HTMLButtonElement>(".suggestion-item"))
       .find((button) => button.textContent?.includes("Lista de tarefas"));
