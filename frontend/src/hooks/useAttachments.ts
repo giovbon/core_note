@@ -21,7 +21,6 @@ interface AttachmentDependencies {
   setPendingAttachmentDelete: Setter<Attachment | null>;
   selectedAttachment: Accessor<Attachment | null>;
   setSelectedAttachment: Setter<Attachment | null>;
-  setRenamingAttachment: Setter<boolean>;
   renamingAttachmentTarget: Accessor<Attachment | null>;
   setRenamingAttachmentTarget: Setter<Attachment | null>;
   attachmentRenameBusy: Accessor<boolean>;
@@ -38,7 +37,7 @@ export function createAttachments(deps: AttachmentDependencies) {
     attachmentsByParent, setAttachmentsByParent, treeKey, expandBranchesForNote,
     refreshTree, loadTreePage, loadTreeAttachments, setMessage, setPendingAttachmentNoteId,
     setTreeMenu, contextAttachmentInput, setPendingAttachmentDelete,
-    selectedAttachment, setSelectedAttachment, setRenamingAttachment,
+    selectedAttachment, setSelectedAttachment,
     renamingAttachmentTarget, setRenamingAttachmentTarget,
     attachmentRenameBusy, setAttachmentRenameBusy,
     setAttachmentRenameError, attachmentNameDraft,
@@ -78,7 +77,7 @@ export function createAttachments(deps: AttachmentDependencies) {
     setPendingAttachmentDelete(item);
   }
 
-  function applyRenamedAttachment(renamed: Attachment) {
+  function applyRenamedAttachment(renamed: Attachment, notify = true) {
     setAttachmentsByParent((currentMap) => {
       const next: Record<string, Attachment[]> = {};
       for (const [key, items] of Object.entries(currentMap)) {
@@ -90,41 +89,87 @@ export function createAttachments(deps: AttachmentDependencies) {
       setSelectedAttachment(renamed);
     }
     setChildOrderRevision((revision) => revision + 1);
-    setMessage(`Anexo renomeado para "${renamed.fileName}".`);
+    if (notify) setMessage(`Anexo renomeado para "${renamed.fileName}".`);
   }
 
-  function startRenamingAttachment(item: Attachment) {
-    setAttachmentNameDraft(item.fileName);
-    setAttachmentRenameError("");
-    setRenamingAttachment(true);
+  let inlineRenameTimer: number | undefined;
+  let inlineRenameRevision = 0;
+  let inlineRenamePending: { attachmentId: string; fileName: string; revision: number } | null = null;
+  let inlineRenameTask: Promise<void> | null = null;
+
+  function updateAttachmentTitle(item: Attachment, value: string) {
+    setAttachmentNameDraft(value);
     setMessage("");
+    const revision = ++inlineRenameRevision;
+    inlineRenamePending = { attachmentId: item.id, fileName: value, revision };
+    if (inlineRenameTimer !== undefined) window.clearTimeout(inlineRenameTimer);
+    inlineRenameTimer = window.setTimeout(() => {
+      inlineRenameTimer = undefined;
+      void flushAttachmentTitleRename();
+    }, 700);
   }
 
-  function cancelRenamingAttachment() {
-    setRenamingAttachment(false);
-    setAttachmentNameDraft("");
-    setAttachmentRenameError("");
-  }
+  async function flushAttachmentTitleRename(): Promise<void> {
+    if (inlineRenameTimer !== undefined) {
+      window.clearTimeout(inlineRenameTimer);
+      inlineRenameTimer = undefined;
+    }
+    const pending = inlineRenamePending;
+    if (!pending) return;
 
-  async function saveAttachmentName() {
-    const current = selectedAttachment();
-    if (!current || attachmentRenameBusy()) return;
-    const name = attachmentNameDraft().trim();
+    const name = pending.fileName.trim();
     if (!name) {
-      setMessage("Informe um nome para o anexo");
+      if (inlineRenamePending?.revision === pending.revision) {
+        inlineRenamePending = null;
+        setMessage("Informe um nome para o anexo");
+      }
       return;
     }
-    setAttachmentRenameBusy(true);
-    setAttachmentRenameError("");
-    try {
-      const renamed = await api.renameAttachment(current.id, name);
-      applyRenamedAttachment(renamed);
-      setRenamingAttachment(false);
-      setAttachmentNameDraft("");
-    } catch (error) {
-      setMessage(error instanceof Error ? error.message : "Não foi possível renomear o anexo");
-    } finally {
-      setAttachmentRenameBusy(false);
+
+    if (inlineRenameTask) {
+      await inlineRenameTask;
+      if (inlineRenamePending && inlineRenamePending.revision !== pending.revision) {
+        await flushAttachmentTitleRename();
+      }
+      return;
+    }
+
+    let current: Attachment | undefined;
+    for (const items of Object.values(attachmentsByParent())) {
+      current = items.find((entry) => entry.id === pending.attachmentId);
+      if (current) break;
+    }
+    if (!current && selectedAttachment()?.id === pending.attachmentId) current = selectedAttachment() ?? undefined;
+    if (!current) {
+      inlineRenamePending = null;
+      return;
+    }
+    if (name === current.fileName) {
+      if (inlineRenamePending?.revision === pending.revision) inlineRenamePending = null;
+      return;
+    }
+
+    const revision = pending.revision;
+    const task = (async () => {
+      try {
+        const renamed = await api.renameAttachment(current!.id, name);
+        applyRenamedAttachment(renamed, false);
+        if (inlineRenamePending?.revision === revision) {
+          inlineRenamePending = null;
+          setAttachmentNameDraft(renamed.fileName);
+        }
+      } catch (error) {
+        if (inlineRenamePending?.revision === revision) {
+          inlineRenamePending = null;
+          setMessage(error instanceof Error ? error.message : "Não foi possível renomear o anexo");
+        }
+      }
+    })();
+    inlineRenameTask = task;
+    await task;
+    if (inlineRenameTask === task) inlineRenameTask = null;
+    if (inlineRenamePending && inlineRenamePending.revision !== revision) {
+      await flushAttachmentTitleRename();
     }
   }
 
@@ -177,7 +222,6 @@ export function createAttachments(deps: AttachmentDependencies) {
       });
       if (selectedAttachment()?.id === item.id) {
         setSelectedAttachment(null);
-        setRenamingAttachment(false);
         setImageViewerOpen(false);
       }
       await refreshTree();
@@ -218,7 +262,7 @@ export function createAttachments(deps: AttachmentDependencies) {
 
   return {
     uploadNoteAttachment, requestUploadToNote, requestDeleteAttachment,
-    startRenamingAttachment, cancelRenamingAttachment, saveAttachmentName,
+    updateAttachmentTitle, flushAttachmentTitleRename,
     requestRenameAttachment, cancelAttachmentRenameDialog, saveAttachmentRenameDialog,
     removeNoteAttachment, formatAttachmentSize, attachmentIcon,
     attachmentKindLabel, isPdfAttachment, isEpubAttachment,
