@@ -534,7 +534,7 @@ describe("RichTextEditor task lists", () => {
       <RichTextEditor
         noteId="task-markdown-note"
         document={null}
-        text="- [ ] Revisar rascunho\\n- [x] Enviar versao final"
+        text={["- [ ] Revisar rascunho", "- [x] Enviar versao final"].join("\n")}
         onChange={onChange}
         onOpenNote={() => {}}
       />
