@@ -124,12 +124,12 @@ export default function SpreadsheetEditor(props: { value: string; onChange: (val
             <div class="spreadsheet-help-header">
               <div>
                 <div class="spreadsheet-help-heading">Ajuda da planilha</div>
-                <p>Digite uma formula diretamente em uma celula. Toda formula comeca com <code>=</code>.</p>
+                <p>Digite uma fórmula diretamente em uma célula. Toda fórmula começa com <code>=</code>.</p>
               </div>
               <button class="icon-button spreadsheet-help-close" type="button" aria-label="Fechar dicas" onClick={() => setHelpOpen(false)}>×</button>
             </div>
             <div class="spreadsheet-help-section">
-              <span class="spreadsheet-help-label">Funcoes disponiveis</span>
+              <span class="spreadsheet-help-label">Funções disponíveis</span>
               <div class="spreadsheet-formula-list">
                 <div><code>=SUM(A1:A5)</code><span>Soma os valores</span></div>
                 <div><code>=AVERAGE(A1:A5)</code><span>Calcula a média</span></div>
