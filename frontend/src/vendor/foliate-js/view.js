@@ -78,48 +78,11 @@ const fetchFile = async url => {
 
 export const makeBook = async file => {
     if (typeof file === 'string') file = await fetchFile(file)
-    let book
-    if (file.isDirectory) {
-        const loader = await makeDirectoryLoader(file)
-        const { EPUB } = await import('./epub.js')
-        book = await new EPUB(loader).init()
-    }
-    else if (!file.size) throw new NotFoundError('File not found')
-    else if (await isZip(file)) {
-        const loader = await makeZipLoader(file)
-        if (isCBZ(file)) {
-            const { makeComicBook } = await import('./comic-book.js')
-            book = makeComicBook(loader, file)
-        }
-        else if (isFBZ(file)) {
-            const { makeFB2 } = await import('./fb2.js')
-            const { entries } = loader
-            const entry = entries.find(entry => entry.filename.endsWith('.fb2'))
-            const blob = await loader.loadBlob((entry ?? entries[0]).filename)
-            book = await makeFB2(blob)
-        }
-        else {
-            const { EPUB } = await import('./epub.js')
-            book = await new EPUB(loader).init()
-        }
-    }
-    else if (await isPDF(file)) {
-        const { makePDF } = await import('./pdf.js')
-        book = await makePDF(file)
-    }
-    else {
-        const { isMOBI, MOBI } = await import('./mobi.js')
-        if (await isMOBI(file)) {
-            const fflate = await import('./vendor/fflate.js')
-            book = await new MOBI({ unzlib: fflate.unzlibSync }).open(file)
-        }
-        else if (isFB2(file)) {
-            const { makeFB2 } = await import('./fb2.js')
-            book = await makeFB2(file)
-        }
-    }
-    if (!book) throw new UnsupportedTypeError('File type not supported')
-    return book
+    if (!file?.size) throw new NotFoundError('File not found')
+    if (!await isZip(file)) throw new UnsupportedTypeError('Only EPUB/ZIP files are supported')
+    const loader = await makeZipLoader(file)
+    const { EPUB } = await import('./epub.js')
+    return new EPUB(loader).init()
 }
 
 class CursorAutohider {
