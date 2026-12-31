@@ -344,8 +344,16 @@
   letter-spacing: inherit;
   line-height: inherit;
 }
-.file-note-header .note-meta { margin: 10px 0 0; }
-.file-note-origin { margin: 8px 0 0; color: var(--muted-2); font-size: 11px; }
+.file-note-meta-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 10px;
+  margin-top: 2px;
+}
+.file-note-header .file-note-meta-row .note-meta { margin: 0; }
+.file-note-origin { color: var(--muted-2); font-size: 11px; }
+.file-note-origin::before { content: "·"; margin-right: 8px; }
 .file-note-icon {
   display: grid;
   place-items: center;

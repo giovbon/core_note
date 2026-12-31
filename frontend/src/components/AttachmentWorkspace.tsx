@@ -72,8 +72,9 @@ export default function AttachmentWorkspace(props: AttachmentWorkspaceProps) {
                 onValueBlur={props.onTitleCommit}
               />
             </h1>
-            <p class="note-meta">{props.kindLabel(attachment())} · {props.formatSize(attachment().size)} · {new Date(attachment().createdAt).toLocaleString("pt-BR")}</p>
-            <p class="file-note-origin">
+            <div class="file-note-meta-row">
+            <span class="note-meta">{props.kindLabel(attachment())} · {props.formatSize(attachment().size)} · {new Date(attachment().createdAt).toLocaleString("pt-BR")}</span>
+            <span class="file-note-origin">
               <Show when={attachment().parentId} fallback={<>Na raiz · origem{" "}
                 <button class="link-button" type="button" onClick={() => props.onOpenNote(attachment().noteId)}>{props.noteTitleById(attachment().noteId)}</button>
               </>}>
@@ -81,7 +82,8 @@ export default function AttachmentWorkspace(props: AttachmentWorkspaceProps) {
                   <button class="link-button" type="button" onClick={() => props.onOpenNote(parentId())}>{props.noteTitleById(parentId())}</button>
                 </>}
               </Show>
-            </p>
+            </span>
+            </div>
           </div>
           <div class="file-note-actions">
             <Show when={attachment().mediaType.startsWith("image/")}>
