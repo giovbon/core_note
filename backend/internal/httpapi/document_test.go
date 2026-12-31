@@ -212,7 +212,7 @@ func TestValidateAndProjectDocumentWithMathematicalFormulas(t *testing.T) {
 			{"type":"inlineMath","attrs":{"latex":"E=mc^2"}},
 			{"type":"text","text":"."}
 		]},
-		{"type":"blockMath","attrs":{"latex":"\\\\int_0^1 x^2 \\, dx = \\frac{1}{3}"}}
+		{"type":"blockMath","attrs":{"latex":"\\int_0^1 x^2 \\, dx = \\frac{1}{3}"}}
 	]}`)
 	_, projection, err := validateAndProjectDocument(input)
 	if err != nil {
