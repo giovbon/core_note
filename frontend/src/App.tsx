@@ -219,7 +219,7 @@ export default function App(props: { onLogout?: () => void } = {}) {
     setPendingAttachmentDelete, selectedAttachment, setSelectedAttachment,
     renamingAttachmentTarget, setRenamingAttachmentTarget,
     attachmentRenameBusy, setAttachmentRenameBusy, setAttachmentRenameError,
-    attachmentNameDraft, setAttachmentNameDraft,
+    setAttachmentNameDraft,
     attachmentDialogNameDraft, setAttachmentDialogNameDraft, setImageViewerOpen,
   });
   const {

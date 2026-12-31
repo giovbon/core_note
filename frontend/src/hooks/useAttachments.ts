@@ -26,7 +26,6 @@ interface AttachmentDependencies {
   attachmentRenameBusy: Accessor<boolean>;
   setAttachmentRenameBusy: Setter<boolean>;
   setAttachmentRenameError: Setter<string>;
-  attachmentNameDraft: Accessor<string>;
   setAttachmentNameDraft: Setter<string>;
   attachmentDialogNameDraft: Accessor<string>;
   setAttachmentDialogNameDraft: Setter<string>;
@@ -42,7 +41,7 @@ export function createAttachments(deps: AttachmentDependencies) {
     selectedAttachment, setSelectedAttachment,
     renamingAttachmentTarget, setRenamingAttachmentTarget,
     attachmentRenameBusy, setAttachmentRenameBusy,
-    setAttachmentRenameError, attachmentNameDraft, setAttachmentNameDraft,
+    setAttachmentRenameError, setAttachmentNameDraft,
     attachmentDialogNameDraft, setAttachmentDialogNameDraft, setImageViewerOpen,
   } = deps;
 
@@ -166,6 +165,9 @@ export function createAttachments(deps: AttachmentDependencies) {
       } catch (error) {
         if (inlineRenamePending?.revision === revision) {
           inlineRenamePending = null;
+          if (selectedAttachment()?.id === pending.attachmentId) {
+            setAttachmentNameDraft(selectedAttachment()?.fileName ?? "");
+          }
           setMessage(error instanceof Error ? error.message : "Não foi possível renomear o anexo");
         }
       }

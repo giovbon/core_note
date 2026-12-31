@@ -104,7 +104,6 @@ function createController(initial: {
       attachmentRenameBusy,
       setAttachmentRenameBusy,
       setAttachmentRenameError,
-      attachmentNameDraft,
       setAttachmentNameDraft,
       attachmentDialogNameDraft,
       setAttachmentDialogNameDraft,
