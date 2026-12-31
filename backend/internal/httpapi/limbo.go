@@ -244,29 +244,29 @@ func (s *Server) runLimboCleanupLoop(ctx context.Context) {
  // Active notes found below a deleted node are preserved and promoted to the root
  // only when deleting the subtree would otherwise leave them without a location.
  func (s *Server) permanentlyDeleteLimboNote(w http.ResponseWriter, r *http.Request) {
-  id := r.PathValue("id")
+	id := r.PathValue("id")
 
-  s.blobMu.Lock()
-  defer s.blobMu.Unlock()
+	s.blobMu.Lock()
+	defer s.blobMu.Unlock()
 
-  tx, err := s.db.BeginTx(r.Context(), nil)
-  if err != nil {
-   writeError(w, http.StatusInternalServerError, "database_error", "Could not start permanent deletion transaction")
-   return
-  }
-  defer tx.Rollback()
+	tx, err := s.db.BeginTx(r.Context(), nil)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "database_error", "Could not start permanent deletion transaction")
+		return
+	}
+	defer tx.Rollback()
 
-  var exists int
-  if err := tx.QueryRowContext(r.Context(), `SELECT 1 FROM notes WHERE id = ? AND is_deleted = 1`, id).Scan(&exists); err != nil {
-   if errors.Is(err, sql.ErrNoRows) {
-    writeError(w, http.StatusNotFound, "limbo_note_not_found", "Deleted note not found")
-   } else {
-    writeError(w, http.StatusInternalServerError, "database_error", "Could not load deleted note")
-   }
-   return
-  }
+	var exists int
+	if err := tx.QueryRowContext(r.Context(), `SELECT 1 FROM notes WHERE id = ? AND is_deleted = 1`, id).Scan(&exists); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			writeError(w, http.StatusNotFound, "limbo_note_not_found", "Deleted note not found")
+		} else {
+			writeError(w, http.StatusInternalServerError, "database_error", "Could not load deleted note")
+		}
+		return
+	}
 
-  rows, err := tx.QueryContext(r.Context(), `
+	rows, err := tx.QueryContext(r.Context(), `
    WITH RECURSIVE subtree(id) AS (
     SELECT id FROM notes WHERE id = ? AND is_deleted = 1
     UNION
@@ -277,173 +277,173 @@ func (s *Server) runLimboCleanupLoop(ctx context.Context) {
    )
    SELECT id FROM subtree
   `, id)
-  if err != nil {
-   writeError(w, http.StatusInternalServerError, "database_error", "Could not load Limbo hierarchy")
-   return
-  }
-  ids := make([]string, 0)
-  for rows.Next() {
-   var noteID string
-   if err := rows.Scan(&noteID); err != nil {
-    rows.Close()
-    writeError(w, http.StatusInternalServerError, "database_error", "Could not read Limbo hierarchy")
-    return
-   }
-   ids = append(ids, noteID)
-  }
-  if err := rows.Err(); err != nil {
-   rows.Close()
-   writeError(w, http.StatusInternalServerError, "database_error", "Could not finish reading Limbo hierarchy")
-   return
-  }
-  rows.Close()
-  if len(ids) == 0 {
-   writeError(w, http.StatusNotFound, "limbo_note_not_found", "Deleted note not found")
-   return
-  }
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "database_error", "Could not load Limbo hierarchy")
+		return
+	}
+	ids := make([]string, 0)
+	for rows.Next() {
+		var noteID string
+		if err := rows.Scan(&noteID); err != nil {
+			rows.Close()
+			writeError(w, http.StatusInternalServerError, "database_error", "Could not read Limbo hierarchy")
+			return
+		}
+		ids = append(ids, noteID)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		writeError(w, http.StatusInternalServerError, "database_error", "Could not finish reading Limbo hierarchy")
+		return
+	}
+	rows.Close()
+	if len(ids) == 0 {
+		writeError(w, http.StatusNotFound, "limbo_note_not_found", "Deleted note not found")
+		return
+	}
 
-  batches := stringBatches(ids)
-  blobHashSet := make(map[string]struct{})
-  preservedChildren := make(map[string]struct{})
+	batches := stringBatches(ids)
+	blobHashSet := make(map[string]struct{})
+	preservedChildren := make(map[string]struct{})
 
-  for _, batch := range batches {
-   placeholders := notesPlaceholders(len(batch))
-   args := make([]any, 0, len(batch)*2)
-   for _, noteID := range batch {
-    args = append(args, noteID)
-   }
-   for _, noteID := range batch {
-    args = append(args, noteID)
-   }
-   blobRows, err := tx.QueryContext(r.Context(), `
+	for _, batch := range batches {
+		placeholders := notesPlaceholders(len(batch))
+		args := make([]any, 0, len(batch)*2)
+		for _, noteID := range batch {
+			args = append(args, noteID)
+		}
+		for _, noteID := range batch {
+			args = append(args, noteID)
+		}
+		blobRows, err := tx.QueryContext(r.Context(), `
     SELECT DISTINCT blob_sha256 FROM note_attachments
     WHERE note_id IN (`+placeholders+`) OR parent_id IN (`+placeholders+`)
    `, args...)
-   if err != nil {
-    writeError(w, http.StatusInternalServerError, "database_error", "Could not load Limbo attachments")
-    return
-   }
-   for blobRows.Next() {
-    var hash string
-    if err := blobRows.Scan(&hash); err != nil {
-     blobRows.Close()
-     writeError(w, http.StatusInternalServerError, "database_error", "Could not read Limbo attachments")
-     return
-    }
-    blobHashSet[hash] = struct{}{}
-   }
-   if err := blobRows.Err(); err != nil {
-    blobRows.Close()
-    writeError(w, http.StatusInternalServerError, "database_error", "Could not finish reading Limbo attachments")
-    return
-   }
-   blobRows.Close()
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "database_error", "Could not load Limbo attachments")
+			return
+		}
+		for blobRows.Next() {
+			var hash string
+			if err := blobRows.Scan(&hash); err != nil {
+				blobRows.Close()
+				writeError(w, http.StatusInternalServerError, "database_error", "Could not read Limbo attachments")
+				return
+			}
+			blobHashSet[hash] = struct{}{}
+		}
+		if err := blobRows.Err(); err != nil {
+			blobRows.Close()
+			writeError(w, http.StatusInternalServerError, "database_error", "Could not finish reading Limbo attachments")
+			return
+		}
+		blobRows.Close()
 
-   childArgs := make([]any, 0, len(batch))
-   for _, noteID := range batch {
-    childArgs = append(childArgs, noteID)
-   }
-   childRows, err := tx.QueryContext(r.Context(), `
+		childArgs := make([]any, 0, len(batch))
+		for _, noteID := range batch {
+			childArgs = append(childArgs, noteID)
+		}
+		childRows, err := tx.QueryContext(r.Context(), `
     SELECT DISTINCT b.child_id
     FROM branches b
     JOIN notes child ON child.id = b.child_id AND child.is_deleted = 0
     WHERE b.parent_id IN (`+placeholders+`)
    `, childArgs...)
-   if err != nil {
-    writeError(w, http.StatusInternalServerError, "database_error", "Could not load active child notes")
-    return
-   }
-   for childRows.Next() {
-    var childID string
-    if err := childRows.Scan(&childID); err != nil {
-     childRows.Close()
-     writeError(w, http.StatusInternalServerError, "database_error", "Could not read active child notes")
-     return
-    }
-    preservedChildren[childID] = struct{}{}
-   }
-   if err := childRows.Err(); err != nil {
-    childRows.Close()
-    writeError(w, http.StatusInternalServerError, "database_error", "Could not finish reading active child notes")
-    return
-   }
-   childRows.Close()
-  }
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "database_error", "Could not load active child notes")
+			return
+		}
+		for childRows.Next() {
+			var childID string
+			if err := childRows.Scan(&childID); err != nil {
+				childRows.Close()
+				writeError(w, http.StatusInternalServerError, "database_error", "Could not read active child notes")
+				return
+			}
+			preservedChildren[childID] = struct{}{}
+		}
+		if err := childRows.Err(); err != nil {
+			childRows.Close()
+			writeError(w, http.StatusInternalServerError, "database_error", "Could not finish reading active child notes")
+			return
+		}
+		childRows.Close()
+	}
 
-  for _, batch := range batches {
-   placeholders := notesPlaceholders(len(batch))
-   args := make([]any, 0, len(batch))
-   for _, noteID := range batch {
-    args = append(args, noteID)
-   }
-   if _, err := tx.ExecContext(r.Context(), `DELETE FROM notes WHERE id IN (`+placeholders+`)`, args...); err != nil {
-    writeError(w, http.StatusInternalServerError, "database_error", "Could not permanently delete Limbo hierarchy")
-    return
-   }
-  }
+	for _, batch := range batches {
+		placeholders := notesPlaceholders(len(batch))
+		args := make([]any, 0, len(batch))
+		for _, noteID := range batch {
+			args = append(args, noteID)
+		}
+		if _, err := tx.ExecContext(r.Context(), `DELETE FROM notes WHERE id IN (`+placeholders+`)`, args...); err != nil {
+			writeError(w, http.StatusInternalServerError, "database_error", "Could not permanently delete Limbo hierarchy")
+			return
+		}
+	}
 
-  now := time.Now().UTC().Format(time.RFC3339Nano)
-  for childID := range preservedChildren {
-   var locations int
-   if err := tx.QueryRowContext(r.Context(), `SELECT COUNT(*) FROM branches WHERE child_id = ?`, childID).Scan(&locations); err != nil {
-    writeError(w, http.StatusInternalServerError, "database_error", "Could not check active child locations")
-    return
-   }
-   if locations > 0 {
-    continue
-   }
-   branchID, err := newID()
-   if err != nil {
-    writeError(w, http.StatusInternalServerError, "id_error", "Could not create a root location for an active child")
-    return
-   }
-   position, err := nextPosition(r.Context(), tx, nil)
-   if err != nil {
-    writeError(w, http.StatusInternalServerError, "database_error", "Could not position active child note")
-    return
-   }
-   if _, err := tx.ExecContext(r.Context(), `
+	now := time.Now().UTC().Format(time.RFC3339Nano)
+	for childID := range preservedChildren {
+		var locations int
+		if err := tx.QueryRowContext(r.Context(), `SELECT COUNT(*) FROM branches WHERE child_id = ?`, childID).Scan(&locations); err != nil {
+			writeError(w, http.StatusInternalServerError, "database_error", "Could not check active child locations")
+			return
+		}
+		if locations > 0 {
+			continue
+		}
+		branchID, err := newID()
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "id_error", "Could not create a root location for an active child")
+			return
+		}
+		position, err := nextPosition(r.Context(), tx, nil)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "database_error", "Could not position active child note")
+			return
+		}
+		if _, err := tx.ExecContext(r.Context(), `
     INSERT INTO branches(id, parent_id, child_id, position, created_at)
     VALUES(?, NULL, ?, ?, ?)
    `, branchID, childID, position, now); err != nil {
-    writeError(w, http.StatusInternalServerError, "database_error", "Could not preserve active child note")
-    return
-   }
-  }
+			writeError(w, http.StatusInternalServerError, "database_error", "Could not preserve active child note")
+			return
+		}
+	}
 
-  filesToRemove := make([]string, 0)
-  for hash := range blobHashSet {
-   var references int64
-   if err := tx.QueryRowContext(r.Context(), `SELECT COUNT(*) FROM note_attachments WHERE blob_sha256 = ?`, hash).Scan(&references); err != nil {
-    writeError(w, http.StatusInternalServerError, "database_error", "Could not check attachment references")
-    return
-   }
-   if references != 0 {
-    continue
-   }
-   if _, err := tx.ExecContext(r.Context(), `DELETE FROM blobs WHERE sha256 = ?`, hash); err != nil {
-    writeError(w, http.StatusInternalServerError, "database_error", "Could not remove unreferenced blob metadata")
-    return
-   }
-   if filePath := blobStoragePath(s.blobDir, hash); filePath != "" {
-    filesToRemove = append(filesToRemove, filePath)
-   }
-  }
+	filesToRemove := make([]string, 0)
+	for hash := range blobHashSet {
+		var references int64
+		if err := tx.QueryRowContext(r.Context(), `SELECT COUNT(*) FROM note_attachments WHERE blob_sha256 = ?`, hash).Scan(&references); err != nil {
+			writeError(w, http.StatusInternalServerError, "database_error", "Could not check attachment references")
+			return
+		}
+		if references != 0 {
+			continue
+		}
+		if _, err := tx.ExecContext(r.Context(), `DELETE FROM blobs WHERE sha256 = ?`, hash); err != nil {
+			writeError(w, http.StatusInternalServerError, "database_error", "Could not remove unreferenced blob metadata")
+			return
+		}
+		if filePath := blobStoragePath(s.blobDir, hash); filePath != "" {
+			filesToRemove = append(filesToRemove, filePath)
+		}
+	}
 
-  if err := tx.Commit(); err != nil {
-   writeError(w, http.StatusInternalServerError, "database_error", "Could not commit permanent deletion")
-   return
-  }
-  for _, filePath := range filesToRemove {
-   if err := os.Remove(filePath); err != nil && !errors.Is(err, os.ErrNotExist) {
-    slog.Error("remove permanently deleted Limbo blob", "path", filePath, "error", err)
-   }
-  }
-  if s.indexer != nil {
-   s.indexer.ForgetNotes(ids)
-   s.indexer.Wake()
-  }
-  w.WriteHeader(http.StatusNoContent)
+	if err := tx.Commit(); err != nil {
+		writeError(w, http.StatusInternalServerError, "database_error", "Could not commit permanent deletion")
+		return
+	}
+	for _, filePath := range filesToRemove {
+		if err := os.Remove(filePath); err != nil && !errors.Is(err, os.ErrNotExist) {
+			slog.Error("remove permanently deleted Limbo blob", "path", filePath, "error", err)
+		}
+	}
+	if s.indexer != nil {
+		s.indexer.ForgetNotes(ids)
+		s.indexer.Wake()
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func (s *Server) purgeExpiredLimbo(ctx context.Context) (int, error) {
