@@ -201,7 +201,8 @@ export function createAttachments(deps: AttachmentDependencies) {
   function attachmentKindLabel(item: Attachment): string {
     if (item.mediaType.startsWith("image/")) return "Imagem";
     if (item.mediaType.startsWith("text/")) return "Texto";
-    if (item.mediaType === "application/pdf") return "PDF";
+    if (item.mediaType.split(";")[0]?.trim().toLowerCase() === "application/pdf") return "PDF";
+    if (isEpubAttachment(item)) return "EPUB";
     return item.mediaType || "Arquivo";
   }
 
@@ -209,6 +210,10 @@ export function createAttachments(deps: AttachmentDependencies) {
     return item.mediaType.split(";")[0]?.trim().toLowerCase() === "application/pdf";
   }
 
+  function isEpubAttachment(item: Attachment): boolean {
+    const mediaType = item.mediaType.split(";")[0]?.trim().toLowerCase();
+    return mediaType === "application/epub+zip" || item.fileName.toLowerCase().endsWith(".epub");
+  }
 
 
   return {
@@ -216,6 +221,6 @@ export function createAttachments(deps: AttachmentDependencies) {
     startRenamingAttachment, cancelRenamingAttachment, saveAttachmentName,
     requestRenameAttachment, cancelAttachmentRenameDialog, saveAttachmentRenameDialog,
     removeNoteAttachment, formatAttachmentSize, attachmentIcon,
-    attachmentKindLabel, isPdfAttachment,
+    attachmentKindLabel, isPdfAttachment, isEpubAttachment,
   };
 }

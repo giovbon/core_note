@@ -276,5 +276,8 @@ describe("createAttachments", () => {
     expect(controller.attachments.attachmentIcon(makeAttachment({ mediaType: "image/png" }))).toBe("image");
     expect(controller.attachments.attachmentKindLabel(makeAttachment({ mediaType: "application/pdf" }))).toBe("PDF");
     expect(controller.attachments.isPdfAttachment(makeAttachment({ mediaType: "application/pdf; charset=binary" }))).toBe(true);
+    expect(controller.attachments.isEpubAttachment(makeAttachment({ fileName: "LIVRO.EPUB", mediaType: "application/octet-stream" }))).toBe(true);
+    expect(controller.attachments.isEpubAttachment(makeAttachment({ mediaType: "application/epub+zip" }))).toBe(true);
+    expect(controller.attachments.attachmentKindLabel(makeAttachment({ fileName: "livro.epub", mediaType: "application/octet-stream" }))).toBe("EPUB");
   });
 });

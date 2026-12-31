@@ -6,6 +6,7 @@ import { APIError, api, type Attachment, type Attribute, type InheritedAttribute
 // Excalidraw é pesado e importa módulos ESM sem extensão que o Node do Vitest
 // não resolve; nos testes de fluxo da nota o editor de desenho não é exercitado.
 vi.mock("./components/DrawingEditor", () => ({ default: () => null }));
+vi.mock("./components/EpubPreview", () => ({ default: () => <div class="epub-reader-test" /> }));
 
 vi.mock("./api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./api")>();
@@ -562,6 +563,36 @@ describe("App", () => {
     deleteButton.click();
     await vi.waitFor(() => expect(root.querySelector(".confirm-dialog")).not.toBeNull());
     expect(root.querySelector(".context-menu")).toBeNull();
+  });
+
+  it("abre EPUB pelo menu de contexto no leitor interno", async () => {
+    const attachment: Attachment = {
+      id: "att-epub",
+      noteId: "note-a",
+      parentId: null,
+      sha256: "e".repeat(64),
+      fileName: "livro.epub",
+      mediaType: "application/epub+zip",
+      size: 4096,
+      createdAt: UPDATED_AT,
+      position: 0,
+    };
+    vi.mocked(api.attachmentsAt).mockImplementation(async (parentId) => parentId === null ? [{ ...attachment }] : []);
+    const root = await renderApp();
+    await vi.waitFor(() => expect(root.querySelectorAll(".attachment-row")).toHaveLength(1));
+
+    const row = root.querySelector<HTMLElement>(".attachment-row")!;
+    row.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 40, clientY: 80 }));
+    await vi.waitFor(() => expect(root.querySelector(".context-menu")).not.toBeNull());
+
+    const openButton = Array.from(root.querySelectorAll<HTMLButtonElement>(".context-menu-item"))
+      .find((button) => button.textContent?.trim() === "Abrir");
+    expect(openButton).toBeTruthy();
+    expect(openButton!.tagName).toBe("BUTTON");
+    openButton!.click();
+
+    await vi.waitFor(() => expect(root.querySelector(".epub-reader-test")).not.toBeNull());
+    expect(root.querySelector(".file-note-title")?.textContent).toBe("livro.epub");
   });
 
   it("renomeia anexo pelo menu de contexto e não exibe cabeçalho em PDF", async () => {

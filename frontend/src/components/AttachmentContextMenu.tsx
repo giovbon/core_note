@@ -8,6 +8,8 @@ interface AttachmentContextMenuProps {
   menu: Accessor<AttachmentMenuAnchor | null>;
   attachmentBusy: Accessor<boolean>;
   isPdf: (attachment: Attachment) => boolean;
+  isEpub: (attachment: Attachment) => boolean;
+  onOpenAttachment: (attachment: Attachment) => void;
   onClose: () => void;
   onRename: (attachment: Attachment) => void;
   onDelete: (attachment: Attachment) => void;
@@ -28,18 +30,29 @@ export default function AttachmentContextMenu(props: AttachmentContextMenuProps)
             <button class="context-menu-item" type="button" role="menuitem" onClick={() => props.onRename(menu().attachment)}>
               <Icon name="edit" size={14} /><span>Renomear</span>
             </button>
-            <a
-              class="context-menu-item"
-              role="menuitem"
-              href={props.isPdf(menu().attachment)
-                ? api.attachmentPreviewUrl(menu().attachment.id)
-                : api.attachmentDownloadUrl(menu().attachment.id)}
-              target="_blank"
-              rel="noreferrer"
-              onClick={props.onClose}
-            >
-              <Icon name="external" size={14} /><span>Abrir</span>
-            </a>
+            <Show when={props.isEpub(menu().attachment)} fallback={
+              <a
+                class="context-menu-item"
+                role="menuitem"
+                href={props.isPdf(menu().attachment)
+                  ? api.attachmentPreviewUrl(menu().attachment.id)
+                  : api.attachmentDownloadUrl(menu().attachment.id)}
+                target="_blank"
+                rel="noreferrer"
+                onClick={props.onClose}
+              >
+                <Icon name="external" size={14} /><span>Abrir</span>
+              </a>
+            }>
+              <button
+                class="context-menu-item"
+                type="button"
+                role="menuitem"
+                onClick={() => props.onOpenAttachment(menu().attachment)}
+              >
+                <Icon name="external" size={14} /><span>Abrir</span>
+              </button>
+            </Show>
             <a
               class="context-menu-item"
               role="menuitem"

@@ -3,6 +3,7 @@ import { Show, createSignal, onCleanup } from "solid-js";
 import { api, type Attachment } from "../api";
 import { Icon, type IconName } from "./Icons";
 import PdfPreview from "./PdfPreview";
+import EpubPreview from "./EpubPreview";
 
 const MOBILE_PDF_QUERY = "(max-width: 760px)";
 
@@ -28,6 +29,7 @@ interface AttachmentWorkspaceProps {
   setNameDraft: Setter<string>;
   renameBusy: Accessor<boolean>;
   isPdf: (attachment: Attachment) => boolean;
+  isEpub: (attachment: Attachment) => boolean;
   kindLabel: (attachment: Attachment) => string;
   formatSize: (size: number) => string;
   attachmentIcon: (attachment: Attachment) => IconName;
@@ -43,7 +45,11 @@ export default function AttachmentWorkspace(props: AttachmentWorkspaceProps) {
   const attachment = props.attachment;
   const mobilePdf = createMobilePdfViewport();
   return (
-    <article class={props.isPdf(attachment()) ? "note-editor file-note pdf-note" : "note-editor file-note"}>
+    <article class={
+      props.isPdf(attachment()) ? "note-editor file-note pdf-note"
+        : props.isEpub(attachment()) ? "note-editor file-note epub-note"
+          : "note-editor file-note"
+    }>
       <Show when={!props.isPdf(attachment())}>
         <header class="file-note-header">
           <div class="file-note-header-info">
@@ -100,7 +106,10 @@ export default function AttachmentWorkspace(props: AttachmentWorkspaceProps) {
           <PdfPreview attachment={attachment} />
         </Show>
       </Show>
-      <Show when={!attachment().mediaType.startsWith("image/") && !props.isPdf(attachment())}>
+      <Show when={props.isEpub(attachment())}>
+        <EpubPreview attachment={attachment} />
+      </Show>
+      <Show when={!attachment().mediaType.startsWith("image/") && !props.isPdf(attachment()) && !props.isEpub(attachment())}>
         <div class="file-preview file-generic-preview">
           <div class="file-note-icon"><Icon name={props.attachmentIcon(attachment())} size={24} /></div>
           <p>Pré-visualização não disponível para este tipo de arquivo.</p>

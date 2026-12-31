@@ -226,7 +226,7 @@ export default function App(props: { onLogout?: () => void } = {}) {
     startRenamingAttachment, cancelRenamingAttachment, saveAttachmentName,
     requestRenameAttachment, cancelAttachmentRenameDialog, saveAttachmentRenameDialog,
     removeNoteAttachment, formatAttachmentSize, attachmentIcon,
-    attachmentKindLabel, isPdfAttachment,
+    attachmentKindLabel, isPdfAttachment, isEpubAttachment,
   } = attachments;
 
   function handleNoteScroll(event: Event) {
@@ -612,6 +612,7 @@ export default function App(props: { onLogout?: () => void } = {}) {
                     setNameDraft={setAttachmentNameDraft}
                     renameBusy={attachmentRenameBusy}
                     isPdf={isPdfAttachment}
+                    isEpub={isEpubAttachment}
                     kindLabel={attachmentKindLabel}
                     formatSize={formatAttachmentSize}
                     attachmentIcon={attachmentIcon}
@@ -753,6 +754,11 @@ export default function App(props: { onLogout?: () => void } = {}) {
         menu={attachmentMenu}
         attachmentBusy={attachmentBusy}
         isPdf={isPdfAttachment}
+        isEpub={isEpubAttachment}
+        onOpenAttachment={(item) => {
+          setAttachmentMenu(null);
+          void openAttachment(item);
+        }}
         onClose={() => setAttachmentMenu(null)}
         onRename={(item) => {
           setAttachmentMenu(null);
