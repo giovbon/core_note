@@ -60,8 +60,10 @@ func validateDocumentNode(raw []byte, context string, depth int, state *document
 	switch nodeType {
 	case "doc", "paragraph", "bulletList", "listItem", "blockquote", "table", "tableRow", "tableCell", "tableHeader":
 		allowed = append(allowed, "content")
-	case "heading", "orderedList", "codeBlock", "image", "inlineMath", "blockMath":
+	case "heading", "orderedList", "codeBlock", "image":
 		allowed = append(allowed, "attrs", "content")
+	case "inlineMath", "blockMath":
+		allowed = append(allowed, "attrs")
 	case "text":
 		allowed = append(allowed, "text", "marks")
 	case "hardBreak", "horizontalRule":
