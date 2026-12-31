@@ -63,6 +63,7 @@ describe("RichTextEditor internal links", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     vi.mocked(api.suggestNotes).mockResolvedValue([]);
+    if (typeof HTMLDialogElement !== "undefined") HTMLDialogElement.prototype.showModal = vi.fn();
   });
 
   afterEach(() => {
@@ -379,4 +380,122 @@ describe("RichTextEditor internal links", () => {
       expect(container!.querySelector(".suggestion-popup")).toBeNull();
     });
   });
+
+  it("renders saved inline and block math nodes with KaTeX", async () => {
+    const mathDocument: ProseMirrorDocument = {
+      type: "doc",
+      content: [
+        { type: "paragraph", content: [
+          { type: "text", text: "Energia: " },
+          { type: "inlineMath", attrs: { latex: "E=mc^2" } },
+        ] },
+        { type: "blockMath", attrs: { latex: "\\int_0^1 x^2 \\, dx = \\frac{1}{3}" } },
+      ],
+    };
+    container = document.createElement("div");
+    document.body.appendChild(container);
+    dispose = render(() => (
+      <RichTextEditor
+        noteId="math-note"
+        document={mathDocument}
+        text="Energia: E=mc^2"
+        onChange={() => {}}
+        onOpenNote={() => {}}
+      />
+    ), container);
+
+    await vi.waitFor(() => {
+      expect(container!.querySelector('[data-type="inline-math"] .katex')).not.toBeNull();
+      expect(container!.querySelector('[data-type="block-math"] .katex')).not.toBeNull();
+    });
+    expect(container!.querySelector('[data-type="inline-math"]')?.getAttribute("data-latex")).toBe("E=mc^2");
+    expect(container!.querySelector('[data-type="block-math"]')?.getAttribute("data-latex")).toContain("\\int");
+  });
+
+  it("edits an existing formula and persists the new LaTeX", async () => {
+    const onChange = vi.fn();
+    const mathDocument: ProseMirrorDocument = {
+      type: "doc",
+      content: [{
+        type: "paragraph",
+        content: [{ type: "inlineMath", attrs: { latex: "x^2" } }],
+      }],
+    };
+    container = document.createElement("div");
+    document.body.appendChild(container);
+    dispose = render(() => (
+      <RichTextEditor
+        noteId="math-edit-note"
+        document={mathDocument}
+        text="x^2"
+        onChange={onChange}
+        onOpenNote={() => {}}
+      />
+    ), container);
+
+    let formula: HTMLElement | null = null;
+    await vi.waitFor(() => {
+      formula = container!.querySelector<HTMLElement>('[data-type="inline-math"]');
+      expect(formula).not.toBeNull();
+    });
+    formula!.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    let editorInput: HTMLTextAreaElement | null = null;
+    await vi.waitFor(() => {
+      editorInput = container!.querySelector<HTMLTextAreaElement>("#math-formula-source");
+      expect(editorInput?.value).toBe("x^2");
+    });
+    editorInput!.value = "\\sqrt{x}";
+    editorInput!.dispatchEvent(new Event("input", { bubbles: true }));
+    [...container!.querySelectorAll<HTMLButtonElement>("button")]
+      .find(button => button.textContent?.includes("Inserir fórmula"))?.click();
+
+    await vi.waitFor(() => {
+      const saved = onChange.mock.calls.at(-1)?.[0] as ProseMirrorDocument | undefined;
+      expect(saved?.content[0].content?.[0]).toMatchObject({
+        type: "inlineMath",
+        attrs: { latex: "\\sqrt{x}" },
+      });
+    });
+  });
+
+  it("inserts a block equation through the slash command", async () => {
+    const onChange = vi.fn();
+    container = document.createElement("div");
+    document.body.appendChild(container);
+    dispose = render(() => (
+      <RichTextEditor
+        noteId="math-insert-note"
+        document={{ type: "doc", content: [{ type: "paragraph" }] }}
+        text=""
+        onChange={onChange}
+        onOpenNote={() => {}}
+      />
+    ), container);
+
+    await vi.waitFor(() => expect(container!.querySelector(".tiptap-content")).not.toBeNull());
+    const editorDom = container!.querySelector(".tiptap-content") as HTMLElement & {
+      editor: { commands: { focus: () => void; insertContent: (content: string) => void } };
+    };
+    editorDom.editor.commands.focus();
+    editorDom.editor.commands.insertContent("/equation");
+
+    await vi.waitFor(() => {
+      expect([...container!.querySelectorAll(".suggestion-item")].some(button => button.textContent?.includes("Equação em bloco"))).toBe(true);
+    });
+    [...container!.querySelectorAll<HTMLButtonElement>(".suggestion-item")]
+      .find(button => button.textContent?.includes("Equação em bloco"))?.click();
+
+    await vi.waitFor(() => expect(container!.querySelector("#math-formula-source")).not.toBeNull());
+    const input = container!.querySelector<HTMLTextAreaElement>("#math-formula-source")!;
+    input.value = "\\sum_{i=1}^{n} i";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    [...container!.querySelectorAll<HTMLButtonElement>("button")]
+      .find(button => button.textContent?.includes("Inserir fórmula"))?.click();
+
+    await vi.waitFor(() => {
+      const saved = onChange.mock.calls.at(-1)?.[0] as ProseMirrorDocument | undefined;
+      expect(saved?.content.some(node => node.type === "blockMath" && node.attrs?.latex === "\\sum_{i=1}^{n} i")).toBe(true);
+    });
+  });
+
 });
