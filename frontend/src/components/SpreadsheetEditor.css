@@ -126,97 +126,107 @@
 
 
 
-/* Tema Core para Tabulator: substituir integralmente a paleta do tema base. */
+/* Tema escuro do Core carregado depois do tema Midnight do Tabulator. */
 .spreadsheet-grid .tabulator,
 .spreadsheet-grid .tabulator.tabulator {
-  border: 1px solid var(--border) !important;
+  color-scheme: dark !important;
+  color: #d7e1ee !important;
+  background: #0c1118 !important;
+  border: 1px solid #304257 !important;
   border-radius: 8px !important;
-  color: var(--text) !important;
-  background: var(--bg-elevated) !important;
   font-family: var(--font-sans) !important;
   font-size: var(--text-sm) !important;
 }
-.spreadsheet-grid .tabulator .tabulator-header {
-  border: 0 !important;
-  border-bottom: 1px solid var(--border-strong) !important;
-  color: var(--text) !important;
-  background: var(--panel-2) !important;
-}
+.spreadsheet-grid .tabulator .tabulator-header,
 .spreadsheet-grid .tabulator .tabulator-header .tabulator-col,
 .spreadsheet-grid .tabulator .tabulator-header .tabulator-col.tabulator-frozen {
-  border-right: 1px solid var(--border) !important;
-  color: var(--text) !important;
-  background: var(--panel-2) !important;
+  color: #e9eff7 !important;
+  background: #151d28 !important;
+  border-color: #304257 !important;
 }
-.spreadsheet-grid .tabulator .tabulator-header .tabulator-col .tabulator-col-content {
+.spreadsheet-grid .tabulator .tabulator-header {
+  border-bottom: 1px solid #304257 !important;
+}
+.spreadsheet-grid .tabulator .tabulator-header .tabulator-col .tabulator-col-content,
+.spreadsheet-grid .tabulator .tabulator-header .tabulator-col .tabulator-col-title {
+  color: #e9eff7 !important;
   background: transparent !important;
 }
-.spreadsheet-grid .tabulator .tabulator-header .tabulator-col:hover {
-  background: var(--panel-3) !important;
+.spreadsheet-grid .tabulator .tabulator-header .tabulator-col:hover,
+.spreadsheet-grid .tabulator .tabulator-header .tabulator-col.tabulator-sortable:hover {
+  color: #e9eff7 !important;
+  background: #1d2836 !important;
 }
 .spreadsheet-grid .tabulator .tabulator-tableholder,
 .spreadsheet-grid .tabulator .tabulator-table {
-  background: var(--bg-elevated) !important;
+  color: #d7e1ee !important;
+  background: #0c1118 !important;
 }
 .spreadsheet-grid .tabulator .tabulator-row {
   min-height: 30px !important;
-  border: 0 !important;
-  border-bottom: 1px solid rgba(48, 66, 87, .55) !important;
-  color: var(--text-soft) !important;
+  color: #d7e1ee !important;
   background: #0c1118 !important;
+  border: 0 !important;
+  border-bottom: 1px solid #202b39 !important;
 }
 .spreadsheet-grid .tabulator .tabulator-row.tabulator-row-even {
+  color: #d7e1ee !important;
   background: #101923 !important;
 }
 .spreadsheet-grid .tabulator .tabulator-row:hover,
 .spreadsheet-grid .tabulator .tabulator-row.tabulator-selectable:hover {
-  background: rgba(166, 200, 236, .09) !important;
+  color: #e9eff7 !important;
+  background: #172332 !important;
 }
 .spreadsheet-grid .tabulator .tabulator-row .tabulator-cell {
-  border: 0 !important;
-  border-right: 1px solid rgba(48, 66, 87, .42) !important;
-  color: var(--text-soft) !important;
+  color: #d7e1ee !important;
   background: transparent !important;
+  border: 0 !important;
+  border-right: 1px solid #202b39 !important;
   padding: 6px 8px !important;
+}
+.spreadsheet-grid .tabulator .tabulator-row .tabulator-cell *,
+.spreadsheet-grid .tabulator .tabulator-row .tabulator-cell:not(.tabulator-editing) {
+  color: #d7e1ee !important;
 }
 .spreadsheet-grid .tabulator .tabulator-row .tabulator-cell.tabulator-frozen,
 .spreadsheet-grid .tabulator .tabulator-row .tabulator-cell.tabulator-row-header {
-  color: var(--muted) !important;
-  background: var(--panel) !important;
+  color: #9eafc3 !important;
+  background: #10161f !important;
 }
 .spreadsheet-grid .tabulator .tabulator-row .tabulator-cell.tabulator-editing {
-  border: 1px solid var(--accent) !important;
-  background: var(--panel-2) !important;
-  box-shadow: inset 0 0 0 1px var(--accent-soft) !important;
+  color: #f4f7fb !important;
+  background: #1d2836 !important;
+  border: 1px solid #a6c8ec !important;
+  box-shadow: inset 0 0 0 1px rgba(166, 200, 236, .18) !important;
 }
+.spreadsheet-grid .tabulator .tabulator-row .tabulator-cell.tabulator-editing *,
 .spreadsheet-grid .tabulator .tabulator-row .tabulator-cell input,
 .spreadsheet-grid .tabulator .tabulator-row .tabulator-cell textarea,
 .spreadsheet-grid .tabulator .tabulator-row .tabulator-cell select {
+  color: #f4f7fb !important;
+  -webkit-text-fill-color: #f4f7fb !important;
+  caret-color: #a6c8ec !important;
+  background: transparent !important;
   border: 0 !important;
   outline: 0 !important;
-  color: var(--text) !important;
-  background: transparent !important;
   font: inherit !important;
 }
 .spreadsheet-grid .tabulator .tabulator-footer {
+  color: #9eafc3 !important;
+  background: #10161f !important;
   border: 0 !important;
-  border-top: 1px solid var(--border) !important;
-  color: var(--muted) !important;
-  background: var(--panel) !important;
+  border-top: 1px solid #202b39 !important;
 }
 .spreadsheet-grid .tabulator .tabulator-placeholder,
 .spreadsheet-grid .tabulator .tabulator-placeholder .tabulator-placeholder-contents {
-  color: var(--muted) !important;
-  background: var(--bg-elevated) !important;
+  color: #9eafc3 !important;
+  background: #0c1118 !important;
 }
-.spreadsheet-grid .tabulator .tabulator-col-resize-handle,
-.spreadsheet-grid .tabulator .tabulator-row .tabulator-cell .tabulator-col-resize-handle {
-  border-color: var(--border-strong) !important;
+.spreadsheet-grid .tabulator .tabulator-col-resize-handle {
+  border-color: #304257 !important;
 }
 .spreadsheet-grid .tabulator .tabulator-header .tabulator-col .tabulator-col-sorter .tabulator-arrow {
-  border-bottom-color: var(--muted) !important;
-  border-top-color: var(--muted) !important;
-}
-.spreadsheet-grid .tabulator .tabulator-header .tabulator-col.tabulator-sortable:hover {
-  color: var(--accent-strong) !important;
+  border-bottom-color: #9eafc3 !important;
+  border-top-color: #9eafc3 !important;
 }

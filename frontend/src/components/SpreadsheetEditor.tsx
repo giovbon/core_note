@@ -1,7 +1,6 @@
 import { onSettled, onCleanup, createSignal } from "solid-js";
 import type { TabulatorFull as Tabulator } from "tabulator-tables";
 import { evaluateFormula } from "./SpreadsheetFormula";
-import "./SpreadsheetEditor.css";
 
 type Column = { field: string; title: string };
 type Sheet = { version: 1; columns: Column[]; rows: Record<string, string>[] };
@@ -72,8 +71,9 @@ export default function SpreadsheetEditor(props: { value: string; onChange: (val
     try {
       const [module] = await Promise.all([
         import("tabulator-tables"),
-        import("tabulator-tables/dist/css/tabulator.min.css"),
+        import("tabulator-tables/dist/css/tabulator_midnight.min.css"),
       ]);
+      await import("./SpreadsheetEditor.css");
       if (disposed) return;
       table = new module.TabulatorFull(host, {
       data: sheet.rows, columns: definitions(), layout: "fitDataFill",

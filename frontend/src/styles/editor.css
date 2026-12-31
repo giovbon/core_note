@@ -614,27 +614,38 @@
   list-style: none;
 }
 .tiptap-content li.task-item {
-  display: flex;
-  align-items: flex-start;
-  gap: 9px;
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr);
+  align-items: start;
+  column-gap: 9px;
   padding: 1px 0;
   list-style: none;
 }
 .tiptap-content .task-checkbox {
+  grid-column: 1;
+  grid-row: 1;
   display: inline-flex;
-  flex: none;
   align-items: flex-start;
-  margin-top: 6px;
+  justify-content: center;
+  width: 16px;
+  margin: 4px 0 0;
   cursor: pointer;
 }
 .tiptap-content .task-checkbox input {
+  display: block;
   width: 15px;
   height: 15px;
   margin: 0;
+  padding: 0;
   accent-color: var(--accent);
   cursor: pointer;
 }
-.tiptap-content .task-item-content { flex: 1; min-width: 0; }
+.tiptap-content .task-item-content {
+  grid-column: 2;
+  grid-row: 1;
+  display: block;
+  min-width: 0;
+}
 .tiptap-content .task-item-content p { margin: 0 0 4px; }
 .tiptap-content .task-item[data-checked="true"] .task-item-content { color: var(--muted); }
 .tiptap-content .task-item[data-checked="true"] .task-item-content > p:first-child {

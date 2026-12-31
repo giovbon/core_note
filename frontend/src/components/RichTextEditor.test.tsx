@@ -568,7 +568,7 @@ describe("RichTextEditor task lists", () => {
 
     await vi.waitFor(() => expect(container!.querySelector(".tiptap-content")).not.toBeNull());
     const editorDom = container.querySelector(".tiptap-content") as HTMLElement & {
-      editor: { commands: { focus: () => void; insertContent: (content: string) => void } };
+      editor: { commands: { focus: () => void; insertContent: (content: string) => void }; state: { selection: { $from: { parent: { type: { name: string } }; depth: number; node: (depth: number) => { type: { name: string } } } } };
     };
     editorDom.editor.commands.focus();
     editorDom.editor.commands.insertContent("/li");
@@ -579,6 +579,17 @@ describe("RichTextEditor task lists", () => {
     command!.click();
 
     await vi.waitFor(() => expect(container!.querySelector(".task-list .task-item input[type=checkbox]")).not.toBeNull());
+    const selection = editorDom.editor.state.selection.$from;
+    expect(selection.parent.type.name).toBe("paragraph");
+    expect(selection.node(selection.depth - 1).type.name).toBe("taskItem");
+
+    editorDom.editor.commands.insertContent("Escrever ao lado da caixa");
+    await vi.waitFor(() => {
+      expect(container!.querySelector(".task-item-content")?.textContent).toBe("Escrever ao lado da caixa");
+    });
+    const item = container!.querySelector(".task-item")!;
+    expect(item.children[0].classList.contains("task-checkbox")).toBe(true);
+    expect(item.children[1].classList.contains("task-item-content")).toBe(true);
     const saved = onChange.mock.calls.at(-1)?.[0] as ProseMirrorDocument;
     expect(saved.content.some((node) => node.type === "taskList")).toBe(true);
   });

@@ -77,13 +77,26 @@ test("editores de desenho, planilha e mapa mental funcionam sem violações de C
       const colors = await page.locator(".spreadsheet-grid .tabulator").evaluate((element) => {
         const header = element.querySelector(".tabulator-header");
         const firstRow = element.querySelector(".tabulator-row");
+        const firstCell = firstRow?.querySelector(".tabulator-cell:not(.tabulator-frozen)");
         return {
           header: header ? getComputedStyle(header).backgroundColor : "",
           row: firstRow ? getComputedStyle(firstRow).backgroundColor : "",
+          cellText: firstCell ? getComputedStyle(firstCell).color : "",
         };
       });
       expect(colors.header).toBe("rgb(21, 29, 40)");
       expect(["rgb(12, 17, 24)", "rgb(16, 25, 35)"]).toContain(colors.row);
+      expect(colors.cellText).toBe("rgb(215, 225, 238)");
+
+      const editableCell = page.locator(".spreadsheet-grid .tabulator-row").first().locator(".tabulator-cell:not(.tabulator-frozen)").first();
+      await editableCell.dblclick();
+      const cellInput = editableCell.locator("input");
+      await expect(cellInput).toBeVisible();
+      await cellInput.fill("Texto legível");
+      expect(await cellInput.evaluate((element) => getComputedStyle(element).color)).toBe("rgb(244, 247, 251)");
+      await cellInput.press("Enter");
+      await expect(editableCell).toHaveText("Texto legível");
+      expect(await editableCell.evaluate((element) => getComputedStyle(element).color)).toBe("rgb(215, 225, 238)");
       await page.getByRole("button", { name: "Fechar dicas" }).click();
       await expect(help).toHaveCount(0);
     }

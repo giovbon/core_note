@@ -490,6 +490,21 @@ export default function RichTextEditor(props: Props) {
         type: "taskList",
         content: [{ type: "taskItem", attrs: { checked: false }, content: [{ type: "paragraph" }] }],
       }).run();
+
+      // insertContent can leave the selection after the new block. Move it
+      // into the first task paragraph so typing starts beside the checkbox.
+      const head = instance.state.selection.from;
+      let target: { position: number; distance: number } | undefined;
+      instance.state.doc.descendants((node, position) => {
+        if (node.type.name !== "taskItem") return true;
+        if (node.firstChild?.type.name === "paragraph") {
+          const cursor = position + 2;
+          const distance = Math.abs(head - (position + node.nodeSize));
+          if (!target || distance < target.distance) target = { position: cursor, distance };
+        }
+        return false;
+      });
+      if (target) instance.chain().setTextSelection(target.position).focus().run();
     } else openMathDialog(command.id === "math" ? "inline" : "block");
   }
 
