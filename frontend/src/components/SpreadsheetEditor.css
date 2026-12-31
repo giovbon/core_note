@@ -127,8 +127,8 @@
 
 
 /* Tema escuro do Core carregado depois do tema Midnight do Tabulator. */
-.spreadsheet-grid .tabulator,
-.spreadsheet-grid .tabulator.tabulator {
+.spreadsheet-grid,
+.spreadsheet-grid.tabulator {
   color-scheme: dark !important;
   color: #d7e1ee !important;
   background: #0c1118 !important;
@@ -137,73 +137,73 @@
   font-family: var(--font-sans) !important;
   font-size: var(--text-sm) !important;
 }
-.spreadsheet-grid .tabulator .tabulator-header,
-.spreadsheet-grid .tabulator .tabulator-header .tabulator-col,
-.spreadsheet-grid .tabulator .tabulator-header .tabulator-col.tabulator-frozen {
+.spreadsheet-grid .tabulator-header,
+.spreadsheet-grid .tabulator-header .tabulator-col,
+.spreadsheet-grid .tabulator-header .tabulator-col.tabulator-frozen {
   color: #e9eff7 !important;
   background: #151d28 !important;
   border-color: #304257 !important;
 }
-.spreadsheet-grid .tabulator .tabulator-header {
+.spreadsheet-grid .tabulator-header {
   border-bottom: 1px solid #304257 !important;
 }
-.spreadsheet-grid .tabulator .tabulator-header .tabulator-col .tabulator-col-content,
-.spreadsheet-grid .tabulator .tabulator-header .tabulator-col .tabulator-col-title {
+.spreadsheet-grid .tabulator-header .tabulator-col .tabulator-col-content,
+.spreadsheet-grid .tabulator-header .tabulator-col .tabulator-col-title {
   color: #e9eff7 !important;
   background: transparent !important;
 }
-.spreadsheet-grid .tabulator .tabulator-header .tabulator-col:hover,
-.spreadsheet-grid .tabulator .tabulator-header .tabulator-col.tabulator-sortable:hover {
+.spreadsheet-grid .tabulator-header .tabulator-col:hover,
+.spreadsheet-grid .tabulator-header .tabulator-col.tabulator-sortable:hover {
   color: #e9eff7 !important;
   background: #1d2836 !important;
 }
-.spreadsheet-grid .tabulator .tabulator-tableholder,
-.spreadsheet-grid .tabulator .tabulator-table {
+.spreadsheet-grid .tabulator-tableholder,
+.spreadsheet-grid .tabulator-table {
   color: #d7e1ee !important;
   background: #0c1118 !important;
 }
-.spreadsheet-grid .tabulator .tabulator-row {
+.spreadsheet-grid .tabulator-row {
   min-height: 30px !important;
   color: #d7e1ee !important;
   background: #0c1118 !important;
   border: 0 !important;
   border-bottom: 1px solid #202b39 !important;
 }
-.spreadsheet-grid .tabulator .tabulator-row.tabulator-row-even {
+.spreadsheet-grid .tabulator-row.tabulator-row-even {
   color: #d7e1ee !important;
   background: #101923 !important;
 }
-.spreadsheet-grid .tabulator .tabulator-row:hover,
-.spreadsheet-grid .tabulator .tabulator-row.tabulator-selectable:hover {
+.spreadsheet-grid .tabulator-row:hover,
+.spreadsheet-grid .tabulator-row.tabulator-selectable:hover {
   color: #e9eff7 !important;
   background: #172332 !important;
 }
-.spreadsheet-grid .tabulator .tabulator-row .tabulator-cell {
+.spreadsheet-grid .tabulator-row .tabulator-cell {
   color: #d7e1ee !important;
   background: transparent !important;
   border: 0 !important;
   border-right: 1px solid #202b39 !important;
   padding: 6px 8px !important;
 }
-.spreadsheet-grid .tabulator .tabulator-row .tabulator-cell *,
-.spreadsheet-grid .tabulator .tabulator-row .tabulator-cell:not(.tabulator-editing) {
+.spreadsheet-grid .tabulator-row .tabulator-cell *,
+.spreadsheet-grid .tabulator-row .tabulator-cell:not(.tabulator-editing) {
   color: #d7e1ee !important;
 }
-.spreadsheet-grid .tabulator .tabulator-row .tabulator-cell.tabulator-frozen,
-.spreadsheet-grid .tabulator .tabulator-row .tabulator-cell.tabulator-row-header {
+.spreadsheet-grid .tabulator-row .tabulator-cell.tabulator-frozen,
+.spreadsheet-grid .tabulator-row .tabulator-cell.tabulator-row-header {
   color: #9eafc3 !important;
   background: #10161f !important;
 }
-.spreadsheet-grid .tabulator .tabulator-row .tabulator-cell.tabulator-editing {
+.spreadsheet-grid .tabulator-row .tabulator-cell.tabulator-editing {
   color: #f4f7fb !important;
   background: #1d2836 !important;
   border: 1px solid #a6c8ec !important;
   box-shadow: inset 0 0 0 1px rgba(166, 200, 236, .18) !important;
 }
-.spreadsheet-grid .tabulator .tabulator-row .tabulator-cell.tabulator-editing *,
-.spreadsheet-grid .tabulator .tabulator-row .tabulator-cell input,
-.spreadsheet-grid .tabulator .tabulator-row .tabulator-cell textarea,
-.spreadsheet-grid .tabulator .tabulator-row .tabulator-cell select {
+.spreadsheet-grid .tabulator-row .tabulator-cell.tabulator-editing *,
+.spreadsheet-grid .tabulator-row .tabulator-cell input,
+.spreadsheet-grid .tabulator-row .tabulator-cell textarea,
+.spreadsheet-grid .tabulator-row .tabulator-cell select {
   color: #f4f7fb !important;
   -webkit-text-fill-color: #f4f7fb !important;
   caret-color: #a6c8ec !important;
@@ -212,21 +212,21 @@
   outline: 0 !important;
   font: inherit !important;
 }
-.spreadsheet-grid .tabulator .tabulator-footer {
+.spreadsheet-grid .tabulator-footer {
   color: #9eafc3 !important;
   background: #10161f !important;
   border: 0 !important;
   border-top: 1px solid #202b39 !important;
 }
-.spreadsheet-grid .tabulator .tabulator-placeholder,
-.spreadsheet-grid .tabulator .tabulator-placeholder .tabulator-placeholder-contents {
+.spreadsheet-grid .tabulator-placeholder,
+.spreadsheet-grid .tabulator-placeholder .tabulator-placeholder-contents {
   color: #9eafc3 !important;
   background: #0c1118 !important;
 }
-.spreadsheet-grid .tabulator .tabulator-col-resize-handle {
+.spreadsheet-grid .tabulator-col-resize-handle {
   border-color: #304257 !important;
 }
-.spreadsheet-grid .tabulator .tabulator-header .tabulator-col .tabulator-col-sorter .tabulator-arrow {
+.spreadsheet-grid .tabulator-header .tabulator-col .tabulator-col-sorter .tabulator-arrow {
   border-bottom-color: #9eafc3 !important;
   border-top-color: #9eafc3 !important;
 }

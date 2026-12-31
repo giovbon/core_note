@@ -74,7 +74,7 @@ test("editores de desenho, planilha e mapa mental funcionam sem violações de C
       expect(await toolbar.evaluate((element) => element.getBoundingClientRect().height)).toBe(toolbarHeight);
       expect(await help.evaluate((element) => getComputedStyle(element).position)).toBe("absolute");
 
-      const colors = await page.locator(".spreadsheet-grid .tabulator").evaluate((element) => {
+      const colors = await page.locator(".spreadsheet-grid").evaluate((element) => {
         const header = element.querySelector(".tabulator-header");
         const firstRow = element.querySelector(".tabulator-row");
         const firstCell = firstRow?.querySelector(".tabulator-cell:not(.tabulator-frozen)");
