@@ -9,7 +9,7 @@ import (
 )
 
 const (
-	currentDocumentVersion = 1
+	currentDocumentVersion = 2
 	maxDocumentNodes       = 10_000
 	maxDocumentDepth       = 32
 )
