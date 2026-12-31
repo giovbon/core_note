@@ -26,7 +26,7 @@ func TestInsertScoredRelatedNoteKeepsBoundedStableRanking(t *testing.T) {
 		}
 	}
 
-	// Identical score and title preserve the order in which rows were scanned.
+	// Identical score/title are ordered by note ID for deterministic results.
 	tied := make([]scoredRelatedNote, 0, 2)
 	for _, id := range []string{"first", "second"} {
 		tied = insertScoredRelatedNote(tied, scoredRelatedNote{

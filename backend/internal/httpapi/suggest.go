@@ -83,7 +83,6 @@ func escapeLike(value string) string {
 	return strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(value)
 }
 
-
 // titleTrigramPhrase returns a quoted FTS5 phrase for literal substring
 // matching. Trigram indexes require at least three Unicode code points.
 func titleTrigramPhrase(query string) (string, bool) {

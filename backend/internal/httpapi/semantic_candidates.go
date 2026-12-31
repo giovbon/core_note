@@ -1,4 +1,3 @@
-
 package httpapi
 
 import (
@@ -58,7 +57,7 @@ func scanEncodedEmbeddingRows(
 }
 
 // insertScoredRelatedNote retains only the best limit candidates. Equal scores
-// preserve the existing title-based order and stable order for identical titles.
+// preserve the title-based order with note ID as a deterministic final tie-breaker.
 func insertScoredRelatedNote(items []scoredRelatedNote, candidate scoredRelatedNote, limit int) []scoredRelatedNote {
 	if limit <= 0 {
 		return items
