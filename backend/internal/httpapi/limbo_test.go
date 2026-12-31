@@ -226,3 +226,99 @@ func TestLimboRetentionSettingAndExpiredPermanentDeletion(t *testing.T) {
 		t.Fatalf("restore expired note status = %d, want 404; body = %s", response.Code, response.Body.String())
 	}
 }
+
+
+func TestPermanentlyDeleteLimboNoteDeletesSubtreeAndOnlyOrphanedBlobs(t *testing.T) {
+	root := t.TempDir()
+	db, err := database.Open(filepath.Join(root, "limbo-permanent.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	blobDir := filepath.Join(root, "blobs")
+	handler := NewWithBlobDir(db, nil, blobDir)
+
+	parent := createTestNote(t, handler, "Pasta capturada", nil)
+	child := createTestNote(t, handler, "Texto capturado", &parent.ID)
+	grandchild := createTestNote(t, handler, "Imagem capturada", &child.ID)
+	sibling := createTestNote(t, handler, "Nota preservada", nil)
+
+	uniqueUpload := uploadAttachmentForTest(t, handler, parent.ID, "somente-da-pasta.txt", []byte("blob exclusivo"))
+	if uniqueUpload.Code != http.StatusCreated {
+		t.Fatalf("unique upload status = %d; body = %s", uniqueUpload.Code, uniqueUpload.Body.String())
+	}
+	var unique Attachment
+	if err := json.Unmarshal(uniqueUpload.Body.Bytes(), &unique); err != nil {
+		t.Fatal(err)
+	}
+
+	parentSharedUpload := uploadAttachmentForTest(t, handler, parent.ID, "compartilhado-a.txt", []byte("blob compartilhado"))
+	siblingSharedUpload := uploadAttachmentForTest(t, handler, sibling.ID, "compartilhado-b.txt", []byte("blob compartilhado"))
+	if parentSharedUpload.Code != http.StatusCreated || siblingSharedUpload.Code != http.StatusCreated {
+		t.Fatalf("shared uploads failed: parent=%d sibling=%d", parentSharedUpload.Code, siblingSharedUpload.Code)
+	}
+	var parentShared, siblingShared Attachment
+	if err := json.Unmarshal(parentSharedUpload.Body.Bytes(), &parentShared); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(siblingSharedUpload.Body.Bytes(), &siblingShared); err != nil {
+		t.Fatal(err)
+	}
+	if parentShared.SHA256 != siblingShared.SHA256 {
+		t.Fatalf("same content produced different blob hashes: %s != %s", parentShared.SHA256, siblingShared.SHA256)
+	}
+
+	if response := doJSONRequest(t, handler, http.MethodDelete, "/api/notes/"+parent.ID, nil); response.Code != http.StatusNoContent {
+		t.Fatalf("move subtree to Limbo status = %d; body = %s", response.Code, response.Body.String())
+	}
+
+	response := doJSONRequest(t, handler, http.MethodDelete, "/api/limbo/"+parent.ID, nil)
+	if response.Code != http.StatusNoContent {
+		t.Fatalf("permanent deletion status = %d; body = %s", response.Code, response.Body.String())
+	}
+
+	for _, noteID := range []string{parent.ID, child.ID, grandchild.ID} {
+		var count int
+		if err := db.QueryRow(`SELECT COUNT(*) FROM notes WHERE id = ?`, noteID).Scan(&count); err != nil {
+			t.Fatal(err)
+		}
+		if count != 0 {
+			t.Fatalf("note %s still exists after permanent deletion", noteID)
+		}
+	}
+	if response := doJSONRequest(t, handler, http.MethodGet, "/api/notes/"+sibling.ID, nil); response.Code != http.StatusOK {
+		t.Fatalf("unrelated sibling status = %d; body = %s", response.Code, response.Body.String())
+	}
+	if roots := limboItems(t, handler, ""); len(roots) != 0 {
+		t.Fatalf("Limbo still contains deleted subtree: %#v", roots)
+	}
+
+	uniqueBlobPath := blobStoragePath(blobDir, unique.SHA256)
+	if _, err := os.Stat(uniqueBlobPath); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("unique blob file err = %v, want not exist", err)
+	}
+	var uniqueBlobRows int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM blobs WHERE sha256 = ?`, unique.SHA256).Scan(&uniqueBlobRows); err != nil {
+		t.Fatal(err)
+	}
+	if uniqueBlobRows != 0 {
+		t.Fatalf("orphan blob metadata count = %d, want 0", uniqueBlobRows)
+	}
+
+	sharedBlobPath := blobStoragePath(blobDir, siblingShared.SHA256)
+	if _, err := os.Stat(sharedBlobPath); err != nil {
+		t.Fatalf("shared blob should remain available to the sibling: %v", err)
+	}
+	var sharedReferences int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM note_attachments WHERE blob_sha256 = ?`, siblingShared.SHA256).Scan(&sharedReferences); err != nil {
+		t.Fatal(err)
+	}
+	if sharedReferences != 1 {
+		t.Fatalf("shared blob references = %d, want 1", sharedReferences)
+	}
+
+	// A hard-delete request must not turn an active note into a permanent delete.
+	if response := doJSONRequest(t, handler, http.MethodDelete, "/api/limbo/"+sibling.ID, nil); response.Code != http.StatusNotFound {
+		t.Fatalf("active note permanent deletion status = %d, want 404; body = %s", response.Code, response.Body.String())
+	}
+}
