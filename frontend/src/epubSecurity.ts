@@ -56,10 +56,10 @@ export async function sanitizeEpubMarkup(source: string | Blob, mimeType: string
       if (name === "href" || name.endsWith(":href")) {
         const tag = element.localName.toLowerCase();
         const isBlobResource = /^blob:/i.test(value) && (
-          (!isSvg && tag === "link" && /\\bstylesheet\\b/i.test(element.getAttribute("rel") ?? "")) ||
+          (!isSvg && tag === "link" && /\bstylesheet\b/i.test(element.getAttribute("rel") ?? "")) ||
           (isSvg && (tag === "image" || tag === "feimage"))
         );
-        const hasScheme = /^(?:[a-z][a-z0-9+.-]*:|\\/\\/)/i.test(value);
+        const hasScheme = /^(?:[a-z][a-z0-9+.-]*:|\/\/)/i.test(value);
         if (value && !value.startsWith("#") && !isBlobResource && (isSvg || hasScheme)) {
           element.removeAttribute(attribute.name);
         }
