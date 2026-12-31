@@ -49,7 +49,8 @@ type NoteRecommendations struct {
 
 type scoredRelatedNote struct {
 	RelatedNote
-	score float64
+	score           float64
+	normalizedTitle string
 }
 
 type tagKey struct {
@@ -146,55 +147,41 @@ func (s *Server) noteRecommendations(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	rows, err := s.db.QueryContext(r.Context(), `
-		SELECT n.id, n.title, n.type, n.content,
-		       EXISTS(SELECT 1 FROM attributes a WHERE a.note_id = n.id
-		              AND (trim(a.name) <> '' OR trim(a.value) <> '')),
-		       e.vector
-		FROM notes n
-		JOIN note_embeddings e ON e.note_id = n.id
-		WHERE n.id <> ? AND n.is_deleted = 0
-		  AND e.model_id = ? AND e.dimensions = ?
-		  AND e.note_updated_at = n.updated_at
-	`, noteID, semantic.ModelID, targetDimensions)
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "database_error", "Could not compare note embeddings")
-		return
-	}
-	scored := make([]scoredRelatedNote, 0)
-	for rows.Next() {
-		var candidate scoredRelatedNote
-		var content string
-		var hasLabels bool
-		var blob []byte
-		if err := rows.Scan(&candidate.NoteID, &candidate.Title, &candidate.Type, &content, &hasLabels, &blob); err != nil {
-			rows.Close()
-			writeError(w, http.StatusInternalServerError, "database_error", "Could not read related note embeddings")
-			return
-		}
-		if !(semantic.HasMeaningfulContent(candidate.Type, content) || hasLabels) {
-			continue
-		}
-		vector, valid := semantic.DecodeVector(blob, targetDimensions)
-		if !valid {
-			continue
-		}
-		candidate.score = semantic.CosineSimilarity(target, vector)
-		scored = append(scored, candidate)
-	}
-	if err := rows.Err(); err != nil {
-		rows.Close()
-		writeError(w, http.StatusInternalServerError, "database_error", "Could not finish reading related note embeddings")
-		return
-	}
-	rows.Close()
 
-	sort.Slice(scored, func(i, j int) bool {
-		if scored[i].score == scored[j].score {
-			return strings.ToLower(scored[i].Title) < strings.ToLower(scored[j].Title)
-		}
-		return scored[i].score > scored[j].score
-	})
+    candidateLimit := relatedLimit
+    if candidateLimit < tagSourceNotesLimit {
+        candidateLimit = tagSourceNotesLimit
+    }
+    scored := make([]scoredRelatedNote, 0, candidateLimit)
+    candidateQuery := `
+        SELECT n.id, n.title, e.vector
+        FROM notes n
+        JOIN note_embeddings e ON e.note_id = n.id
+        WHERE n.id <> ? AND n.is_deleted = 0
+          AND e.model_id = ? AND e.dimensions = ?
+          AND e.note_updated_at = n.updated_at
+          AND ` + meaningfulSemanticNoteSQL
+    err = scanEncodedEmbeddingRows(
+        r.Context(), s.db, candidateQuery,
+        []any{noteID, semantic.ModelID, targetDimensions},
+        func(candidateID, title string, blob []byte) error {
+            score, valid := semantic.CosineSimilarityEncoded(target, blob)
+            if !valid {
+                return nil
+            }
+            candidate := scoredRelatedNote{
+                RelatedNote: RelatedNote{NoteID: candidateID, Title: title},
+                score: score,
+                normalizedTitle: normalizedSuggestionTitle(title),
+            }
+            scored = insertScoredRelatedNote(scored, candidate, candidateLimit)
+            return nil
+        },
+    )
+    if err != nil {
+        writeError(w, http.StatusInternalServerError, "database_error", "Could not compare note embeddings")
+        return
+    }
 
 	related := make([]RelatedNote, 0, relatedLimit)
 	if len(scored) > 0 {
@@ -233,34 +220,23 @@ func sourceSimilarity(related []scoredRelatedNote, noteID string, limit int) flo
 	return 0
 }
 func (s *Server) countIndexedNotes(r *http.Request) int {
-	rows, err := s.db.QueryContext(r.Context(), `
-		SELECT n.type, n.content,
-		       EXISTS(SELECT 1 FROM attributes a WHERE a.note_id = n.id
-		              AND (trim(a.name) <> '' OR trim(a.value) <> ''))
-		FROM note_embeddings e
-		JOIN notes n ON n.id = e.note_id
-		WHERE n.is_deleted = 0 AND e.model_id = ?
-		  AND e.dimensions > 0 AND e.note_updated_at = n.updated_at
-	`, semantic.ModelID)
-	if err != nil {
-		return 0
-	}
-	defer rows.Close()
-	count := 0
-	for rows.Next() {
-		var noteType, content string
-		var hasLabels bool
-		if err := rows.Scan(&noteType, &content, &hasLabels); err != nil {
-			return 0
-		}
-		if semantic.HasMeaningfulContent(noteType, content) || hasLabels {
-			count++
-		}
-	}
-	if rows.Err() != nil {
-		return 0
-	}
-	return count
+
+    var count int
+    err := s.db.QueryRowContext(r.Context(), `
+        SELECT COUNT(*)
+        FROM note_embeddings e
+        JOIN notes n ON n.id = e.note_id
+        WHERE n.is_deleted = 0
+          AND e.model_id = ?
+          AND e.dimensions > 0
+          AND e.note_updated_at = n.updated_at
+          AND ` + meaningfulSemanticNoteSQL,
+        semantic.ModelID,
+    ).Scan(&count)
+    if err != nil {
+        return 0
+    }
+    return count
 }
 
 // suggestTagsFromScoredNotes proposes tags used by the nearest notes. When

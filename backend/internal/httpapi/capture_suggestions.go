@@ -120,69 +120,39 @@ func (s *Server) captureSuggestionsForVector(ctx context.Context, queryVector []
 	if err != nil {
 		return nil, nil, err
 	}
-	rows, err := s.db.QueryContext(ctx, `
-		SELECT n.id, n.title, n.type, n.content,
-		       EXISTS(SELECT 1 FROM attributes a WHERE a.note_id = n.id
-		              AND (trim(a.name) <> '' OR trim(a.value) <> '')),
-		       e.vector
-		FROM notes n
-		JOIN note_embeddings e ON e.note_id = n.id
-		WHERE n.is_deleted = 0
-		  AND e.model_id = ? AND e.dimensions = ?
-		  AND e.note_updated_at = n.updated_at
-	`, semantic.ModelID, dimensions)
-	if err != nil {
-		return nil, nil, err
-	}
-	similar := make([]scoredRelatedNote, 0, captureSimilarNotesLimit)
-	for rows.Next() {
-		var candidate scoredRelatedNote
-		var content string
-		var hasLabels bool
-		var blob []byte
-		if err := rows.Scan(&candidate.NoteID, &candidate.Title, &candidate.Type, &content, &hasLabels, &blob); err != nil {
-			rows.Close()
-			return nil, nil, err
-		}
-		if len(exclusions) > 0 && exclusions[0][candidate.NoteID] {
-			continue
-		}
-		if !(semantic.HasMeaningfulContent(candidate.Type, content) || hasLabels) {
-			continue
-		}
-		vector, valid := semantic.DecodeVector(blob, dimensions)
-		if !valid {
-			continue
-		}
-		candidate.score = semantic.CosineSimilarity(queryVector, vector)
-		// Insert into a bounded, sorted top-K rather than sorting all notes.
-		if math.IsNaN(candidate.score) || math.IsInf(candidate.score, 0) {
-			continue
-		}
-		i := sort.Search(len(similar), func(i int) bool {
-			other := similar[i]
-			if candidate.score != other.score {
-				return candidate.score > other.score
-			}
-			a, b := strings.ToLower(candidate.Title), strings.ToLower(other.Title)
-			if a != b {
-				return a < b
-			}
-			return candidate.NoteID < other.NoteID
-		})
-		if i < captureSimilarNotesLimit {
-			if len(similar) < captureSimilarNotesLimit {
-				similar = append(similar, scoredRelatedNote{})
-			}
-			copy(similar[i+1:], similar[i:len(similar)-1])
-			similar[i] = candidate
-		}
-	}
-	if err := rows.Err(); err != nil {
-		rows.Close()
-		return nil, nil, err
-	}
-	rows.Close()
+
+    similar := make([]scoredRelatedNote, 0, captureSimilarNotesLimit)
+    candidateQuery := `
+        SELECT n.id, n.title, e.vector
+        FROM notes n
+        JOIN note_embeddings e ON e.note_id = n.id
+        WHERE n.is_deleted = 0
+          AND e.model_id = ? AND e.dimensions = ?
+          AND e.note_updated_at = n.updated_at
+          AND ` + meaningfulSemanticNoteSQL
+    err = scanEncodedEmbeddingRows(
+        ctx, s.db, candidateQuery, []any{semantic.ModelID, dimensions},
+        func(noteID, title string, blob []byte) error {
+            if len(exclusions) > 0 && exclusions[0][noteID] {
+                return nil
+            }
+            score, valid := semantic.CosineSimilarityEncoded(queryVector, blob)
+            if !valid || math.IsNaN(score) || math.IsInf(score, 0) {
+                return nil
+            }
+            candidate := scoredRelatedNote{
+                RelatedNote: RelatedNote{NoteID: noteID, Title: title},
+                score: score,
+                normalizedTitle: normalizedSuggestionTitle(title),
+            }
+            similar = insertScoredRelatedNote(similar, candidate, captureSimilarNotesLimit)
+            return nil
+        },
+    )
+    if err != nil {
+        return nil, nil, err
+    }
+
 	if len(similar) > 0 {
 		minScore := relatedSimilarityCutoff(similar[0].score, relatedMinScorePercent, relatedScoreFloorPercent)
 		for i, candidate := range similar {
