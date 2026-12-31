@@ -79,7 +79,11 @@ Atributos permitidos:
 
 As expressões estruturais seguem o StarterKit do TipTap: o documento contém blocos; parágrafos e títulos contêm nós inline; listas contêm itens; itens e citações contêm blocos; blocos de código contêm somente texto sem marcas.
 
-## Progresso das tarefas\n\nDigite `/progress` no menu de comandos para inserir uma barra visual de progresso. A barra conta todos os nós `taskItem` existentes no documento da nota atual (incluindo listas separadas e listas aninhadas), considera concluídas as tarefas com `checked: true` e atualiza automaticamente ao marcar/desmarcar, adicionar ou remover tarefas. O percentual é calculado como tarefas concluídas dividido pelo total; uma nota sem tarefas mostra 0% e a mensagem de que não há tarefas. O nó `taskProgress` não guarda uma contagem própria: os valores são derivados do documento, evitando progresso desatualizado.\n\n## Fórmulas matemáticas
+## Progresso das tarefas
+
+Digite `/progress` no menu de comandos para inserir uma barra visual de progresso. A barra conta todos os nós `taskItem` existentes no documento da nota atual (incluindo listas separadas e listas aninhadas), considera concluídas as tarefas com `checked: true` e atualiza automaticamente ao marcar/desmarcar, adicionar ou remover tarefas. O percentual é calculado como tarefas concluídas dividido pelo total; uma nota sem tarefas mostra 0% e a mensagem de que não há tarefas. O nó `taskProgress` não guarda uma contagem própria: os valores são derivados do documento, evitando progresso desatualizado.
+
+## Fórmulas matemáticas
 
 O editor usa os nós `inlineMath` e `blockMath` para armazenar somente a expressão LaTeX, nunca o HTML renderizado. KaTeX desenha a fórmula no editor e o usuário pode clicar nela para abrir novamente o editor da expressão.
 
