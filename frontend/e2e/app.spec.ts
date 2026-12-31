@@ -56,7 +56,7 @@ test("Ctrl+Shift+V cria uma nota rápida dentro de captura_rápida", async ({ pa
   await expect(page.locator(".title-input")).toHaveValue(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/);
   await expect(page.locator(".tiptap-content")).toContainText(copiedText);
   await expect(page.locator(".tree-title").filter({ hasText: "captura_rápida" })).toBeVisible();
-  await expect(page.locator(".tree-title").filter({ hasText: /^\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}$/ })).toBeVisible();
+  await expect(page.locator(".tree-title").filter({ hasText: /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/ })).toBeVisible();
 });
 
 test("login, rich note autosave, child notes and reload", async ({ page }) => {
