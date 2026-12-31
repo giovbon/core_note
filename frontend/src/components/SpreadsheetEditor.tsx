@@ -113,27 +113,27 @@ export default function SpreadsheetEditor(props: { value: string; onChange: (val
           <span>Dicas</span>
         </summary>
         <div class="spreadsheet-help-popover">
-          <div class="spreadsheet-help-heading">Como usar formulas</div>
+          <div class="spreadsheet-help-heading">Como usar fórmulas</div>
           <p>Digite uma formula diretamente em uma celula. Comece sempre com <code>=</code>.</p>
           <div class="spreadsheet-help-section">
             <span class="spreadsheet-help-label">Funcoes disponiveis</span>
             <div class="spreadsheet-formula-list">
               <div><code>=SUM(A1:A5)</code><span>Soma os valores</span></div>
-              <div><code>=AVERAGE(A1:A5)</code><span>Calcula a media</span></div>
+              <div><code>=AVERAGE(A1:A5)</code><span>Calcula a média</span></div>
               <div><code>=MIN(A1:A5)</code><span>Retorna o menor valor</span></div>
               <div><code>=MAX(A1:A5)</code><span>Retorna o maior valor</span></div>
-              <div><code>=COUNT(A1:A5)</code><span>Conta as celulas numericas</span></div>
+              <div><code>=COUNT(A1:A5)</code><span>Conta as células numéricas</span></div>
             </div>
           </div>
           <div class="spreadsheet-help-section">
             <span class="spreadsheet-help-label">Operadores</span>
-            <p><code>+</code> soma · <code>-</code> subtracao · <code>*</code> multiplicacao · <code>/</code> divisao · <code>^</code> potencia · <code>()</code> agrupamento</p>
+            <p><code>+</code> soma · <code>-</code> subtração · <code>*</code> multiplicação · <code>/</code> divisão · <code>^</code> potência · <code>()</code> agrupamento</p>
           </div>
           <div class="spreadsheet-help-section">
-            <span class="spreadsheet-help-label">Referencias</span>
+            <span class="spreadsheet-help-label">Referências</span>
             <p>Use <code>A1</code> para uma celula ou <code>A1:A5</code> para um intervalo. Exemplo: <code>=A1+B2*3</code>.</p>
           </div>
-          <div class="spreadsheet-help-foot">Clique com o botao direito no cabecalho para renomear ou excluir colunas. Na linha, para exclui-la.</div>
+          <div class="spreadsheet-help-foot">Clique com o botão direito no cabeçalho para renomear ou excluir colunas. Na linha, para excluí-la.</div>
         </div>
       </details>
     </div>
