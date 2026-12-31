@@ -234,6 +234,7 @@ func TestValidateAndProjectDocumentRejectsInvalidMathematicalNodes(t *testing.T)
 		{name: "missing latex", json: `{"type":"doc","content":[{"type":"paragraph","content":[{"type":"inlineMath","attrs":{}}]}]}`},
 		{name: "empty latex", json: `{"type":"doc","content":[{"type":"blockMath","attrs":{"latex":"  "}}]}`},
 		{name: "unknown math attribute", json: `{"type":"doc","content":[{"type":"blockMath","attrs":{"latex":"x^2","html":"<b>x</b>"}}]}`},
+		{name: "math node children are forbidden", json: `{"type":"doc","content":[{"type":"blockMath","attrs":{"latex":"x^2"},"content":[{"type":"text","text":"ignored"}]}]}`},
 		{name: "oversized latex", json: `{"type":"doc","content":[{"type":"blockMath","attrs":{"latex":"` + strings.Repeat("x", 16*1024+1) + `"}}]}`},
 	}
 	for _, test := range tests {
