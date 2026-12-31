@@ -203,8 +203,6 @@ func TestCapturedExternalLinkDocument(t *testing.T) {
 	}
 }
 
-
-
 func TestValidateAndProjectDocumentWithMathematicalFormulas(t *testing.T) {
 	input := []byte(`{"type":"doc","content":[
 		{"type":"paragraph","content":[
