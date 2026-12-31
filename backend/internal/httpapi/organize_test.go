@@ -59,7 +59,6 @@ func TestOrganizeSuggestionsExcludeSourceSubtreeAndCurrentParent(t *testing.T) {
 	}
 }
 
-
 func TestOrganizeSuggestionsExplainEmptyNotes(t *testing.T) {
 	db, err := database.Open(filepath.Join(t.TempDir(), "organize-empty.db"))
 	if err != nil {
