@@ -123,7 +123,7 @@ func (s *Server) captureSuggestionsForVector(ctx context.Context, queryVector []
 
 	similar := make([]scoredRelatedNote, 0, captureSimilarNotesLimit)
 	candidateQuery := `
-		SELECT n.id, n.title, e.vector
+		SELECT n.id, n.title, n.type, e.vector
 		FROM notes n
 		JOIN note_embeddings e ON e.note_id = n.id
 		WHERE n.is_deleted = 0
@@ -132,7 +132,7 @@ func (s *Server) captureSuggestionsForVector(ctx context.Context, queryVector []
           AND ` + meaningfulSemanticNoteSQL
 	err = scanEncodedEmbeddingRows(
 		ctx, s.db, candidateQuery, []any{semantic.ModelID, dimensions},
-		func(noteID, title string, blob []byte) error {
+		func(noteID, title, noteType string, blob []byte) error {
 			if len(exclusions) > 0 && exclusions[0][noteID] {
 				return nil
 			}
@@ -141,7 +141,7 @@ func (s *Server) captureSuggestionsForVector(ctx context.Context, queryVector []
 				return nil
 			}
 			candidate := scoredRelatedNote{
-				RelatedNote: RelatedNote{NoteID: noteID, Title: title}, score: score, normalizedTitle: normalizedSuggestionTitle(title),
+				RelatedNote: RelatedNote{NoteID: noteID, Title: title, Type: noteType}, score: score, normalizedTitle: normalizedSuggestionTitle(title),
 			}
 			similar = insertScoredRelatedNote(similar, candidate, captureSimilarNotesLimit)
 			return nil

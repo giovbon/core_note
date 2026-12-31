@@ -32,7 +32,7 @@ func scanEncodedEmbeddingRows(
 	db encodedEmbeddingQueryer,
 	query string,
 	args []any,
-	visit func(noteID, title string, vector []byte) error,
+	visit func(noteID, title, noteType string, vector []byte) error,
 ) error {
 	rows, err := db.QueryContext(ctx, query, args...)
 	if err != nil {
@@ -41,12 +41,12 @@ func scanEncodedEmbeddingRows(
 	defer rows.Close()
 
 	for rows.Next() {
-		var noteID, title string
+		var noteID, title, noteType string
 		var vector sql.RawBytes
-		if err := rows.Scan(&noteID, &title, &vector); err != nil {
+		if err := rows.Scan(&noteID, &title, &noteType, &vector); err != nil {
 			return err
 		}
-		if err := visit(noteID, title, vector); err != nil {
+		if err := visit(noteID, title, noteType, vector); err != nil {
 			return err
 		}
 	}

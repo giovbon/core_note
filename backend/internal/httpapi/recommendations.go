@@ -154,7 +154,7 @@ func (s *Server) noteRecommendations(w http.ResponseWriter, r *http.Request) {
 	}
 	scored := make([]scoredRelatedNote, 0, candidateLimit)
 	candidateQuery := `
-		SELECT n.id, n.title, e.vector
+		SELECT n.id, n.title, n.type, e.vector
 		FROM notes n
 		JOIN note_embeddings e ON e.note_id = n.id
 		WHERE n.id <> ? AND n.is_deleted = 0
@@ -164,13 +164,13 @@ func (s *Server) noteRecommendations(w http.ResponseWriter, r *http.Request) {
 	err = scanEncodedEmbeddingRows(
 		r.Context(), s.db, candidateQuery,
 		[]any{noteID, semantic.ModelID, targetDimensions},
-		func(candidateID, title string, blob []byte) error {
+		func(candidateID, title, noteType string, blob []byte) error {
 			score, valid := semantic.CosineSimilarityEncoded(target, blob)
 			if !valid {
 				return nil
 			}
 			candidate := scoredRelatedNote{
-				RelatedNote: RelatedNote{NoteID: candidateID, Title: title}, score: score, normalizedTitle: normalizedSuggestionTitle(title),
+				RelatedNote: RelatedNote{NoteID: candidateID, Title: title, Type: noteType}, score: score, normalizedTitle: normalizedSuggestionTitle(title),
 			}
 			scored = insertScoredRelatedNote(scored, candidate, candidateLimit)
 			return nil
