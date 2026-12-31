@@ -339,7 +339,11 @@ func (s *Server) runLimboCleanupLoop(ctx context.Context) {
    }
    blobRows.Close()
 
-   childArgs := make([]any, 0, len(batch))\n   for _, noteID := range batch { childArgs = append(childArgs, noteID) }\n   childRows, err := tx.QueryContext(r.Context(), `
+   childArgs := make([]any, 0, len(batch))
+   for _, noteID := range batch {
+    childArgs = append(childArgs, noteID)
+   }
+   childRows, err := tx.QueryContext(r.Context(), `
     SELECT DISTINCT b.child_id
     FROM branches b
     JOIN notes child ON child.id = b.child_id AND child.is_deleted = 0
