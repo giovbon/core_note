@@ -180,10 +180,12 @@ export default function EpubPreview(props: { attachment: Accessor<Attachment> })
           if (disposed) return;
           const renderer = reader.renderer;
           renderer?.setAttribute("flow", "paginated");
-          renderer?.setAttribute("margin", "0");
-          renderer?.setAttribute("gap", "0");
-          renderer?.setAttribute("max-inline-size", "100vw");
+          renderer?.setAttribute("margin", "36px");
+          renderer?.setAttribute("gap", "7%");
+          renderer?.setAttribute("max-inline-size", "720px");
           renderer?.setAttribute("max-block-size", "100vh");
+          if (renderer) renderer.style.backgroundColor = "#10151b";
+          reader.style.backgroundColor = "#10151b";
           renderer?.setAttribute("max-column-count", "1");
 
           const savedLocation = readSavedLocation(locationKey);
