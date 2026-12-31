@@ -76,8 +76,9 @@ export interface ProseMirrorNode {
     | "text"
     | "hardBreak"
     | "image"
-    | "table" | "tableRow" | "tableCell" | "tableHeader";
-  attrs?: { level?: number; start?: number; language?: string | null; attachmentId?: string; alt?: string | null; title?: string | null };
+    | "table" | "tableRow" | "tableCell" | "tableHeader"
+    | "inlineMath" | "blockMath";
+  attrs?: { level?: number; start?: number; language?: string | null; attachmentId?: string; alt?: string | null; title?: string | null; latex?: string };
   content?: ProseMirrorNode[];
   text?: string;
   marks?: ProseMirrorMark[];
