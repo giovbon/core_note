@@ -34,7 +34,6 @@ interface NoteNavigationDependencies {
   setShowFloatingDetails: Setter<boolean>;
   setInspectorOpen: Setter<boolean>;
   setSelectedAttachment: Setter<Attachment | null>;
-  setRenamingAttachment: Setter<boolean>;
   setImageViewerOpen: Setter<boolean>;
   setNote: Setter<Note | null>;
   setTitle: Setter<string>;
@@ -66,7 +65,7 @@ export function createNoteNavigation(deps: NoteNavigationDependencies) {
     setBranchExpanded, visibleTreeEntries, getTreeViewport, setScrollTop,
     flushPendingSave, cancelAutoSaveTimer, beginNoteSession,
     setMessage, setTreeMenu, setShowFloatingDetails, setInspectorOpen,
-    setSelectedAttachment, setRenamingAttachment, setImageViewerOpen,
+    setSelectedAttachment, setImageViewerOpen,
     setNote, setTitle, setContent, setRichDocument, setAttributes,
     setInheritedAttributes, setInheritedAttributeError, setBacklinks, setBacklinkError,
     setOutgoingLinks, setOutgoingLinkError, refreshNoteLinks, setConflictRemote, setSaveState,
@@ -165,7 +164,6 @@ export function createNoteNavigation(deps: NoteNavigationDependencies) {
       beginNoteSession();
       setInspectorOpen(initialInspectorOpen(id));
       setSelectedAttachment(null);
-      setRenamingAttachment(false);
       setImageViewerOpen(false);
       setSelectedId(id);
       loadNoteRecommendations(id);
@@ -214,7 +212,6 @@ export function createNoteNavigation(deps: NoteNavigationDependencies) {
     setConflictRemote(null);
     setSaveState("saved");
     setMessage("");
-    setRenamingAttachment(false);
     setImageViewerOpen(false);
     setSelectedAttachment(item);
     closeMobileSidebar();

@@ -160,7 +160,7 @@ export default function App(props: { onLogout?: () => void } = {}) {
     setBranchExpanded, visibleTreeEntries, getTreeViewport, setScrollTop,
     flushPendingSave, cancelAutoSaveTimer, beginNoteSession,
     setMessage, setTreeMenu, setShowFloatingDetails, setInspectorOpen,
-    setSelectedAttachment, setRenamingAttachment, setImageViewerOpen,
+    setSelectedAttachment, setImageViewerOpen,
     setNote, setTitle, setContent, setRichDocument, setAttributes,
     setInheritedAttributes, setInheritedAttributeError, setBacklinks, setBacklinkError,
     setOutgoingLinks, setOutgoingLinkError, setConflictRemote, setSaveState,
