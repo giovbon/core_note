@@ -22,7 +22,7 @@
   overflow: hidden;
   background: #10151b;
 }
-.epub-reader-stage-hidden { visibility: hidden; }
+.epub-reader-mount-hidden { visibility: hidden; }
 
 .epub-reader-mount {
   position: absolute;
