@@ -60,7 +60,7 @@ func validateDocumentNode(raw []byte, context string, depth int, state *document
 	switch nodeType {
 	case "doc", "paragraph", "bulletList", "listItem", "blockquote", "table", "tableRow", "tableCell", "tableHeader":
 		allowed = append(allowed, "content")
-	case "heading", "orderedList", "codeBlock", "image":
+	case "heading", "orderedList", "codeBlock", "image", "inlineMath", "blockMath":
 		allowed = append(allowed, "attrs", "content")
 	case "text":
 		allowed = append(allowed, "text", "marks")
@@ -219,6 +219,30 @@ func validateDocumentNode(raw []byte, context string, depth int, state *document
 		}
 		state.text.WriteString(value)
 		state.lastByte = value[len(value)-1]
+	case "inlineMath", "blockMath":
+		expected := "inline"
+		if nodeType == "blockMath" {
+			expected = "block"
+		}
+		if context != expected {
+			return fmt.Errorf("%s node is only valid in an %s position", nodeType, expected)
+		}
+		if err := validateDocumentAttrs(object, nodeType); err != nil {
+			return err
+		}
+		attrs := make(map[string]json.RawMessage)
+		_ = json.Unmarshal(object["attrs"], &attrs)
+		var latex string
+		if err := json.Unmarshal(attrs["latex"], &latex); err != nil {
+			return fmt.Errorf("%s requires a LaTeX string", nodeType)
+		}
+		state.text.WriteString(latex)
+		if latex != "" {
+			state.lastByte = latex[len(latex)-1]
+		}
+		if nodeType == "blockMath" {
+			appendDocumentNewline(state)
+		}
 	case "image":
 		if context != "inline" {
 			return fmt.Errorf("image node is only valid in inline content")
@@ -272,6 +296,9 @@ func documentChildren(object map[string]json.RawMessage, required bool) ([]json.
 func validateDocumentAttrs(object map[string]json.RawMessage, nodeType string) error {
 	raw, exists := object["attrs"]
 	if !exists {
+		if nodeType == "inlineMath" || nodeType == "blockMath" {
+			return fmt.Errorf("%s requires attrs.latex", nodeType)
+		}
 		return nil
 	}
 	attrs := make(map[string]json.RawMessage)
@@ -314,6 +341,14 @@ func validateDocumentAttrs(object map[string]json.RawMessage, nodeType string) e
 					return fmt.Errorf("image %s must be a string of at most 500 bytes", key)
 				}
 			}
+		}
+	case "inlineMath", "blockMath":
+		if err := rejectDocumentKeys(attrs, "latex"); err != nil {
+			return err
+		}
+		var latex string
+		if err := json.Unmarshal(attrs["latex"], &latex); err != nil || strings.TrimSpace(latex) == "" || len(latex) > 16*1024 {
+			return fmt.Errorf("%s latex must be a non-empty string of at most 16 KiB", nodeType)
 		}
 	case "codeBlock":
 		if err := rejectDocumentKeys(attrs, "language"); err != nil {
