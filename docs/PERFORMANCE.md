@@ -112,7 +112,7 @@ Esses resultados não são limites rígidos nem representam o frontend. O próxi
 
 ### Busca híbrida e sugestões de captura
 
-Os benchmarks existentes de busca híbrida e de sugestões de captura (`make bench-hybrid-search` e `BenchmarkCaptureSuggestions`) também crescem de forma aproximadamente linear com o número de notas indexadas, porque percorrem os embeddings gravados no SQLite. Na mesma máquina, com `-benchtime=3x` para a busca híbrida e `-benchtime=2x` para as sugestões, excluindo o tempo de gerar o vetor da consulta:
+Os números abaixo são uma referência **histórica anterior** à redução de alocações dos candidatos e à adoção de FP16. Foram medidos na mesma máquina, com `-benchtime=3x` para a busca híbrida e `-benchtime=2x` para sugestões de captura, sem contar o vetor de consulta:
 
 | Notas indexadas | Busca híbrida (ms/op) | Alocação híbrida (MiB/op) | Sugestões (ms/op) | Alocação sugestões (MiB/op) |
 |---:|---:|---:|---:|---:|
@@ -120,11 +120,26 @@ Os benchmarks existentes de busca híbrida e de sugestões de captura (`make ben
 | 10.000 | 90,87 | 15,17 | 84,71 | 31,07 |
 | 50.000 | 413,54 | 66,13 | 408,03 | 155,28 |
 
-Com o worker semântico ativado, o modelo ocupa memória adicional relativamente constante, mas cada consulta híbrida ou de captura ainda aloca temporariamente dezenas a centenas de MiB em cadernos nesse tamanho; várias consultas concorrentes aumentam a pressão sobre o coletor de lixo e o pico de RSS.
+### Busca híbrida após FP16 e seleção limitada de candidatos
+
+O benchmark atual de CI compara a mesma busca híbrida com vetores FP32 e FP16 no SQLite, em bancos sintéticos equivalentes. Foi executado em 01/01/2027 no workflow [CI do commit 86d87cb](https://github.com/giovbon/core_note/actions/runs/53071488569), com `-benchtime=1x` — uma única amostra por cenário:
+
+| Formato | Notas | Tempo (ms/op) | Alocação (MiB/op) | Alocações |
+|---|---:|---:|---:|---:|
+| FP32 | 1.000 | 24,63 | 2,71 | 33.726 |
+| FP16 | 1.000 | 76,91 | 2,22 | 33.718 |
+| FP32 | 10.000 | 42,94 | 14,14 | 130.370 |
+| FP16 | 10.000 | 38,60 | 9,25 | 130.373 |
+| FP32 | 50.000 | 172,19 | 59,91 | 490.382 |
+| FP16 | 50.000 | 162,69 | 35,50 | 490.389 |
+
+Os valores são observacionais, não uma garantia nem uma comparação estatística: em 1.000 notas o resultado FP16 foi claramente mais lento; em 10.000 e 50.000 notas a amostra FP16 foi cerca de 10,1% e 5,5% mais rápida, respectivamente. Em 50.000 notas, os bytes alocados caíram aproximadamente 40,7%. Uma varredura isolada dos BLOBs de 50.000 vetores teve 149,30 ms e 79.200.512 B/op em FP32, contra 86,82 ms e 40.800.624 B/op em FP16.
+
+O ganho do fluxo completo vem principalmente da redução de bytes lidos e manipulados, não de um cálculo FP16 mais rápido: o microbenchmark do scorer mediu aproximadamente 642 ns/op para dot product FP32 e 1.067 ns/op para FP16; para cosseno, 669 ns/op e 1.118 ns/op, respectivamente. O FP16 exige mais conversão aritmética por vetor, mas movimenta metade dos dados persistidos. Repita com várias amostras no mesmo equipamento antes de tomar decisões com base em diferenças pequenas.
 
 ## Worker de embeddings (Rust)
 
-O backend mantém um processo `notes-embeddings --serve` vivo e troca uma requisição JSON por linha com ele. O modelo ativo é definido por `EMBEDDING_MODEL` (padrão `altomar-br/pititinga-1`) e é carregado uma única vez. Após a carga, `model2vec-rs` converte a tabela de embeddings para INT8 (`quantize_int8()`); essa tabela passa a ocupar aproximadamente um quarto do espaço de F32, mas os valores não são bit-idênticos. Artefatos já INT8 não são quantizados novamente. Lotes seguintes só tokenizam e agregam os vetores. As medições históricas desta seção foram realizadas com `blink-multilingual-64M-int8` e não representam o consumo nem a latência do Pititinga. O modo antigo de uma execução por lote continua disponível sem `--serve` e é usado pelos testes unitários Rust.
+O backend mantém um processo `notes-embeddings --serve` vivo e troca uma requisição JSON por linha com ele. O modelo é definido por `EMBEDDING_MODEL` (padrão `altomar-br/pititinga-1`). Na primeira carga, uma referência flutuante como `main` é resolvida pelo Hugging Face para um SHA de commit; o backend salva esse SHA e passa a iniciar o worker com a revisão imutável. `EMBEDDING_MODEL_REVISION` pode fixar explicitamente outro SHA de 40 caracteres. `model2vec-rs` aplica `quantize_int8()` aos pesos do modelo em memória; isso não quantiza os vetores das notas no SQLite. Os embeddings normalizados das notas são persistidos em FP16, com metade dos bytes de FP32. As medições históricas da seção seguinte foram feitas com `blink-multilingual-64M-int8` e não representam o modelo Pititinga.
 
 As medições históricas abaixo descrevem o comportamento de `blink-multilingual-64M-int8`, não o Pititinga. No modelo antigo, cada lote de 12 notas iniciava um novo processo, lia e decodificava cerca de 64 MB de pesos (aproximadamente 200 MB de RSS) e recarregava o tokenizador. No worker persistente, o primeiro lote pagava a carga do modelo e os seguintes custavam apenas a codificação e o IPC.
 

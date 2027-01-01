@@ -1,4 +1,5 @@
 import { createSignal, createEffect, onCleanup, onSettled, Show } from "solid-js";
+import AppTopbar from "./components/AppTopbar";
 import { api, DEFAULT_TEXT_NOTE_FONT_SIZE, TEXT_NOTE_FONT_SIZE_MAX, TEXT_NOTE_FONT_SIZE_MIN, type Attachment, type Note, type SearchResult, type TaskItem } from "./api";
 import type { AttachmentMenuAnchor, TreeMenuAnchor } from "./components/TreeItem";
 import { Icon } from "./components/Icons";
@@ -375,67 +376,20 @@ export default function App(props: { onLogout?: () => void } = {}) {
 
   return (
     <div class="app-shell" style={{ "--text-note-font-size": `${textNoteFontSize()}px` }}>
-      <header class="topbar">
-        <button
-          class="icon-button sidebar-toggle"
-          type="button"
-          title={sidebarCollapsed() ? "Mostrar barra lateral" : "Recolher barra lateral"}
-          aria-label={sidebarCollapsed() ? "Mostrar barra lateral" : "Recolher barra lateral"}
-          aria-controls="workspace-sidebar"
-          aria-expanded={sidebarCollapsed() ? "false" : "true"}
-          onClick={toggleSidebar}
-        >
-          <Icon name="panel-left" size={16} />
-        </button>
-        <div class="brand">
-          <img class="brand-mark-img" src="/brand/core-mark.png" alt="" aria-hidden="true" />
-          <img class="brand-wordmark" src="/brand/core-wordmark.png" alt="Core" />
-        </div>
-        <form class="search-form" onSubmit={search}>
-          <span class="search-icon"><Icon name="search" size={15} /></span>
-          <input
-            ref={searchInput}
-            aria-label="Pesquisar notas"
-            placeholder="Pesquisar notas… label:Tags=programação"
-            title="Pesquisa textual ou filtros: title:termo, label:nome=valor, local-label:nome=valor, parent:id, in:id"
-            value={searchQuery()}
-            onInput={(event) => setSearchQuery(event.currentTarget.value)}
-          />
-          <Show when={searchQuery().length > 0}>
-            <button class="search-clear" type="button" title="Limpar pesquisa" aria-label="Limpar pesquisa" onClick={clearSearch}>
-              <Icon name="x" size={13} />
-            </button>
-          </Show>
-          <kbd>Enter</kbd>
-        </form>
-        <div class="topbar-actions">
-          <button class="button button-ghost" type="button" onClick={() => setCaptureOpen(true)}>Capturar web</button>
-          <button class="button button-ghost" type="button" onClick={() => setSettingsOpen(true)}>
-            Configurações
-          </button>
-          <Show when={props.onLogout}>
-            <button class="button button-ghost session-logout" type="button" title="Encerrar sessão" onClick={() => void props.onLogout?.()}>
-              <Icon name="log-out" size={14} /><span>Sair</span>
-            </button>
-          </Show>
-        </div>
-        <div class="mobile-topbar-actions" aria-label="Ações rápidas">
-          <button class="mobile-action-button" type="button" aria-label="Nova nota" title="Nova nota" disabled={busy()} onClick={() => setNewNoteTarget({ parentId: null })}>
-            <Icon name="plus" size={16} /><span>Nova</span>
-          </button>
-          <button class="mobile-action-button" type="button" aria-label="Capturar web" title="Capturar web" onClick={() => setCaptureOpen(true)}>
-            <Icon name="external" size={15} /><span>Capturar</span>
-          </button>
-          <button class="mobile-action-button" type="button" aria-label="Configurações" title="Configurações" onClick={() => setSettingsOpen(true)}>
-            <Icon name="more" size={16} /><span>Ajustes</span>
-          </button>
-          <Show when={props.onLogout}>
-            <button class="mobile-action-button mobile-logout" type="button" aria-label="Sair" title="Encerrar sessão" onClick={() => void props.onLogout?.()}>
-              <Icon name="log-out" size={15} />
-            </button>
-          </Show>
-        </div>
-      </header>
+      <AppTopbar
+        sidebarCollapsed={sidebarCollapsed}
+        searchQuery={searchQuery}
+        busy={busy}
+        onToggleSidebar={toggleSidebar}
+        onSearch={search}
+        onSearchQueryChange={setSearchQuery}
+        onClearSearch={clearSearch}
+        setSearchInput={(element) => { searchInput = element; }}
+        onCaptureWeb={() => setCaptureOpen(true)}
+        onOpenSettings={() => setSettingsOpen(true)}
+        onNewNote={() => setNewNoteTarget({ parentId: null })}
+        onLogout={props.onLogout}
+      />
       <Show when={captureOpen()}>
         <WebCaptureDialog onClose={() => setCaptureOpen(false)} onCaptured={async (created) => {
           setChildOrderRevision(revision => revision + 1);

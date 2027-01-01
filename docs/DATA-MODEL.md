@@ -52,7 +52,7 @@ A migration `003_attachment_blobs.sql` só acrescenta as tabelas e índices; nã
 
 O backup completo inclui um snapshot SQLite independente, criado por VACUUM INTO, e todos os blobs referenciados, com manifesto de SHA-256 e tamanho. O endpoint mantém o bloqueio usado por uploads e remoções de anexos durante a captura e cópia dos blobs, evitando misturar referências de uma operação com arquivos de outra.
 
-A exportação portátil inclui todas as notas existentes, documentos, branches, atributos, anexos e metadados de blobs em export.json, além dos arquivos binários em blobs/. Notas no Limbo são exportadas com `isDeleted: true`, mas não aparecem na exportação Markdown. O formato é versionado e não inclui índices derivados como FTS5. Ainda não existe importador de notes-core-export.
+A exportação portátil é um ZIP com `manifest.json`, um arquivo Markdown para cada nota ativa em `notes/note-000001.md` (nomes sequenciais, sem refletir a hierarquia) e os blobs referenciados em `blobs/<prefixo>/<sha256>`. O manifesto identifica o formato `notes-core-export`, versão 1, e registra caminho, tamanho e SHA-256 dos arquivos. O conversor preserva o conteúdo textual compatível, links internos e externos, tabelas, listas e links para anexos; não é um snapshot completo do modelo de dados e não transporta a hierarquia, as tags ou os registros do Limbo como entidades separadas. O backup completo, por outro lado, inclui `database.sqlite` e os blobs, permitindo restauração fiel. Ainda não existe importador automático da exportação Markdown.
 
 ## notes_fts
 
