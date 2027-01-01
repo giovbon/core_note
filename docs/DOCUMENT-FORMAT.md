@@ -1,10 +1,10 @@
-# Formato de documento v4
+# Formato de documento v5
 
 ## Objetivo
 
 O conteúdo rico das notas usa JSON compatível com o modelo de documentos do ProseMirror, formato nativo utilizado pelo TipTap. A aplicação não persiste HTML como fonte de verdade.
 
-O formato fica armazenado em `notes.document_json`. A coluna `notes.document_version` identifica a versão do schema da aplicação. A versão atual é **4**. Documentos ricos já gravados nas versões 1, 2 e 3 continuam válidos e não são regravados automaticamente; uma nova gravação passa a usar v4.
+O formato fica armazenado em `notes.document_json`. A coluna `notes.document_version` identifica a versão do schema da aplicação. A versão atual é **5**. Documentos ricos já gravados nas versões 1, 2 e 3 continuam válidos e não são regravados automaticamente; uma nova gravação passa a usar v5.
 
 ## Compatibilidade com notas existentes
 
@@ -18,7 +18,7 @@ Para notas ricas:
 
 Quando um cliente envia `content` em uma atualização, a nota volta explicitamente ao modo texto simples e `document_json` é limpo. Atualizações que alteram somente título ou tipo preservam o documento rico. Para salvar conteúdo rico, o cliente envia `document`, não `content`.
 
-## Estrutura v4
+## Estrutura v5
 
 A raiz segue o JSON de ProseMirror:
 
@@ -68,16 +68,23 @@ A raiz segue o JSON de ProseMirror:
 | Blocos | `paragraph`, `heading`, `bulletList`, `orderedList`, `listItem`, `taskList`, `taskItem`, `taskProgress`, `blockquote`, `codeBlock`, `horizontalRule` |
 | Inline | `text`, `hardBreak`, `inlineMath` |
 | Blocos matemáticos | `blockMath` |
-| Marcas de texto | `bold`, `italic`, `strike`, `code`, `internalLink` |
+| Marcas de texto | `bold`, `italic`, `strike`, `code`, `internalLink`, `videoTimestamp` |
 
 Atributos permitidos:
 - `heading.level`: inteiro entre 1 e 6.
 - `orderedList.start`: inteiro positivo.
 - `taskItem.checked`: booleano que informa se a tarefa está concluída.
 - `codeBlock.language`: string opcional de até 40 bytes.
-- `inlineMath.latex` e `blockMath.latex`: expressão LaTeX não vazia de até 16 KiB. Fórmulas em linha só aparecem dentro de parágrafos/títulos; equações em bloco ocupam um bloco independente.
+- `inlineMath.latex` e `blockMath.latex`: expressão LaTeX não vazia de até 16 KiB. `youtubeVideo.blockId` é um ID hexadecimal de 32 caracteres e `youtubeVideo.videoId` é um ID do YouTube de 11 caracteres. Fórmulas em linha só aparecem dentro de parágrafos/títulos; equações em bloco ocupam um bloco independente.
 
 As expressões estruturais seguem o StarterKit do TipTap: o documento contém blocos; parágrafos e títulos contêm nós inline; listas contêm itens; itens e citações contêm blocos; blocos de código contêm somente texto sem marcas.
+
+
+## Vídeos do YouTube e marcadores de tempo
+
+O comando `/youtube` insere o nó de bloco `youtubeVideo`, com `attrs.blockId` (ID hexadecimal de 32 caracteres) e `attrs.videoId` (ID do YouTube de 11 caracteres). O player e seu progresso não são armazenados como HTML: o bloco faz parte do JSON da nota, enquanto a posição assistida é persistida separadamente em `note_video_progress`.
+
+A marca `videoTimestamp` possui `attrs.blockId` e `attrs.seconds`. O bloco deve corresponder ao vídeo incorporado mais próximo anteriormente no documento. Escrever `[3:06]` ou `[1:03:06]` depois do bloco cria essa marca automaticamente. A projeção de texto mantém o horário visível e não inclui dados técnicos do player.
 
 ## Progresso das tarefas
 

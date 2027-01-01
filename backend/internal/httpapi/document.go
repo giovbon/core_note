@@ -9,15 +9,16 @@ import (
 )
 
 const (
-	currentDocumentVersion = 4
+	currentDocumentVersion = 5
 	maxDocumentNodes       = 10_000
 	maxDocumentDepth       = 32
 )
 
 type documentValidationState struct {
-	nodes    int
-	text     strings.Builder
-	lastByte byte
+	nodes              int
+	text               strings.Builder
+	lastByte           byte
+	activeVideoBlockID string
 }
 
 func validateAndProjectDocument(raw json.RawMessage) (json.RawMessage, string, error) {
@@ -62,7 +63,7 @@ func validateDocumentNode(raw []byte, context string, depth int, state *document
 		allowed = append(allowed, "content")
 	case "heading", "orderedList", "codeBlock", "image", "taskItem":
 		allowed = append(allowed, "attrs", "content")
-	case "inlineMath", "blockMath":
+	case "inlineMath", "blockMath", "youtubeVideo":
 		allowed = append(allowed, "attrs")
 	case "text":
 		allowed = append(allowed, "text", "marks")
@@ -143,6 +144,21 @@ func validateDocumentNode(raw []byte, context string, depth int, state *document
 			}
 		}
 		appendDocumentNewline(state)
+	case "youtubeVideo":
+		if context != "block" {
+			return fmt.Errorf("youtubeVideo node is only valid in a block position")
+		}
+		if err := validateDocumentAttrs(object, nodeType); err != nil {
+			return err
+		}
+		attrs := make(map[string]json.RawMessage)
+		_ = json.Unmarshal(object["attrs"], &attrs)
+		if err := json.Unmarshal(attrs["blockId"], &state.activeVideoBlockID); err != nil {
+			return fmt.Errorf("youtubeVideo requires a valid blockId")
+		}
+		if state.text.Len() > 0 {
+			appendDocumentNewline(state)
+		}
 	case "taskProgress":
 		if context != "block" {
 			return fmt.Errorf("taskProgress node is only valid in a block position")
@@ -270,7 +286,7 @@ func validateDocumentNode(raw []byte, context string, depth int, state *document
 			return fmt.Errorf("codeBlock text cannot contain marks")
 		}
 		if context != "codeInline" {
-			if err := validateDocumentMarks(object["marks"]); err != nil {
+			if err := validateDocumentMarks(object["marks"], state.activeVideoBlockID); err != nil {
 				return err
 			}
 		}
@@ -356,6 +372,9 @@ func validateDocumentAttrs(object map[string]json.RawMessage, nodeType string) e
 		if nodeType == "inlineMath" || nodeType == "blockMath" {
 			return fmt.Errorf("%s requires attrs.latex", nodeType)
 		}
+		if nodeType == "youtubeVideo" {
+			return fmt.Errorf("youtubeVideo requires attrs")
+		}
 		return nil
 	}
 	attrs := make(map[string]json.RawMessage)
@@ -407,6 +426,17 @@ func validateDocumentAttrs(object map[string]json.RawMessage, nodeType string) e
 		if err := json.Unmarshal(attrs["latex"], &latex); err != nil || strings.TrimSpace(latex) == "" || len(latex) > 16*1024 {
 			return fmt.Errorf("%s latex must be a non-empty string of at most 16 KiB", nodeType)
 		}
+	case "youtubeVideo":
+		if err := rejectDocumentKeys(attrs, "blockId", "videoId"); err != nil {
+			return err
+		}
+		var blockID, videoID string
+		if err := json.Unmarshal(attrs["blockId"], &blockID); err != nil || !validYouTubeVideoBlockID(blockID) {
+			return fmt.Errorf("youtubeVideo requires a valid blockId")
+		}
+		if err := json.Unmarshal(attrs["videoId"], &videoID); err != nil || !youtubeVideoIDPattern.MatchString(videoID) {
+			return fmt.Errorf("youtubeVideo requires a valid YouTube videoId")
+		}
 	case "taskItem":
 		if err := rejectDocumentKeys(attrs, "checked"); err != nil {
 			return err
@@ -431,7 +461,7 @@ func validateDocumentAttrs(object map[string]json.RawMessage, nodeType string) e
 	return nil
 }
 
-func validateDocumentMarks(raw json.RawMessage) error {
+func validateDocumentMarks(raw json.RawMessage, activeVideoBlockID string) error {
 	if len(raw) == 0 {
 		return nil
 	}
@@ -499,6 +529,25 @@ func validateDocumentMarks(raw json.RawMessage) error {
 			var id string
 			if err := json.Unmarshal(attrs["noteId"], &id); err != nil || !validNoteID(id) {
 				return fmt.Errorf("invalid internalLink noteId")
+			}
+		case "videoTimestamp":
+			if err := rejectDocumentKeys(mark, "type", "attrs"); err != nil {
+				return err
+			}
+			var attrs map[string]json.RawMessage
+			if err := json.Unmarshal(mark["attrs"], &attrs); err != nil || attrs == nil {
+				return fmt.Errorf("videoTimestamp requires attrs")
+			}
+			if err := rejectDocumentKeys(attrs, "blockId", "seconds"); err != nil {
+				return err
+			}
+			var blockID string
+			if err := json.Unmarshal(attrs["blockId"], &blockID); err != nil || !validYouTubeVideoBlockID(blockID) || activeVideoBlockID == "" || blockID != activeVideoBlockID {
+				return fmt.Errorf("videoTimestamp must reference the nearest preceding YouTube block")
+			}
+			var seconds int
+			if err := json.Unmarshal(attrs["seconds"], &seconds); err != nil || seconds < 0 || seconds > maxYouTubeVideoSeconds {
+				return fmt.Errorf("videoTimestamp seconds must be between 0 and %d", maxYouTubeVideoSeconds)
 			}
 		default:
 			return fmt.Errorf("unsupported document mark %q", markType)
