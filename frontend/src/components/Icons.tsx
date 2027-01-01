@@ -13,6 +13,10 @@ export type IconName =
   | "code"
   | "file-text"
   | "file"
+  | "file-pdf"
+  | "file-epub"
+  | "drawing"
+  | "mindmap"
   | "image"
   | "paperclip"
   | "chevron-right"
@@ -111,6 +115,42 @@ const paths: Record<IconName, () => JSX.Element> = {
     <>
       <path d="M14 3H6a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8z" />
       <path d="M14 3v5h5" />
+    </>
+  ),
+  "file-pdf": () => (
+    <>
+      <path d="M14 3H6a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8z" />
+      <path d="M14 3v5h5" />
+      <path d="M9 17.5v-6h2.2a1.8 1.8 0 0 1 0 3.6H9" />
+      <path d="M15 11.5v6h1.1a1.4 1.4 0 0 0 1.4-1.4v-3.2a1.4 1.4 0 0 0-1.4-1.4z" />
+    </>
+  ),
+  "file-epub": () => (
+    <>
+      <path d="M12 6.5C10.4 5.2 8.2 4.6 5 4.8v12.4c3.2-.2 5.4.4 7 1.7 1.6-1.3 3.8-1.9 7-1.7V4.8c-3.2-.2-5.4.4-7 1.7Z" />
+      <path d="M12 6.5v12.4" />
+    </>
+  ),
+  drawing: () => (
+    <>
+      <path d="M12 3a9 9 0 1 0 0 18h1.5a1.5 1.5 0 0 0 1.2-2.4 1.5 1.5 0 0 1 1.2-2.4H18a3 3 0 0 0 3-3c0-5.5-4-10.2-9-10.2Z" />
+      <circle cx="7.5" cy="11.5" r="1" fill="currentColor" stroke="none" />
+      <circle cx="10" cy="7.5" r="1" fill="currentColor" stroke="none" />
+      <circle cx="14.5" cy="7.5" r="1" fill="currentColor" stroke="none" />
+      <circle cx="17.5" cy="11.5" r="1" fill="currentColor" stroke="none" />
+    </>
+  ),
+  mindmap: () => (
+    <>
+      <circle cx="12" cy="12" r="2.5" />
+      <circle cx="5" cy="5" r="2" />
+      <circle cx="19" cy="6" r="2" />
+      <circle cx="6" cy="19" r="2" />
+      <circle cx="18" cy="18" r="2" />
+      <path d="m10.2 10.5-3.4-3.6" />
+      <path d="m14 10.8 3.3-3.2" />
+      <path d="m10.4 13.6-2.6 3.6" />
+      <path d="m14.2 13.4 2.4 3.2" />
     </>
   ),
   image: () => (
@@ -289,7 +329,7 @@ export function Icon(props: Props) {
   const size = () => props.size ?? 16;
   return (
     <svg
-      class={props.class ? `icon ${props.class}` : "icon"}
+      class={`icon icon-${props.name}${props.class ? ` ${props.class}` : ""}`}
       width={size()}
       height={size()}
       viewBox="0 0 24 24"

@@ -94,6 +94,12 @@ export default function App(props: { onLogout?: () => void } = {}) {
   const { collapsed: sheetTitleCollapsed, toggle: toggleSheetTitle } = createKeyedTitleCollapse(
     () => "notes-core.sheet-title-collapsed." + (selectedId() ?? ""),
   );
+  const { collapsed: textTitleCollapsed, toggle: toggleTextTitle } = createKeyedTitleCollapse(
+    () => "notes-core.text-title-collapsed." + (selectedId() ?? ""),
+  );
+  const { collapsed: codeTitleCollapsed, toggle: toggleCodeTitle } = createKeyedTitleCollapse(
+    () => "notes-core.code-title-collapsed." + (selectedId() ?? ""),
+  );
   const { collapsed: drawingTitleCollapsed, toggle: toggleDrawingTitle } = createStaticTitleCollapse(
     "drawing-title-collapsed",
   );
@@ -231,7 +237,7 @@ export default function App(props: { onLogout?: () => void } = {}) {
 
   function handleNoteScroll(event: Event) {
     const container = event.currentTarget as HTMLElement;
-    const header = container.querySelector<HTMLElement>(".note-header, .drawing-title-bar");
+    const header = container.querySelector<HTMLElement>(".note-title-bar");
     const containerRect = container.getBoundingClientRect();
     const headerRect = header?.getBoundingClientRect();
     if (headerRect && containerRect.height > 0 && headerRect.height > 0) {
@@ -473,7 +479,7 @@ export default function App(props: { onLogout?: () => void } = {}) {
 
                 </div>
               }>
-                <article onScroll={handleNoteScroll} class={note()?.type === "drawing" ? `note-editor drawing-note${drawingExpanded() ? " drawing-expanded" : ""}` : note()?.type === "mindmap" ? `note-editor mindmap-note${drawingExpanded() ? " mindmap-expanded" : ""}` : note()?.type === "spreadsheet" ? "note-editor spreadsheet-note" : note()?.type === "code" ? "note-editor code-note" : "note-editor"}>
+                <article onScroll={handleNoteScroll} class={note()?.type === "drawing" ? `note-editor drawing-note${drawingExpanded() ? " drawing-expanded" : ""}` : note()?.type === "mindmap" ? `note-editor mindmap-note${drawingExpanded() ? " mindmap-expanded" : ""}` : note()?.type === "spreadsheet" ? "note-editor spreadsheet-note" : note()?.type === "code" ? "note-editor code-note" : "note-editor text-note"}>
                   <NoteEditorHeader
                     noteType={note()?.type ?? "text"}
                     title={title()}
@@ -481,30 +487,36 @@ export default function App(props: { onLogout?: () => void } = {}) {
                     drawingTitleCollapsed={drawingTitleCollapsed()}
                     mapTitleCollapsed={mapTitleCollapsed()}
                     sheetTitleCollapsed={sheetTitleCollapsed()}
+                    textTitleCollapsed={textTitleCollapsed()}
+                    codeTitleCollapsed={codeTitleCollapsed()}
                     expanded={drawingExpanded()}
                     actions={renderNoteActions()}
                     onTitleInput={updateTitle}
                     onToggleDrawingTitle={toggleDrawingTitle}
                     onToggleMapTitle={toggleMapTitle}
                     onToggleSheetTitle={toggleSheetTitle}
+                    onToggleTextTitle={toggleTextTitle}
+                    onToggleCodeTitle={toggleCodeTitle}
                     onToggleExpanded={() => setDrawingExpanded(!drawingExpanded())}
                   />
-                  <NoteEditorBody
-                    note={note}
-                    title={title}
-                    content={content}
-                    setContent={setContent}
-                    richDocument={richDocument}
-                    setRichDocument={setRichDocument}
-                    taskReveal={taskReveal}
-                    drawingRevision={drawingRevision}
-                    childOrderRevision={childOrderRevision}
-                    titleOverrides={titleOverrides}
-                    onMarkDirty={markDirty}
-                    onOpenNote={(id) => void openNote(id)}
-                    onCreateNote={createNoteFromLink}
-                    onError={setMessage}
-                  />
+                  <div class="note-editor-body">
+                    <NoteEditorBody
+                      note={note}
+                      title={title}
+                      content={content}
+                      setContent={setContent}
+                      richDocument={richDocument}
+                      setRichDocument={setRichDocument}
+                      taskReveal={taskReveal}
+                      drawingRevision={drawingRevision}
+                      childOrderRevision={childOrderRevision}
+                      titleOverrides={titleOverrides}
+                      onMarkDirty={markDirty}
+                      onOpenNote={(id) => void openNote(id)}
+                      onCreateNote={createNoteFromLink}
+                      onError={setMessage}
+                    />
+                  </div>
                 </article>
               </Show>
             }>

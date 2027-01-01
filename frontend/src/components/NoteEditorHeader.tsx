@@ -1,7 +1,5 @@
-import { Show } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import NoteTitleBar from "./NoteTitleBar";
-import AutoGrowTextarea from "../ui/AutoGrowTextarea";
 
 interface NoteEditorHeaderProps {
   noteType: string;
@@ -10,72 +8,53 @@ interface NoteEditorHeaderProps {
   drawingTitleCollapsed: boolean;
   mapTitleCollapsed: boolean;
   sheetTitleCollapsed: boolean;
+  textTitleCollapsed?: boolean;
+  codeTitleCollapsed?: boolean;
   expanded: boolean;
   actions: JSX.Element;
   onTitleInput: (value: string) => void;
   onToggleDrawingTitle: () => void;
   onToggleMapTitle: () => void;
   onToggleSheetTitle: () => void;
+  onToggleTextTitle?: () => void;
+  onToggleCodeTitle?: () => void;
   onToggleExpanded: () => void;
 }
 
-/** Cabeçalho apropriado ao tipo de editor da nota ativa. */
+/** Cabeçalho compartilhado por todos os tipos de nota. */
 export default function NoteEditorHeader(props: NoteEditorHeaderProps) {
+  const collapsed = () => {
+    switch (props.noteType) {
+      case "drawing": return props.drawingTitleCollapsed;
+      case "mindmap": return props.mapTitleCollapsed;
+      case "spreadsheet": return props.sheetTitleCollapsed;
+      case "code": return props.codeTitleCollapsed ?? false;
+      default: return props.textTitleCollapsed ?? false;
+    }
+  };
+  const toggleCollapsed = () => {
+    switch (props.noteType) {
+      case "drawing": return props.onToggleDrawingTitle;
+      case "mindmap": return props.onToggleMapTitle;
+      case "spreadsheet": return props.onToggleSheetTitle;
+      case "code": return props.onToggleCodeTitle;
+      default: return props.onToggleTextTitle;
+    }
+  };
+  const showExpand = () => props.noteType === "drawing" || props.noteType === "mindmap";
+
   return (
-    <>
-      <Show when={props.noteType === "drawing"}>
-        <NoteTitleBar
-          title={props.title}
-          updatedAt={props.updatedAt}
-          collapsed={props.drawingTitleCollapsed}
-          onToggleCollapsed={props.onToggleDrawingTitle}
-          onTitleInput={props.onTitleInput}
-          actions={props.actions}
-          showExpand
-          expanded={props.expanded}
-          onToggleExpanded={props.onToggleExpanded}
-        />
-      </Show>
-      <Show when={props.noteType === "mindmap"}>
-        <NoteTitleBar
-          title={props.title}
-          updatedAt={props.updatedAt}
-          collapsed={props.mapTitleCollapsed}
-          onToggleCollapsed={props.onToggleMapTitle}
-          onTitleInput={props.onTitleInput}
-          actions={props.actions}
-          showExpand
-          expanded={props.expanded}
-          onToggleExpanded={props.onToggleExpanded}
-        />
-      </Show>
-      <Show when={props.noteType === "spreadsheet"}>
-        <NoteTitleBar
-          title={props.title}
-          updatedAt={props.updatedAt}
-          collapsed={props.sheetTitleCollapsed}
-          onToggleCollapsed={props.onToggleSheetTitle}
-          onTitleInput={props.onTitleInput}
-          actions={props.actions}
-        />
-      </Show>
-      <Show when={props.noteType !== "drawing" && props.noteType !== "spreadsheet" && props.noteType !== "mindmap"}>
-        <div class="note-header">
-          <div class="note-header-info">
-            <AutoGrowTextarea
-              class="title-input"
-              ariaLabel="Título da nota"
-              placeholder="Sem título"
-              value={props.title}
-              onValueInput={props.onTitleInput}
-            />
-            <div class="note-meta">
-              {props.updatedAt ? `Atualizada em ${new Date(props.updatedAt).toLocaleString("pt-BR")}` : ""}
-            </div>
-          </div>
-          {props.actions}
-        </div>
-      </Show>
-    </>
+    <NoteTitleBar
+      title={props.title}
+      updatedAt={props.updatedAt}
+      collapsed={collapsed()}
+      onToggleCollapsed={toggleCollapsed()}
+      onTitleInput={props.onTitleInput}
+      actions={props.actions}
+      className="note-header"
+      showExpand={showExpand()}
+      expanded={props.expanded}
+      onToggleExpanded={props.onToggleExpanded}
+    />
   );
 }

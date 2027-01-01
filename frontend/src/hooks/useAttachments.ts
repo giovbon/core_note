@@ -249,7 +249,10 @@ export function createAttachments(deps: AttachmentDependencies) {
   }
 
   function attachmentIcon(item: Attachment) {
-    return item.mediaType.startsWith("image/") ? "image" : "paperclip";
+    if (item.mediaType.startsWith("image/")) return "image";
+    if (isPdfAttachment(item)) return "file-pdf";
+    if (isEpubAttachment(item)) return "file-epub";
+    return "paperclip";
   }
 
   function attachmentKindLabel(item: Attachment): string {

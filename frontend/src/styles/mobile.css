@@ -155,30 +155,14 @@
   .editor-area { width: 100%; min-width: 0; }
   .note-editor {
     width: 100%;
-    padding: 19px 15px 32px;
+    padding: 0;
     overscroll-behavior: contain;
   }
-  .note-editor > * { max-width: none; }
-  .title-input { font-size: clamp(25px, 7vw, 32px); }
-  .note-meta { font-size: 10px; }
-  .note-header { gap: 12px; }
-  .note-actions {
-    align-self: stretch;
-    width: 100%;
-    max-width: 100%;
-    flex-wrap: nowrap;
-    justify-content: flex-start;
-    gap: 6px;
-    padding: 2px 0 5px;
-    overflow-x: auto;
-    overflow-y: hidden;
-    scrollbar-width: none;
-    -webkit-overflow-scrolling: touch;
+  .note-editor.text-note > .note-editor-body,
+  .note-editor.file-note:not(.image-note):not(.pdf-note):not(.epub-note) > .note-editor-body {
+    padding: 19px 15px 32px;
   }
-  .note-actions::-webkit-scrollbar { display: none; }
-  .note-actions .button { min-height: 36px; flex: 0 0 auto; }
-  .note-actions .save-indicator { flex: 0 0 auto; }
-  .note-actions .save-message { display: none; }
+  .note-editor > * { max-width: none; }
   .floating-details-button { right: 13px; bottom: 13px; }
 
   .inspector {
@@ -274,47 +258,38 @@
   .pdf-preview.pdf-preview-paged { padding: 8px; }
   .pdf-pages { gap: 8px; }
 
-  /* Cabeçalho compacto compartilhado pelos editores de nota no mobile.
-     NoteTitleBar (desenho, mapa mental e planilha) e .note-header (texto e
-     código) usam a mesma estrutura: título em cima; metadados e ações
-     (apenas ícones) embaixo. */
-  .note-editor .drawing-title-bar,
-  .note-editor .note-header {
+  /* Cabeçalho compacto compartilhado por notas e anexos no mobile:
+     título em cima; metadados e ações (apenas ícones) embaixo. */
+  .note-editor .note-title-bar {
     display: grid;
     align-items: center;
     gap: 4px 8px;
-  }
-  .note-editor .drawing-title-bar {
     grid-template-columns: auto minmax(0, 1fr) auto auto;
     grid-template-areas:
       "collapse title title expand"
       "meta meta actions actions";
     padding: 6px 10px 8px;
   }
-  .note-editor .note-header {
-    grid-template-columns: minmax(0, 1fr) auto;
-    grid-template-areas:
-      "title title"
-      "meta actions";
-  }
-  .note-editor.code-note .note-header { padding: 8px 10px; }
-  .note-editor .note-header-info { display: contents; }
-  .note-editor .drawing-title-bar > .icon-button:not(.drawing-expand-button) {
+  .note-editor .note-title-bar > .icon-button:not(.note-title-expand-button) {
     grid-area: collapse;
     width: 26px;
     height: 26px;
   }
-  .note-editor .drawing-title-bar .title-input,
-  .note-editor .drawing-title-bar .drawing-title-label,
-  .note-editor .note-header .title-input {
+  .note-editor .note-title-bar > .note-title-field,
+  .note-editor .note-title-bar > .note-title-label {
     grid-area: title;
+    min-width: 0;
+  }
+  .note-editor .note-title-bar .title-input,
+  .note-editor .note-title-bar .note-title-label {
     width: 100%;
     font-size: 18px;
     line-height: 1.3;
   }
-  .note-editor .note-meta {
+  .note-editor .note-title-bar .note-meta {
     grid-area: meta;
     min-width: 0;
+    max-width: none;
     margin-top: 0;
     padding: 0;
     overflow: hidden;
@@ -322,14 +297,13 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  .note-editor .drawing-title-actions {
+  .note-editor .note-title-actions {
     grid-area: actions;
     min-width: 0;
-    max-width: none;
-    overflow: visible;
+    max-width: 100%;
   }
-  .note-editor .note-actions {
-    grid-area: actions;
+  .note-editor .note-title-actions .note-actions,
+  .note-editor .file-note-actions {
     align-self: center;
     flex-wrap: nowrap;
     justify-content: flex-end;
@@ -339,7 +313,10 @@
     padding: 0;
     overflow: visible;
   }
-  .note-editor .note-actions .button:has(> .icon) {
+  .note-editor .note-title-actions .note-actions .button { min-height: 36px; flex: 0 0 auto; }
+  .note-editor .note-title-actions .note-actions .save-indicator { flex: 0 0 auto; }
+  .note-editor .note-title-actions .note-actions .save-message { display: none; }
+  .note-editor .note-title-actions .note-actions .button:has(> .icon) {
     width: 32px;
     min-width: 32px;
     height: 32px;
@@ -348,10 +325,10 @@
     gap: 0;
     justify-content: center;
   }
-  .note-editor .note-actions .button:has(> .icon) span {
+  .note-editor .note-title-actions .note-actions .button:has(> .icon) span {
     display: none;
   }
-  .note-editor .drawing-expand-button {
+  .note-editor .note-title-expand-button {
     grid-area: expand;
     margin-left: 0 !important;
     width: 28px;
@@ -365,5 +342,9 @@
   .mobile-topbar-actions { gap: 4px; }
   .mobile-action-button { width: 36px; min-width: 36px; height: 36px; }
   .brand-wordmark { height: 14px; max-width: 54px; }
-  .note-editor { padding-right: 12px; padding-left: 12px; }
+  .note-editor.text-note > .note-editor-body,
+  .note-editor.file-note:not(.image-note):not(.pdf-note):not(.epub-note) > .note-editor-body {
+    padding-right: 12px;
+    padding-left: 12px;
+  }
 }

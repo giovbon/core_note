@@ -14,7 +14,7 @@ biblioteca de UI ou Storybook.
 | Primitivos CSS (botões, foco, campos, diálogos, keyframes) | `frontend/src/styles/ui.css` |
 | Estilos específicos do app | `frontend/src/styles.css` e CSS junto dos componentes |
 | Componentes reutilizáveis | `frontend/src/ui/` |
-| Cabeçalho de título dos editores de área total | `frontend/src/components/NoteTitleBar.tsx` |
+| Cabeçalho de título de notas e anexos | `frontend/src/components/NoteTitleBar.tsx` |
 
 `styles.css` importa `tokens.css` e `ui.css` no topo. Os tokens são variáveis
 CSS comuns; não há etapa de geração nem dependência externa.
@@ -119,9 +119,11 @@ contêiner ou são ajustados no CSS do próprio componente.
 
 ### `NoteTitleBar`
 
-Editores que ocupam toda a área da nota (desenho, mapa mental e planilha)
-compartilham `NoteTitleBar` para título, data, recolher/expandir e o botão de
-nota cheia. Não duplique esse cabeçalho.
+Todos os tipos de nota (texto, código, desenho, mapa mental e planilha) e o
+espaço de anexos compartilham `NoteTitleBar` para título, metadados,
+recolher/expandir e o botão de nota cheia. A barra fica fixa no topo do
+conteúdo, com borda inferior e as mesmas ações à direita. Não duplique esse
+cabeçalho.
 
 ## Movimento
 

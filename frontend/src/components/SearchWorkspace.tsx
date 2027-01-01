@@ -57,7 +57,7 @@ export default function SearchWorkspace(props: SearchWorkspaceProps) {
               {(result) => (
                 <button type="button" class="search-result-card" onClick={() => props.onOpenNote(result.noteId)}>
                   <div class="search-result-card-heading">
-                    <Icon name={result.type === "code" ? "code" : result.type === "drawing" ? "image" : result.type === "mindmap" ? "file-text" : "file-text"} size={16} />
+                    <Icon name={result.type === "code" ? "code" : result.type === "drawing" ? "drawing" : result.type === "spreadsheet" ? "table" : result.type === "mindmap" ? "mindmap" : "file-text"} size={16} />
                     <strong>{result.title}</strong>
                     <span class={`search-match-badge ${result.matchType}`}>
                       {result.matchType === "both" ? "Termos + semântica" : result.matchType === "semantic" ? "Semântica" : "Termos"}
