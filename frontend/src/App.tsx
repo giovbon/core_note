@@ -1,6 +1,5 @@
 import { createSignal, createEffect, onCleanup, onSettled, Show } from "solid-js";
 import { api, DEFAULT_TEXT_NOTE_FONT_SIZE, TEXT_NOTE_FONT_SIZE_MAX, TEXT_NOTE_FONT_SIZE_MIN, type Attachment, type Note, type SearchResult, type TaskItem } from "./api";
-import { captureClipboardNote } from "./quickCapture";
 import type { AttachmentMenuAnchor, TreeMenuAnchor } from "./components/TreeItem";
 import { Icon } from "./components/Icons";
 import SettingsDialog from "./components/SettingsDialog";
@@ -40,7 +39,6 @@ export default function App(props: { onLogout?: () => void } = {}) {
   const [settingsOpen, setSettingsOpen] = createSignal(false);
   const [textNoteFontSize, setTextNoteFontSize] = createSignal(DEFAULT_TEXT_NOTE_FONT_SIZE);
   const [captureOpen, setCaptureOpen] = createSignal(false);
-  const [quickCaptureBusy, setQuickCaptureBusy] = createSignal(false);
   const [newNoteTarget, setNewNoteTarget] = createSignal<{ parentId: string | null; branchId?: string } | null>(null);
   const [childOrderRevision, setChildOrderRevision] = createSignal(0);
   const sidebarLayout = createSidebarLayout();
@@ -299,55 +297,9 @@ export default function App(props: { onLogout?: () => void } = {}) {
     resetSidebarPreferenceForViewport();
   };
 
-  async function createQuickCapture() {
-    if (quickCaptureBusy() || busy()) return;
-    setQuickCaptureBusy(true);
-    setMessage("");
-    try {
-      const captured = await captureClipboardNote(api);
-      setChildOrderRevision((revision) => revision + 1);
-      await refreshTree();
-      const folderNode = rootNodes().find((item) => item.noteId === captured.parentId);
-      if (folderNode) setBranchExpanded(folderNode.branchId, true);
-      await loadTreePage(captured.parentId, true);
-      await openNote(captured.note.id);
-      setMessage("Captura criada em captura_rápida.");
-    } catch (error) {
-      setMessage(error instanceof Error ? error.message : "Não foi possível criar a captura rápida.");
-    } finally {
-      setQuickCaptureBusy(false);
-    }
-  }
-
-  function handleQuickCaptureShortcut(event: KeyboardEvent) {
-    if (
-      event.defaultPrevented || event.repeat || event.isComposing ||
-      !event.ctrlKey || !event.shiftKey || event.metaKey || event.altKey ||
-      event.key.toLowerCase() !== "v" || quickCaptureBusy() || busy()
-    ) return;
-
-    const editableSelector = "input, textarea, select, [contenteditable='true'], [role='textbox'], .cm-content";
-    const target = event.target instanceof Element ? event.target : null;
-    const active = document.activeElement instanceof Element ? document.activeElement : null;
-    const isEditable = (element: Element | null) =>
-      Boolean(element && (element.matches(editableSelector) || element.closest(editableSelector)));
-    if (isEditable(target) || isEditable(active)) return;
-
-    if (
-      captureOpen() || settingsOpen() || newNoteTarget() || pendingDelete() ||
-      pendingAttachmentDelete() || imageViewerOpen() ||
-      renamingAttachmentTarget() || organizeTarget() || treeMenu() || attachmentMenu() ||
-      document.querySelector("dialog[open], [role='dialog']")
-    ) return;
-
-    event.preventDefault();
-    void createQuickCapture();
-  }
-
   onSettled(() => {
     window.addEventListener("beforeunload", warnBeforeUnload);
     window.addEventListener("keydown", closeMenuOnEscape);
-    window.addEventListener("keydown", handleQuickCaptureShortcut);
     window.addEventListener("resize", closeMenuOnResize);
     // Initial loading runs after the first render settles: component bodies
     // are pure scopes in Solid 2 and reject synchronous signal writes.
@@ -360,7 +312,6 @@ export default function App(props: { onLogout?: () => void } = {}) {
       cancelAutoSaveTimer();
       window.removeEventListener("beforeunload", warnBeforeUnload);
       window.removeEventListener("keydown", closeMenuOnEscape);
-      window.removeEventListener("keydown", handleQuickCaptureShortcut);
       window.removeEventListener("resize", closeMenuOnResize);
     };
   });
