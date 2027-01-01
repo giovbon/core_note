@@ -1,0 +1,118 @@
+name: Autosave FTS benchmark
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/benchmark-autosave.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  autosave-fts:
+    name: Compare autosave before and after FTS optimization
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+
+      - name: Record benchmark environment
+        run: |
+          {
+            echo "UTC date: $(date -u +'%Y-%m-%dT%H:%M:%SZ')"
+            echo "Current commit: $(git rev-parse HEAD)"
+            echo "Baseline commit: c9e537d348400dbe7d4895b115cd7f3e60811308"
+            echo "Go: $(go version)"
+            echo "Kernel: $(uname -sr)"
+            echo "CPU:"
+            lscpu | grep -E '^(Model name|CPU\(s\)|Architecture):' || true
+          } > benchmark-environment.txt
+          cat benchmark-environment.txt
+
+      - name: Benchmark before the autosave FTS optimization
+        run: |
+          set -euo pipefail
+          git worktree add --detach "$RUNNER_TEMP/core-before" c9e537d348400dbe7d4895b115cd7f3e60811308
+          mkdir -p "$RUNNER_TEMP/core-before/backend/internal/web/dist"
+          touch "$RUNNER_TEMP/core-before/backend/internal/web/dist/.placeholder"
+          cd "$RUNNER_TEMP/core-before/backend"
+          go run ./cmd/perf-scale \
+            -sizes 1000,10000,50000,100000 \
+            -iterations 3 -writes 100 -duration 0 -concurrency 1 -json \
+            > "$GITHUB_WORKSPACE/before.json"
+
+      - name: Benchmark optimized autosave on main
+        run: |
+          set -euo pipefail
+          mkdir -p backend/internal/web/dist
+          touch backend/internal/web/dist/.placeholder
+          cd backend
+          go run ./cmd/perf-scale \
+            -sizes 1000,10000,50000,100000 \
+            -iterations 3 -writes 100 -duration 0 -concurrency 1 -json \
+            > "$GITHUB_WORKSPACE/after.json"
+
+      - name: Compare PATCH latency
+        run: |
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+
+          before = json.loads(Path("before.json").read_text())
+          after = json.loads(Path("after.json").read_text())
+          old_by_size = {item["notes"]: item for item in before}
+          new_by_size = {item["notes"]: item for item in after}
+
+          lines = [
+              "## Autosave FTS benchmark",
+              "",
+              "Real HTTP PATCH requests to /api/notes/{id}; 100 update samples per dataset.",
+              "Baseline: commit c9e537d (before autosave FTS optimization). Optimized: this workflow's main commit.",
+              "",
+              "| Notes | Samples | Before p50 | After p50 | Before p95 | After p95 | p50 change |",
+              "|---:|---:|---:|---:|---:|---:|---:|",
+          ]
+
+          for size in sorted(set(old_by_size) & set(new_by_size)):
+              old = old_by_size[size]["latencies"]["write_update"]
+              new = new_by_size[size]["latencies"]["write_update"]
+              change = ((old["p50Ms"] - new["p50Ms"]) / old["p50Ms"] * 100) if old["p50Ms"] else 0
+              lines.append(
+                  f"| {size:,} | {old['samples']} / {new['samples']} "
+                  f"| {old['p50Ms']:.2f} ms | {new['p50Ms']:.2f} ms "
+                  f"| {old['p95Ms']:.2f} ms | {new['p95Ms']:.2f} ms "
+                  f"| {change:+.1f}% |"
+              )
+
+          lines += [
+              "",
+              "Positive p50 change means the optimized endpoint was faster. Hosted-runner timings vary between runs.",
+              "",
+              "Full JSON results and runner details are attached as the autosave-fts-benchmark artifact.",
+          ]
+          summary = "\n".join(lines) + "\n"
+          print(summary)
+          import os
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as output:
+              output.write(summary)
+          PY
+
+      - name: Upload raw benchmark results
+        uses: actions/upload-artifact@v4
+        with:
+          name: autosave-fts-benchmark
+          path: |
+            before.json
+            after.json
+            benchmark-environment.txt
+          if-no-files-found: error
+          retention-days: 30
