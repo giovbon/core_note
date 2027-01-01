@@ -30,7 +30,7 @@ func TestValidateAndProjectDocumentWithYouTubeVideoAndTimestamp(t *testing.T) {
 func TestValidateAndProjectDocumentRejectsInvalidYouTubeBlocksAndTimestamps(t *testing.T) {
 	tests := []struct{ name, document string }{
 		{"invalid block id", "{\"type\":\"doc\",\"content\":[{\"type\":\"youtubeVideo\",\"attrs\":{\"blockId\":\"bad\",\"videoId\":\"dQw4w9WgXcQ\"}}]}"},
-		{"invalid YouTube id", "{\"type\":\"doc\",\"content\":[{\"type\":\"youtubeVideo\",\"attrs\":{\"blockId\":\"0123456789abcdef0123456789abcdef\",\"videoId\":\"not-a-video\"}}]}"},
+		{"invalid YouTube id", "{\"type\":\"doc\",\"content\":[{\"type\":\"youtubeVideo\",\"attrs\":{\"blockId\":\"0123456789abcdef0123456789abcdef\",\"videoId\":\"not-a-video!\"}}]}"},
 		{"unknown video attribute", "{\"type\":\"doc\",\"content\":[{\"type\":\"youtubeVideo\",\"attrs\":{\"blockId\":\"0123456789abcdef0123456789abcdef\",\"videoId\":\"dQw4w9WgXcQ\",\"src\":\"javascript:alert(1)\"}}]}"},
 		{"video node in inline position", "{\"type\":\"doc\",\"content\":[{\"type\":\"paragraph\",\"content\":[{\"type\":\"youtubeVideo\",\"attrs\":{\"blockId\":\"0123456789abcdef0123456789abcdef\",\"videoId\":\"dQw4w9WgXcQ\"}}]}]}"},
 		{"timestamp before video", "{\"type\":\"doc\",\"content\":[{\"type\":\"paragraph\",\"content\":[{\"type\":\"text\",\"text\":\"[3:06]\",\"marks\":[{\"type\":\"videoTimestamp\",\"attrs\":{\"blockId\":\"0123456789abcdef0123456789abcdef\",\"seconds\":186}}]}]}]}"},

@@ -144,7 +144,7 @@ func TestMarkdownExportPreservesYouTubeVideoLinkAndTimestampText(t *testing.T) {
 				"content": []any{
 					map[string]any{
 						"type": "text",
-						"text": "Goroutines começam aqui [3:06].",
+						"text": "Goroutines começam aqui \\[3:06\\].",
 						"marks": []any{
 							map[string]any{
 								"type": "videoTimestamp",
