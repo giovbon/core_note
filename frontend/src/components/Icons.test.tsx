@@ -42,6 +42,7 @@ const iconNames: IconName[] = [
   "external",
   "restore",
   "restore-tree",
+  "isolate",
   "check",
 ];
 

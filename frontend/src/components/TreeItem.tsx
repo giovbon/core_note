@@ -7,6 +7,8 @@ export const ATTACHMENT_DRAG_MIME = "application/x-notes-attachment";
 export interface TreeMenuAnchor {
   node: TreeNodeData;
   parentId: string | null;
+  position?: number;
+  siblingCount?: number;
   x: number;
   y: number;
 }
@@ -73,6 +75,8 @@ export default function TreeItem(props: Props) {
     props.onOpenMenu({
       node: props.node,
       parentId: props.parentId,
+      position: props.position,
+      siblingCount: props.siblingCount,
       x: rect.right,
       y: rect.bottom + 4,
     });
@@ -102,7 +106,12 @@ export default function TreeItem(props: Props) {
           event.preventDefault();
           event.stopPropagation();
           props.onOpenMenu({
-            node: props.node, parentId: props.parentId, x: event.clientX, y: event.clientY,
+            node: props.node,
+            parentId: props.parentId,
+            position: props.position,
+            siblingCount: props.siblingCount,
+            x: event.clientX,
+            y: event.clientY,
           });
         }}
         onDragStart={startDrag}

@@ -182,6 +182,70 @@ kbd {
 }
 .tree-root-target:hover .tree-root-drop-hint { opacity: 1; }
 
+.tree-isolation-banner {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0 10px 4px;
+  padding: 2px 4px 7px;
+  border-bottom: 1px solid var(--border);
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.tree-isolation-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+.tree-isolation-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.tree-isolation-label .icon { color: var(--accent); opacity: 0.85; }
+.tree-isolation-title {
+  overflow: hidden;
+  color: var(--text-soft);
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0;
+  text-overflow: ellipsis;
+  text-transform: none;
+  white-space: nowrap;
+}
+.tree-isolation-exit {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex: none;
+  padding: 2px 3px;
+  border: 0;
+  border-radius: 4px;
+  color: var(--muted);
+  background: transparent;
+  font: inherit;
+  font-size: 10.5px;
+  font-weight: 500;
+  letter-spacing: 0;
+  text-transform: none;
+  cursor: pointer;
+  transition:
+    background var(--duration-fast) var(--ease-standard),
+    color var(--duration-fast) var(--ease-standard);
+}
+.tree-isolation-exit:hover,
+.tree-isolation-exit:focus-visible {
+  color: var(--text);
+  background: var(--panel-2);
+}
 .tree-viewport {
   flex: 1;
   min-height: 0;
@@ -189,6 +253,9 @@ kbd {
   overflow-y: auto;
   overflow-x: hidden;
   overscroll-behavior: contain;
+}
+.tree-viewport.isolated {
+  box-shadow: inset 2px 0 0 var(--accent-border);
 }
 .tree-window-spacer { display: block; width: 1px; pointer-events: none; }
 .tree-root, .tree-children { margin: 0; padding: 0; list-style: none; }

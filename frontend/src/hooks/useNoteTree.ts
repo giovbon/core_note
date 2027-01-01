@@ -22,6 +22,13 @@ export type FlatTreeEntry =
   | { kind: "attachment"; key: string; attachment: Attachment; depth: number; position: number; siblingCount: number }
   | { kind: "status"; key: string; message: string; depth: number; retryParentId?: string | null };
 
+export interface IsolatedTreeRoot {
+  node: TreeNodeData;
+  parentId: string | null;
+  position: number;
+  siblingCount: number;
+}
+
 const emptyTreeCollection = (): TreeCollection => ({
   items: [], total: 0, loaded: false, loading: false, error: "",
 });
@@ -64,6 +71,7 @@ export function createNoteTree(deps: {
   const attachmentRequestVersions = new Map<string, number>();
   const [expandedBranches, setExpandedBranches] = createSignal<Set<string>>(initialExpandedBranches());
   const [attachmentsByParent, setAttachmentsByParent] = createSignal<Record<string, Attachment[]>>({});
+  const [isolatedRoot, setIsolatedRoot] = createSignal<IsolatedTreeRoot | null>(null);
 
   function setBranchExpanded(branchId: string, expanded: boolean) {
     setExpandedBranches((current) => {
@@ -224,6 +232,36 @@ export function createNoteTree(deps: {
     void loadTreeAttachments(noteId).finally(() => pendingExpandedAttachments.delete(noteId));
   }
 
+  function isolateTreeBranch(anchor: TreeMenuAnchor) {
+    const node = anchor.node;
+    setIsolatedRoot({
+      node,
+      parentId: anchor.parentId,
+      position: anchor.position ?? 0,
+      siblingCount: anchor.siblingCount ?? 1,
+    });
+    setTreeMenu(null);
+    setScrollTop(0);
+    if (treeViewport) treeViewport.scrollTop = 0;
+
+    const collection = treeCollections()[node.noteId];
+    const canExpand = node.hasChildren || node.hasAttachments || (collection?.total ?? 0) > 0 || (collection?.items.length ?? 0) > 0;
+    if (canExpand) {
+      setBranchExpanded(node.branchId, true);
+      void loadTreePage(node.noteId, true);
+      pendingExpandedAttachments.add(node.noteId);
+      void loadTreeAttachments(node.noteId).finally(() => pendingExpandedAttachments.delete(node.noteId));
+    }
+    window.requestAnimationFrame(() => maybeLoadTreePages(0));
+  }
+
+  function clearIsolation() {
+    setIsolatedRoot(null);
+    setScrollTop(0);
+    if (treeViewport) treeViewport.scrollTop = 0;
+    window.requestAnimationFrame(() => maybeLoadTreePages(0));
+  }
+
   async function createTreeChild(parentId: string, branchId: string) {
     setNewNoteTarget({ parentId, branchId });
   }
@@ -311,6 +349,25 @@ export function createNoteTree(deps: {
       else if (collection.error) appendStatus(parentId, depth, `Erro: ${collection.error} · clique para tentar novamente`, true);
     };
 
+    const isolated = isolatedRoot();
+    if (isolated) {
+      entries.push({
+        kind: "note",
+        key: isolated.node.branchId,
+        node: isolated.node,
+        parentId: isolated.parentId,
+        position: isolated.position,
+        siblingCount: isolated.siblingCount,
+        depth: 0,
+      });
+      if (expanded.has(isolated.node.branchId)) {
+        path.add(isolated.node.noteId);
+        appendCollection(isolated.node.noteId, 1);
+        path.delete(isolated.node.noteId);
+      }
+      return entries;
+    }
+
     appendCollection(null, 0);
     return entries;
   });
@@ -395,6 +452,7 @@ export function createNoteTree(deps: {
     treeCollections, setTreeCollections, rootNodes, scrollTop, setScrollTop,
     viewportHeight, setViewportHeight, expandedBranches, setExpandedBranches,
     attachmentsByParent, setAttachmentsByParent, setBranchExpanded, treeKey,
+    isolatedRoot, isolateTreeBranch, clearIsolation,
     loadTreePage, refreshRoot, refreshTree, loadTreeAttachments, toggleTreeBranch,
     createTreeChild, retryTreeCollection, visibleTreeEntries, treeWindow,
     maybeLoadTreePages, attachTreeViewport, handleTreeScroll, expandBranchesForNote,

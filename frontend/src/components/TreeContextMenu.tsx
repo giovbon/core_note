@@ -11,6 +11,7 @@ interface TreeContextMenuProps {
   onCreateChild: (noteId: string, branchId: string) => void;
   onUpload: (noteId: string) => void;
   onOrganize?: (branchId: string, noteId: string, title: string) => void;
+  onIsolate: (anchor: TreeMenuAnchor) => void;
   onCloneSelected: (noteId: string, title: string) => void;
   onUnlink: (branchId: string) => void;
   onDelete: (noteId: string, title: string) => void;
@@ -24,7 +25,7 @@ export default function TreeContextMenu(props: TreeContextMenuProps) {
           <div class="context-menu" role="menu" aria-label={`Ações de ${menu().node.title}`}
             style={{
               left: `${Math.max(8, Math.min(menu().x - 212, window.innerWidth - 224))}px`,
-              top: `${Math.max(8, Math.min(menu().y, window.innerHeight - 292))}px`,
+              top: `${Math.max(8, Math.min(menu().y, window.innerHeight - 330))}px`,
             }}
             onPointerDown={(event) => event.stopPropagation()}>
             <div class="context-menu-title">{menu().node.title}</div>
@@ -36,6 +37,9 @@ export default function TreeContextMenu(props: TreeContextMenuProps) {
             </button>
             <button class="context-menu-item" type="button" role="menuitem" onClick={() => props.onOrganize?.(menu().node.branchId, menu().node.noteId, menu().node.title)}>
               <Icon name="restore-tree" size={14} /><span>Auto-organizar</span>
+            </button>
+            <button class="context-menu-item" type="button" role="menuitem" title="Mostrar apenas esta nota e suas subnotas na árvore" onClick={() => props.onIsolate(menu())}>
+              <Icon name="isolate" size={14} /><span>Isolar</span>
             </button>
             <Show when={props.selectedId() && props.selectedId() !== menu().node.noteId}>
               <div class="context-menu-divider" />

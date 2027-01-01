@@ -43,6 +43,7 @@ export type IconName =
   | "external"
   | "restore"
   | "restore-tree"
+  | "isolate"
   | "check"
   | "log-out"
   | "edit";
@@ -307,6 +308,15 @@ const paths: Record<IconName, () => JSX.Element> = {
       <path d="M14 10v9" />
       <path d="M11.5 12h5" />
       <path d="M11.5 15.5h5" />
+    </>
+  ),
+  isolate: () => (
+    <>
+      <path d="M4 9V5a1 1 0 0 1 1-1h4" />
+      <path d="M20 9V5a1 1 0 0 0-1-1h-4" />
+      <path d="M4 15v4a1 1 0 0 0 1 1h4" />
+      <path d="M20 15v4a1 1 0 0 1-1 1h-4" />
+      <circle cx="12" cy="12" r="3" />
     </>
   ),
   check: () => (<path d="m5 12 4.5 4.5L19 6.5" />),

@@ -127,6 +127,7 @@ export default function App(props: { onLogout?: () => void } = {}) {
   const {
     treeCollections, rootNodes, setScrollTop, expandedBranches,
     attachmentsByParent, setAttachmentsByParent, setBranchExpanded, treeKey,
+    isolatedRoot, isolateTreeBranch, clearIsolation,
     loadTreePage, refreshRoot, refreshTree, loadTreeAttachments, toggleTreeBranch,
     createTreeChild, retryTreeCollection, visibleTreeEntries, treeWindow,
     attachTreeViewport, handleTreeScroll, expandBranchesForNote, getTreeViewport,
@@ -432,6 +433,8 @@ export default function App(props: { onLogout?: () => void } = {}) {
           treeWindow={treeWindow}
           treeCollections={treeCollections}
           expandedBranches={expandedBranches}
+          isolatedRoot={isolatedRoot}
+          onExitIsolation={clearIsolation}
           selectedId={selectedId}
           selectedBranchId={selectedBranchId}
           selectedAttachment={selectedAttachment}
@@ -657,6 +660,7 @@ export default function App(props: { onLogout?: () => void } = {}) {
           })();
         }}
         onUpload={requestUploadToNote}
+        onIsolate={(anchor) => { void runMenuAction(() => isolateTreeBranch(anchor)); }}
         onCloneSelected={(noteId, title) => { void runMenuAction(() => linkSelectedNote(noteId, title)); }}
         onUnlink={(branchId) => { void runMenuAction(() => unlinkBranch(branchId)); }}
         onDelete={(noteId, title) => { void runMenuAction(() => requestDeleteNote(noteId, title)); }}

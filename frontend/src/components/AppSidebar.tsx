@@ -1,6 +1,6 @@
 import { For, Show, type Accessor } from "solid-js";
 import type { Attachment, TaskItem } from "../api";
-import type { FlatTreeEntry, TreeCollection } from "../hooks/useNoteTree";
+import type { FlatTreeEntry, IsolatedTreeRoot, TreeCollection } from "../hooks/useNoteTree";
 import { SIDEBAR_MAX_WIDTH, SIDEBAR_MIN_WIDTH, type SidebarMode } from "../hooks/useSidebarLayout";
 import { Icon, type IconName } from "./Icons";
 import LimboPanel from "./LimboPanel";
@@ -27,6 +27,8 @@ interface AppSidebarProps {
   treeWindow: Accessor<TreeWindow>;
   treeCollections: Accessor<Record<string, TreeCollection>>;
   expandedBranches: Accessor<Set<string>>;
+  isolatedRoot: Accessor<IsolatedTreeRoot | null>;
+  onExitIsolation: () => void;
   selectedId: Accessor<string | null>;
   selectedBranchId: Accessor<string | null>;
   selectedAttachment: Accessor<Attachment | null>;
@@ -60,6 +62,12 @@ interface AppSidebarProps {
 }
 
 export default function AppSidebar(props: AppSidebarProps) {
+  const isolatedTitle = () => {
+    const isolated = props.isolatedRoot();
+    if (!isolated) return "";
+    return props.titleOverrides()[isolated.node.noteId] ?? isolated.node.title;
+  };
+
   return (
     <>
       <Show when={!props.sidebarCollapsed()}>
@@ -95,16 +103,42 @@ export default function AppSidebar(props: AppSidebarProps) {
           <Show when={props.sidebarMode() === "search"} fallback={<>
             <Show when={props.sidebarMode() === "tasks"} fallback={<>
               <Show when={props.sidebarMode() === "limbo"} fallback={<>
+              <Show when={props.isolatedRoot()} fallback={
+                <div
+                  class="section-caption tree-root-target"
+                  onDragOver={(event) => event.preventDefault()}
+                  onDrop={props.dropBranchOnRoot}
+                  title="Solte uma nota ou anexo aqui para mover para a raiz"
+                >
+                  Notas
+                  <span class="tree-root-drop-hint">solte para mover à raiz</span>
+                </div>
+              }>
+                <div class="tree-isolation-banner" role="status" aria-live="polite">
+                  <div class="tree-isolation-head">
+                    <span class="tree-isolation-label">
+                      <Icon name="isolate" size={12} />
+                      <span>Modo isolado</span>
+                    </span>
+                    <button
+                      class="tree-isolation-exit"
+                      type="button"
+                      title="Voltar a mostrar todas as notas"
+                      onClick={props.onExitIsolation}
+                    >
+                      <Icon name="x" size={11} />
+                      <span>Mostrar todas as notas</span>
+                    </button>
+                  </div>
+                  <span class="tree-isolation-title" title={isolatedTitle()}>{isolatedTitle()}</span>
+                </div>
+              </Show>
               <div
-                class="section-caption tree-root-target"
-                onDragOver={(event) => event.preventDefault()}
-                onDrop={props.dropBranchOnRoot}
-                title="Solte uma nota ou anexo aqui para mover para a raiz"
+                class={props.isolatedRoot() ? "tree-viewport isolated" : "tree-viewport"}
+                data-isolated={props.isolatedRoot() ? "true" : undefined}
+                ref={props.attachTreeViewport}
+                onScroll={props.handleTreeScroll}
               >
-                Notas
-                <span class="tree-root-drop-hint">solte para mover à raiz</span>
-              </div>
-              <div class="tree-viewport" ref={props.attachTreeViewport} onScroll={props.handleTreeScroll}>
                 <div class="tree-window-spacer" style={{ height: `${props.treeWindow().before}px` }} aria-hidden="true" />
                 <ul class="tree-root">
                   <For each={props.treeWindow().items}>
