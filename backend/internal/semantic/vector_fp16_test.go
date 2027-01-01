@@ -83,4 +83,3 @@ func TestCosineSimilarityFloat16EncodedMatchesDecodedVector(t *testing.T) {
 		t.Fatal("accepted an encoded vector with the wrong size")
 	}
 }
-
