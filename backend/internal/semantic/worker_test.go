@@ -244,6 +244,17 @@ func TestWorkerProcessIsReusedAcrossBatches(t *testing.T) {
 	if count != 2 {
 		t.Fatalf("stored embeddings = %d, want 2", count)
 	}
+	var dimensions int
+	var encoded []byte
+	if err := db.QueryRow("SELECT dimensions, vector FROM note_embeddings WHERE note_id = ?", first.ID).Scan(&dimensions, &encoded); err != nil {
+		t.Fatal(err)
+	}
+	if len(encoded) != dimensions*2 {
+		t.Fatalf("new embedding BLOB size = %d, want FP16 size %d", len(encoded), dimensions*2)
+	}
+	if _, valid := DecodeVector(encoded, dimensions); !valid {
+		t.Fatal("new FP16 embedding could not be decoded by the shared reader")
+	}
 }
 
 func TestWorkerProcessRestartsAfterCrashBetweenBatches(t *testing.T) {

@@ -26,11 +26,12 @@ const (
 	workerIdleTimeout         = 5 * time.Minute
 	indexingDebounceWindow    = 1500 * time.Millisecond
 	pendingScanLimit          = batchSize * 4
-	legacyEmbeddingCompactionBatchSize = 256
 
 	maxWorkerResponseBytes = 4 * 1024 * 1024
 	maxWorkerStderrBytes   = 64 * 1024
 )
+
+const legacyEmbeddingCompactionBatchSize = 256
 
 type Indexer struct {
 	workerMu       sync.Mutex
