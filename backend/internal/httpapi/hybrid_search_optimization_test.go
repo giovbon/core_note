@@ -10,6 +10,23 @@ import (
 	"example.com/notes-core/backend/internal/semantic"
 )
 
+func TestSemanticCandidateTieBreakUsesCaseInsensitiveTitleThenID(t *testing.T) {
+	candidates := []semanticSearchCandidate{
+		{result: HybridSearchResult{NoteID: "z-id", Title: "zulu"}, score: 0.7},
+		{result: HybridSearchResult{NoteID: "b-id", Title: "alpha"}, score: 0.7},
+		{result: HybridSearchResult{NoteID: "a-id", Title: "ALPHA"}, score: 0.7},
+	}
+	if !semanticCandidateBetter(candidates[2], candidates[1]) {
+		t.Fatal("same folded title must use note ID as the tie-breaker")
+	}
+	if !semanticCandidateBetter(candidates[1], candidates[0]) {
+		t.Fatal("equal scores must use case-insensitive title ordering")
+	}
+	if semanticCandidateBetter(candidates[0], candidates[1]) {
+		t.Fatal("later title must not outrank earlier title at equal score")
+	}
+}
+
 func TestHybridSemanticCandidatesKeepsOnlyBestThousand(t *testing.T) {
 	db, err := database.Open(filepath.Join(t.TempDir(), "hybrid-semantic-topk.db"))
 	if err != nil {

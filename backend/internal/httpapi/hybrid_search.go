@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"sort"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"example.com/notes-core/backend/internal/semantic"
@@ -47,11 +48,9 @@ type rankedHybridResult struct {
 }
 
 type semanticSearchCandidate struct {
-	result          HybridSearchResult
-	score           float64
-	normalizedTitle string
-	hasLabels       bool
-	hydrated        bool
+	result   HybridSearchResult
+	score    float64
+	hydrated bool
 }
 
 func (s *Server) hybridSearch(w http.ResponseWriter, r *http.Request) {
@@ -279,23 +278,10 @@ func (s *Server) hybridSemanticCandidates(r *http.Request, withPrefix string, fi
 	args := append([]any{}, filterArgs...)
 	args = append(args, semantic.ModelID, dimensions)
 	rows, err := s.db.QueryContext(r.Context(), withPrefix+`
-		SELECT n.id, n.title, n.type, n.updated_at,
-		       EXISTS(SELECT 1 FROM attributes a WHERE a.note_id = n.id
-		              AND (trim(a.name) <> '' OR trim(a.value) <> '')),
-		       e.vector
+		SELECT n.id, n.title, e.vector
 		FROM notes n
 		JOIN note_embeddings e ON e.note_id = n.id
-		WHERE (
-			CASE WHEN n.type IN ('text', 'code')
-				THEN length(trim(n.content))
-				ELSE length(trim(COALESCE(n.search_content, '')))
-			END > 0
-			OR EXISTS (
-				SELECT 1 FROM attributes a
-				WHERE a.note_id = n.id
-				  AND (trim(a.name) <> '' OR trim(a.value) <> '')
-			)
-		) AND `+strings.Join(clauses, " AND ")+`
+		WHERE `+meaningfulSemanticNoteSQL+` AND `+strings.Join(clauses, " AND ")+`
 	`, args...)
 	if err != nil {
 		return nil, err
@@ -314,10 +300,8 @@ func (s *Server) hybridSemanticCandidates(r *http.Request, withPrefix string, fi
 	hasBestScore := false
 	for rows.Next() {
 		var candidate semanticSearchCandidate
-		var hasLabels bool
 		var blob sql.RawBytes
-		if err := rows.Scan(&candidate.result.NoteID, &candidate.result.Title, &candidate.result.Type,
-			&candidate.result.UpdatedAt, &hasLabels, &blob); err != nil {
+		if err := rows.Scan(&candidate.result.NoteID, &candidate.result.Title, &blob); err != nil {
 			return nil, err
 		}
 		score, valid := semantic.DotProductNormalizedEncoded(normalizedQuery, blob)
@@ -325,8 +309,6 @@ func (s *Server) hybridSemanticCandidates(r *http.Request, withPrefix string, fi
 			continue
 		}
 		candidate.score = score
-		candidate.normalizedTitle = strings.ToLower(candidate.result.Title)
-		candidate.hasLabels = hasLabels
 		if !hasBestScore || score > bestScore {
 			bestScore = score
 			hasBestScore = true
@@ -371,10 +353,38 @@ func semanticCandidateBetter(left, right semanticSearchCandidate) bool {
 	if left.score != right.score {
 		return left.score > right.score
 	}
-	if left.normalizedTitle != right.normalizedTitle {
-		return left.normalizedTitle < right.normalizedTitle
+	if titleOrder := compareFoldedTitles(left.result.Title, right.result.Title); titleOrder != 0 {
+		return titleOrder < 0
 	}
 	return left.result.NoteID < right.result.NoteID
+}
+
+// compareFoldedTitles compares titles using the same Unicode lowercase
+// ordering without allocating a lowercased copy for every scanned note.
+func compareFoldedTitles(left, right string) int {
+	for len(left) > 0 && len(right) > 0 {
+		leftRune, leftSize := utf8.DecodeRuneInString(left)
+		rightRune, rightSize := utf8.DecodeRuneInString(right)
+		left = left[leftSize:]
+		right = right[rightSize:]
+
+		leftRune = unicode.ToLower(leftRune)
+		rightRune = unicode.ToLower(rightRune)
+		if leftRune < rightRune {
+			return -1
+		}
+		if leftRune > rightRune {
+			return 1
+		}
+	}
+	switch {
+	case len(left) == 0 && len(right) == 0:
+		return 0
+	case len(left) == 0:
+		return -1
+	default:
+		return 1
+	}
 }
 
 // The heap root is the worst retained candidate, so a better item can replace
@@ -440,7 +450,10 @@ func (s *Server) hydrateHybridSemanticSnippets(r *http.Request, candidates []sem
 		}
 
 		rows, err := s.db.QueryContext(r.Context(), `
-			SELECT n.id, CAST(n.content AS BLOB)
+			SELECT n.id, n.title, n.type, n.updated_at,
+			       EXISTS(SELECT 1 FROM attributes a WHERE a.note_id = n.id
+			              AND (trim(a.name) <> '' OR trim(a.value) <> '')),
+			       CAST(n.content AS BLOB)
 			FROM notes n
 			JOIN note_embeddings e ON e.note_id = n.id
 			WHERE n.is_deleted = 0
@@ -453,9 +466,10 @@ func (s *Server) hydrateHybridSemanticSnippets(r *http.Request, candidates []sem
 			return nil, err
 		}
 		for rows.Next() {
-			var noteID string
+			var noteID, title, noteType, updatedAt string
+			var hasLabels bool
 			var content sql.RawBytes
-			if err := rows.Scan(&noteID, &content); err != nil {
+			if err := rows.Scan(&noteID, &title, &noteType, &updatedAt, &hasLabels, &content); err != nil {
 				_ = rows.Close()
 				return nil, err
 			}
@@ -464,8 +478,11 @@ func (s *Server) hydrateHybridSemanticSnippets(r *http.Request, candidates []sem
 				continue
 			}
 			candidate := &candidates[index]
-			body := semantic.ExtractNoteBody(candidate.result.Type, string(content))
-			if body == "" && !candidate.hasLabels {
+			candidate.result.Title = title
+			candidate.result.Type = noteType
+			candidate.result.UpdatedAt = updatedAt
+			body := semantic.ExtractNoteBody(noteType, string(content))
+			if body == "" && !hasLabels {
 				continue
 			}
 			candidate.result.Snippet = truncateSearchSnippet(body, 220)
