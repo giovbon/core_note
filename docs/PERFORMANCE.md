@@ -111,7 +111,31 @@ Desde então, a manutenção do FTS foi alterada:
 - **Sugestões de títulos:** a migração `029_title_suggestions_trigram.sql` criou `note_title_fts` com tokenizer trigram para buscas por trecho. A consulta antiga com `LOWER(title) LIKE '%...%'` não descreve mais esse caminho.
 - **Autosave de notas:** o backend agora calcula a projeção textual de notas estruturadas e a inclui na mesma instrução `UPDATE` que altera título/conteúdo/tipo. Isso evita uma segunda atualização de `notes` que acionava o gatilho FTS outra vez. Para notas `text` e `code`, o FTS usa diretamente `content`; `search_content` fica nulo, sem duplicar o corpo. Edição apenas do título continua lendo somente `updated_at`, sem carregar o conteúdo inteiro da nota.
 
-A melhoria do autosave reduz uma reconstrução redundante do FTS por edição; ainda não há uma medição antes/depois feita no mesmo equipamento para quantificar o ganho. Reexecute `make bench-scale` no mesmo computador, com a mesma configuração e tamanhos, para obter uma comparação válida. O cenário `write_update` mede o endpoint real de edição, incluindo transação, trigger e resposta HTTP.
+A melhoria do autosave foi medida em uma comparação A/B no mesmo runner, com 100 atualizações HTTP por tamanho de banco. O cenário `write_update` mede o endpoint real de edição, incluindo transação, gatilhos FTS5 e resposta HTTP. Os resultados estão na seção seguinte.
+
+### Benchmark A/B do autosave FTS (01/01/2027)
+
+Execução pareada no workflow [Autosave FTS benchmark #1](https://github.com/giovbon/core_note/actions/runs/53081822588), com resultados brutos no artefato [autosave-fts-benchmark](https://github.com/giovbon/core_note/actions/runs/53081822588).
+
+- **Antes:** commit `c9e537d`, anterior à alteração de autosave do commit `8802e50`.
+- **Depois:** código da aplicação no commit `d989b03` (o commit `47fe63b` adicionou o workflow de benchmark, sem alterar o código da aplicação).
+- **Ambiente:** GitHub Actions `ubuntu-latest`, AMD EPYC 7763 (4 vCPUs), Linux 7.0.0-1024-azure, Go 1.26.0.
+- **Carga:** bancos sintéticos com 1.000, 10.000, 50.000 e 100.000 notas; 100 requisições PATCH por tamanho; cada operação cria uma nota temporária, atualiza seu conteúdo e a exclui. A fase concorrente foi desativada para isolar as latências sequenciais.
+
+Resultados em milissegundos para o endpoint de edição:
+
+| Notas | Amostras | p50 antes | p50 depois | Redução p50 | p95 antes | p95 depois | Redução p95 |
+|---:|---:|---:|---:|---:|---:|---:|---:|
+| 1.000 | 100 / 100 | 0,919 | 0,675 | 26,5% | 1,132 | 0,832 | 26,5% |
+| 10.000 | 100 / 100 | 0,879 | 0,676 | 23,0% | 1,093 | 0,888 | 18,8% |
+| 50.000 | 100 / 100 | 0,915 | 0,676 | 26,2% | 1,143 | 0,848 | 25,8% |
+| 100.000 | 100 / 100 | 0,929 | 0,685 | 26,2% | 1,127 | 0,851 | 24,5% |
+
+A redução média foi de **25,5% no p50** e **23,9% no p95**. O ganho permaneceu consistente entre 1.000 e 100.000 notas, sem crescimento perceptível da latência de edição conforme o índice aumentou.
+
+**O que esta comparação isola:** a migração `028_fts_rowid_keys.sql` já existia nas duas versões. Portanto, este A/B mede principalmente a remoção da segunda instrução `UPDATE` que reconstruía o registro FTS novamente e a redução da leitura desnecessária do conteúdo anterior. Ele não mede a melhoria original da migração 028, que eliminou a procura linear por `note_id` no FTS5. Por isso, os valores históricos de aproximadamente 141 ms em 100.000 notas, obtidos antes daquela migração, não devem ser comparados diretamente com os 0,685 ms desta execução.
+
+A medição foi feita em runner compartilhado de CI, não no equipamento local de produção. Os valores absolutos dependem de CPU, armazenamento e carga do sistema; a comparação pareada é mais útil para estimar o efeito relativo da alteração. Para verificar a latência no equipamento de uso, execute `make bench-scale` com a mesma versão do código e os mesmos parâmetros.
 
 A busca FTS ampla, a árvore com muitos irmãos e o escaneamento de todos os embeddings na busca semântica ainda merecem medições próprias. O formato plano do fixture exagera o custo da árvore; uma hierarquia com conjuntos de irmãos menores reduz essa parcela. A carga mista histórica com 8 concorrentes também mostrou saturação do pool de duas conexões, mas deve ser repetida no código atual: sua p95 inclui a fila de espera e o resultado depende do equipamento e da distribuição da carga.
 
