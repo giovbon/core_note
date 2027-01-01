@@ -10,6 +10,38 @@ import (
 	"example.com/notes-core/backend/internal/semantic"
 )
 
+func TestSemanticCandidateRawAdmissionMatchesStableTieBreak(t *testing.T) {
+	existing := []semanticSearchCandidate{{
+		result: HybridSearchResult{NoteID: "z-id", Title: "Beta"},
+		score:  0.7,
+	}}
+	cases := []struct {
+		name   string
+		score  float64
+		title  string
+		noteID string
+		want   bool
+	}{
+		{name: "higher score", score: 0.8, title: "Zulu", noteID: "x", want: true},
+		{name: "lower score", score: 0.6, title: "Alpha", noteID: "a", want: false},
+		{name: "earlier folded title", score: 0.7, title: "ALPHA", noteID: "z", want: true},
+		{name: "later folded title", score: 0.7, title: "zulu", noteID: "a", want: false},
+		{name: "same title lower ID", score: 0.7, title: "beta", noteID: "a", want: true},
+		{name: "same title higher ID", score: 0.7, title: "BETA", noteID: "zz", want: false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := semanticCandidateWouldEnterTopK(tc.score, []byte(tc.title), []byte(tc.noteID), existing, 1)
+			if got != tc.want {
+				t.Fatalf("candidate admission = %v, want %v", got, tc.want)
+			}
+		})
+	}
+	if !semanticCandidateWouldEnterTopK(0, []byte("any"), []byte("id"), nil, 1) {
+		t.Fatal("candidate should enter a heap that has not reached its limit")
+	}
+}
+
 func TestSemanticCandidateTieBreakUsesCaseInsensitiveTitleThenID(t *testing.T) {
 	candidates := []semanticSearchCandidate{
 		{result: HybridSearchResult{NoteID: "z-id", Title: "zulu"}, score: 0.7},

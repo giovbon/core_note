@@ -299,19 +299,27 @@ func (s *Server) hybridSemanticCandidates(r *http.Request, withPrefix string, fi
 	bestScore := 0.0
 	hasBestScore := false
 	for rows.Next() {
-		var candidate semanticSearchCandidate
-		var blob sql.RawBytes
-		if err := rows.Scan(&candidate.result.NoteID, &candidate.result.Title, &blob); err != nil {
+		var noteID, title, blob sql.RawBytes
+		if err := rows.Scan(&noteID, &title, &blob); err != nil {
 			return nil, err
 		}
 		score, valid := semantic.DotProductNormalizedEncoded(normalizedQuery, blob)
 		if !valid {
 			continue
 		}
-		candidate.score = score
 		if !hasBestScore || score > bestScore {
 			bestScore = score
 			hasBestScore = true
+		}
+		// Only retain strings for candidates that can enter the bounded heap.
+		// RawBytes is valid until the next rows.Next call, so comparisons and
+		// copies must happen before advancing the cursor.
+		if !semanticCandidateWouldEnterTopK(score, title, noteID, candidates, candidateLimit) {
+			continue
+		}
+		candidate := semanticSearchCandidate{
+			result: HybridSearchResult{NoteID: string(noteID), Title: string(title)},
+			score:  score,
 		}
 		pushSemanticCandidate(&candidates, candidate, candidateLimit)
 	}
@@ -349,6 +357,23 @@ func (s *Server) hybridSemanticCandidates(r *http.Request, withPrefix string, fi
 	return s.hydrateHybridSemanticSnippets(r, candidates, dimensions)
 }
 
+func semanticCandidateWouldEnterTopK(score float64, title, noteID []byte, candidates []semanticSearchCandidate, limit int) bool {
+	if limit <= 0 {
+		return false
+	}
+	if len(candidates) < limit {
+		return true
+	}
+	worst := candidates[0]
+	if score != worst.score {
+		return score > worst.score
+	}
+	if titleOrder := compareFoldedTitleBytes(title, worst.result.Title); titleOrder != 0 {
+		return titleOrder < 0
+	}
+	return compareBytesToString(noteID, worst.result.NoteID) < 0
+}
+
 func semanticCandidateBetter(left, right semanticSearchCandidate) bool {
 	if left.score != right.score {
 		return left.score > right.score
@@ -357,6 +382,55 @@ func semanticCandidateBetter(left, right semanticSearchCandidate) bool {
 		return titleOrder < 0
 	}
 	return left.result.NoteID < right.result.NoteID
+}
+
+func compareFoldedTitleBytes(left []byte, right string) int {
+	for len(left) > 0 && len(right) > 0 {
+		leftRune, leftSize := utf8.DecodeRune(left)
+		rightRune, rightSize := utf8.DecodeRuneInString(right)
+		left = left[leftSize:]
+		right = right[rightSize:]
+
+		leftRune = unicode.ToLower(leftRune)
+		rightRune = unicode.ToLower(rightRune)
+		if leftRune < rightRune {
+			return -1
+		}
+		if leftRune > rightRune {
+			return 1
+		}
+	}
+	switch {
+	case len(left) == 0 && len(right) == 0:
+		return 0
+	case len(left) == 0:
+		return -1
+	default:
+		return 1
+	}
+}
+
+func compareBytesToString(left []byte, right string) int {
+	limit := len(left)
+	if len(right) < limit {
+		limit = len(right)
+	}
+	for index := 0; index < limit; index++ {
+		if left[index] < right[index] {
+			return -1
+		}
+		if left[index] > right[index] {
+			return 1
+		}
+	}
+	switch {
+	case len(left) < len(right):
+		return -1
+	case len(left) > len(right):
+		return 1
+	default:
+		return 0
+	}
 }
 
 // compareFoldedTitles compares titles using the same Unicode lowercase
