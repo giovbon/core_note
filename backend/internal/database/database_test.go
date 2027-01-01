@@ -253,3 +253,104 @@ func TestOpenHandlesConcurrentWrites(t *testing.T) {
 		t.Fatalf("inserted note count = %d, want %d", count, want)
 	}
 }
+
+func TestRebuildAttachmentFTSMigrationRepairsExistingIndex(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "fts-rebuild.db")
+	db, err := Open(path)
+	if err != nil {
+		t.Fatalf("open database: %v", err)
+	}
+	if _, err := db.Exec(`
+		INSERT INTO notes(id, title, type, mime, content, created_at, updated_at)
+		VALUES('legacy-attachment-note', 'Nota com anexo', 'text', 'text/plain', 'corpo da nota', 'now', 'now')
+	`); err != nil {
+		db.Close()
+		t.Fatalf("insert note: %v", err)
+	}
+	const blobSHA = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+	if _, err := db.Exec(`
+		INSERT INTO blobs(sha256, size, media_type, created_at)
+		VALUES(?, 1, 'application/pdf', 'now')
+	`, blobSHA); err != nil {
+		db.Close()
+		t.Fatalf("insert blob: %v", err)
+	}
+	if _, err := db.Exec(`
+		INSERT INTO note_attachments(id, note_id, parent_id, blob_sha256, file_name, created_at)
+		VALUES('legacy-attachment', 'legacy-attachment-note', 'legacy-attachment-note', ?, 'Relatorio_Gatuna_Anexo987.pdf', 'now')
+	`, blobSHA); err != nil {
+		db.Close()
+		t.Fatalf("insert attachment: %v", err)
+	}
+	if _, err := db.Exec(`DELETE FROM notes_fts WHERE note_id = 'legacy-attachment-note'`); err != nil {
+		db.Close()
+		t.Fatalf("remove stale FTS row: %v", err)
+	}
+	if _, err := db.Exec(`DELETE FROM schema_migrations WHERE version = 'migrations/031_rebuild_attachment_fts.sql'`); err != nil {
+		db.Close()
+		t.Fatalf("rewind rebuild migration marker: %v", err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatalf("close old database: %v", err)
+	}
+	db, err = Open(path)
+	if err != nil {
+		t.Fatalf("reopen and rebuild database: %v", err)
+	}
+	defer db.Close()
+	var noteID string
+	if err := db.QueryRow(`
+		SELECT note_id FROM notes_fts WHERE notes_fts MATCH ?
+	`, `"Gatuna"`).Scan(&noteID); err != nil {
+		t.Fatalf("search attachment filename after migration: %v", err)
+	}
+	if noteID != "legacy-attachment-note" {
+		t.Fatalf("attachment filename search returned %q, want legacy-attachment-note", noteID)
+	}
+}
+
+func TestHybridSearchFloorMigrationResetsOnlyLegacyDefault(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "hybrid-floor-migration.db")
+	db, err := Open(path)
+	if err != nil {
+		t.Fatalf("open database: %v", err)
+	}
+	if _, err := db.Exec(`
+		INSERT INTO app_settings(key, value)
+		VALUES('hybrid_search_semantic_floor_percent', 20)
+		ON CONFLICT(key) DO UPDATE SET value = excluded.value
+	`); err != nil {
+		db.Close()
+		t.Fatalf("persist legacy default: %v", err)
+	}
+	if _, err := db.Exec(`
+		INSERT INTO app_settings(key, value)
+		VALUES('custom_test_setting', 35)
+		ON CONFLICT(key) DO UPDATE SET value = excluded.value
+	`); err != nil {
+		db.Close()
+		t.Fatalf("persist custom setting: %v", err)
+	}
+	if _, err := db.Exec(`DELETE FROM schema_migrations WHERE version = 'migrations/032_default_hybrid_search_floor_zero.sql'`); err != nil {
+		db.Close()
+		t.Fatalf("rewind settings migration marker: %v", err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatalf("close old database: %v", err)
+	}
+	db, err = Open(path)
+	if err != nil {
+		t.Fatalf("reopen and migrate database: %v", err)
+	}
+	defer db.Close()
+	var floor, custom int64
+	if err := db.QueryRow(`SELECT value FROM app_settings WHERE key = 'hybrid_search_semantic_floor_percent'`).Scan(&floor); err != nil {
+		t.Fatalf("read migrated hybrid floor: %v", err)
+	}
+	if err := db.QueryRow(`SELECT value FROM app_settings WHERE key = 'custom_test_setting'`).Scan(&custom); err != nil {
+		t.Fatalf("read custom setting: %v", err)
+	}
+	if floor != 0 || custom != 35 {
+		t.Fatalf("migrated settings = floor %d, custom %d; want 0 and 35", floor, custom)
+	}
+}

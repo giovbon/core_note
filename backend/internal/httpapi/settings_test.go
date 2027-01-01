@@ -123,8 +123,8 @@ func TestHybridSearchSemanticFloorSettings(t *testing.T) {
 	if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &settings) != nil {
 		t.Fatalf("load default hybrid floor: %d %s", rec.Code, rec.Body.String())
 	}
-	if settings.HybridSearchSemanticFloorPercent != 20 {
-		t.Fatalf("default hybrid floor = %d, want 20", settings.HybridSearchSemanticFloorPercent)
+	if settings.HybridSearchSemanticFloorPercent != 0 {
+		t.Fatalf("default hybrid floor = %d, want 0", settings.HybridSearchSemanticFloorPercent)
 	}
 
 	for _, body := range []string{

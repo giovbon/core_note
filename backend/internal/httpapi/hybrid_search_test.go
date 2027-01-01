@@ -193,9 +193,18 @@ func TestHybridSearchUsesConfiguredAbsoluteSemanticFloor(t *testing.T) {
 	request := httptest.NewRequest(http.MethodGet, "/api/search/hybrid?q=quantum", nil)
 	settings := appSettings{
 		SearchTextWeight: 0, SearchSemanticWeight: 100,
-		HybridSearchSemanticFloorPercent: 20,
+		HybridSearchSemanticFloorPercent: 0,
 	}
 	results, err := handler.server.hybridSearchCandidates(request, parsed, settings, query, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(results) != 2 || results[0].NoteID != strong.ID || results[1].NoteID != weak.ID {
+		t.Fatalf("0%% hybrid floor results = %#v, want both semantic candidates in score order", results)
+	}
+
+	settings.HybridSearchSemanticFloorPercent = 20
+	results, err = handler.server.hybridSearchCandidates(request, parsed, settings, query, true)
 	if err != nil {
 		t.Fatal(err)
 	}

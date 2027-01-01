@@ -95,6 +95,12 @@ func (s *Server) hybridSearch(w http.ResponseWriter, r *http.Request) {
 			if embedErr != nil {
 				semanticStatus = "unavailable"
 				semanticMessage = "A busca semântica não pôde ser executada; foram mantidos os resultados textuais."
+			} else if len(vectors) != 1 {
+				semanticStatus = "unavailable"
+				semanticMessage = "O modelo não retornou um vetor válido para esta consulta; foram mantidos os resultados textuais."
+			} else if _, valid := semantic.NormalizeVector(vectors[0]); !valid {
+				semanticStatus = "unavailable"
+				semanticMessage = "O modelo não reconheceu termos suficientes nesta consulta para a busca semântica; foram mantidos os resultados textuais."
 			} else {
 				queryVector = vectors[0]
 				semanticStatus = "ready"

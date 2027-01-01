@@ -27,7 +27,7 @@ export default function SettingsDialog(props: {
     maxRelatedNotes: 6,
     relatedMinScorePercent: 70,
     relatedScoreFloorPercent: 30,
-    hybridSearchSemanticFloorPercent: 20,
+    hybridSearchSemanticFloorPercent: 0,
     unloadSemanticWorkerWhenIdle: true,
     searchTextWeight: 60,
     searchSemanticWeight: 40,
@@ -49,7 +49,7 @@ export default function SettingsDialog(props: {
         maxRelatedNotes: loaded.maxRelatedNotes ?? 6,
         relatedMinScorePercent: loaded.relatedMinScorePercent ?? 70,
         relatedScoreFloorPercent: loaded.relatedScoreFloorPercent ?? 30,
-        hybridSearchSemanticFloorPercent: loaded.hybridSearchSemanticFloorPercent ?? 20,
+        hybridSearchSemanticFloorPercent: loaded.hybridSearchSemanticFloorPercent ?? 0,
         textNoteFontSize: fontSize,
         taskMarkers: loaded.taskMarkers ?? ["TODO"],
         limboRetentionDays: loaded.limboRetentionDays ?? 7,
@@ -413,7 +413,7 @@ export default function SettingsDialog(props: {
                   <span>Mais resultados</span>
                   <span>Mais precisão</span>
                 </div>
-                <p>Define a similaridade mínima de cosseno para candidatos semânticos antes da combinação com a busca textual. O corte relativo de 60% do melhor score continua ativo. Em 0%, apenas o piso absoluto é desativado. O padrão é 20%.</p>
+                <p>Define a similaridade mínima de cosseno para candidatos semânticos antes da combinação com a busca textual. O corte relativo de 60% do melhor score continua ativo. Em 0%, apenas o piso absoluto é desativado. O padrão é 0%.</p>
               </div>
               <div class="search-weight-settings">
                 <label for="search-text-weight">Peso da busca textual: {settings().searchTextWeight}%</label>
