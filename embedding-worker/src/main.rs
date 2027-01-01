@@ -1,5 +1,5 @@
 use anyhow::{Context, Result, bail};
-use hf_hub::{api::sync::Api, Repo, RepoType};
+use hf_hub::{Repo, RepoType, api::sync::Api};
 use model2vec_rs::model::StaticModel;
 use serde::{Deserialize, Serialize};
 use std::io::{self, BufRead, BufReader, BufWriter, Read, Write};
@@ -149,7 +149,8 @@ fn is_valid_model_revision(value: &str) -> bool {
 
 fn load_model() -> Result<LoadedModel> {
     let model_id = configured_model_id(std::env::var("EMBEDDING_MODEL").ok())?;
-    let requested_revision = configured_model_revision(std::env::var("EMBEDDING_MODEL_REVISION").ok())?;
+    let requested_revision =
+        configured_model_revision(std::env::var("EMBEDDING_MODEL_REVISION").ok())?;
 
     // Local model directories remain supported, but their identity must be
     // supplied explicitly because there is no Hub commit to resolve.
@@ -173,14 +174,29 @@ fn load_model() -> Result<LoadedModel> {
     // Resolve floating refs such as "main" once, then load only from the
     // immutable snapshot directory named by Hugging Face's resolved commit.
     // On later starts the Go backend supplies that saved SHA as the revision.
-    let requested = requested_revision.clone().unwrap_or_else(|| "main".to_string());
+    let requested = requested_revision
+        .clone()
+        .unwrap_or_else(|| "main".to_string());
     let api = Api::new().context("create Hugging Face Hub client")?;
-    let repo = api.repo(Repo::with_revision(model_id.clone(), RepoType::Model, requested.clone()));
-    let config_path = repo.get("config.json").context("download Model2Vec config.json")?;
-    let tokenizer_path = repo.get("tokenizer.json").context("download Model2Vec tokenizer.json")?;
-    let weights_path = repo.get("model.safetensors").context("download Model2Vec weights")?;
-    let snapshot_dir = config_path.parent().context("config.json has no snapshot directory")?;
-    if tokenizer_path.parent() != Some(snapshot_dir) || weights_path.parent() != Some(snapshot_dir) {
+    let repo = api.repo(Repo::with_revision(
+        model_id.clone(),
+        RepoType::Model,
+        requested.clone(),
+    ));
+    let config_path = repo
+        .get("config.json")
+        .context("download Model2Vec config.json")?;
+    let tokenizer_path = repo
+        .get("tokenizer.json")
+        .context("download Model2Vec tokenizer.json")?;
+    let weights_path = repo
+        .get("model.safetensors")
+        .context("download Model2Vec weights")?;
+    let snapshot_dir = config_path
+        .parent()
+        .context("config.json has no snapshot directory")?;
+    if tokenizer_path.parent() != Some(snapshot_dir) || weights_path.parent() != Some(snapshot_dir)
+    {
         bail!("Hugging Face files were not resolved from the same model snapshot");
     }
     let revision = snapshot_dir
@@ -340,7 +356,9 @@ mod tests {
         assert!(is_valid_model_revision(&valid.to_ascii_uppercase()));
         assert!(!is_valid_model_revision("main"));
         assert!(!is_valid_model_revision("1234"));
-        assert!(!is_valid_model_revision("g123456789abcdef0123456789abcdef01234567"));
+        assert!(!is_valid_model_revision(
+            "g123456789abcdef0123456789abcdef01234567"
+        ));
         assert_eq!(configured_model_revision(None).unwrap(), None);
         assert_eq!(
             configured_model_revision(Some(format!("  {valid}  "))).unwrap(),
