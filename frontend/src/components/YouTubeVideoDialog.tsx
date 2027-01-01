@@ -20,8 +20,13 @@ export default function YouTubeVideoDialog(props: {
       setError("Cole um link válido do YouTube.");
       return;
     }
-    confirmed = true;
-    props.onInsert(videoId);
+    try {
+      props.onInsert(videoId);
+      confirmed = true;
+      dialog.close();
+    } catch {
+      setError("Não foi possível inserir o vídeo nesta nota.");
+    }
   }
 
   return (
@@ -63,7 +68,7 @@ export default function YouTubeVideoDialog(props: {
           </p>
           <footer class="youtube-video-actions">
             <Button variant="ghost" onClick={() => dialog.close()}>Cancelar</Button>
-            <Button variant="primary" type="button" onClick={() => confirm(dialog)}>Inserir vídeo</Button>
+            <Button variant="primary" type="submit">Inserir vídeo</Button>
           </footer>
         </form>
       )}
