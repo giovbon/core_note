@@ -168,31 +168,54 @@ func assertFloat16RealModelRankingFidelity(t *testing.T, indexer *semantic.Index
 	}
 
 	var totalAbsoluteError, maximumAbsoluteError float64
+	var totalDotAbsoluteError, maximumDotAbsoluteError float64
 	totalScores := 0
 	top10Matches, top10Slots := 0, 0
 	top20Matches, top20Slots := 0, 0
+	top10DotMatches, top10DotSlots := 0, 0
+	top20DotMatches, top20DotSlots := 0, 0
 	for queryIndex, rawQuery := range queryVectors {
 		query, ok := semantic.NormalizeVector(rawQuery)
 		if !ok {
 			t.Fatalf("normalize query vector %d", queryIndex)
 		}
 		float32Ranking := make([]fp16RankingEntry, len(documents))
+		float32DotRanking := make([]fp16RankingEntry, len(documents))
 		float16Ranking := make([]fp16RankingEntry, len(documents))
+		float16DotRanking := make([]fp16RankingEntry, len(documents))
 		for documentIndex, vector := range normalizedDocuments {
 			float32Score := semantic.CosineSimilarity(query, vector)
+			float32DotScore, valid := semantic.DotProductNormalizedEncoded(query, semantic.EncodeVector(vector))
+			if !valid {
+				t.Fatalf("score FP32 dot document %d for query %d", documentIndex, queryIndex)
+			}
 			float16Score, valid := semantic.CosineSimilarityFloat16Encoded(query, compactDocuments[documentIndex])
 			if !valid {
-				t.Fatalf("score FP16 document %d for query %d", documentIndex, queryIndex)
+				t.Fatalf("score FP16 cosine document %d for query %d", documentIndex, queryIndex)
 			}
+			float16DotScore, valid := semantic.DotProductNormalizedFloat16Encoded(query, compactDocuments[documentIndex])
+			if !valid {
+				t.Fatalf("score FP16 dot document %d for query %d", documentIndex, queryIndex)
+			}
+
 			absoluteError := math.Abs(float32Score - float16Score)
+			dotAbsoluteError := math.Abs(float32DotScore - float16DotScore)
 			totalAbsoluteError += absoluteError
+			totalDotAbsoluteError += dotAbsoluteError
 			totalScores++
 			if absoluteError > maximumAbsoluteError {
 				maximumAbsoluteError = absoluteError
 			}
+			if dotAbsoluteError > maximumDotAbsoluteError {
+				maximumDotAbsoluteError = dotAbsoluteError
+			}
+
 			float32Ranking[documentIndex] = fp16RankingEntry{id: documentIndex, score: float32Score}
+			float32DotRanking[documentIndex] = fp16RankingEntry{id: documentIndex, score: float32DotScore}
 			float16Ranking[documentIndex] = fp16RankingEntry{id: documentIndex, score: float16Score}
+			float16DotRanking[documentIndex] = fp16RankingEntry{id: documentIndex, score: float16DotScore}
 		}
+
 		sort.Slice(float32Ranking, func(i, j int) bool {
 			if float32Ranking[i].score == float32Ranking[j].score {
 				return float32Ranking[i].id < float32Ranking[j].id
@@ -205,18 +228,39 @@ func assertFloat16RealModelRankingFidelity(t *testing.T, indexer *semantic.Index
 			}
 			return float16Ranking[i].score > float16Ranking[j].score
 		})
+		sort.Slice(float32DotRanking, func(i, j int) bool {
+			if float32DotRanking[i].score == float32DotRanking[j].score {
+				return float32DotRanking[i].id < float32DotRanking[j].id
+			}
+			return float32DotRanking[i].score > float32DotRanking[j].score
+		})
+		sort.Slice(float16DotRanking, func(i, j int) bool {
+			if float16DotRanking[i].score == float16DotRanking[j].score {
+				return float16DotRanking[i].id < float16DotRanking[j].id
+			}
+			return float16DotRanking[i].score > float16DotRanking[j].score
+		})
+
 		top10Matches += fp16TopKOverlap(float32Ranking, float16Ranking, 10)
 		top10Slots += 10
 		top20Matches += fp16TopKOverlap(float32Ranking, float16Ranking, 20)
 		top20Slots += 20
+		top10DotMatches += fp16TopKOverlap(float32DotRanking, float16DotRanking, 10)
+		top10DotSlots += 10
+		top20DotMatches += fp16TopKOverlap(float32DotRanking, float16DotRanking, 20)
+		top20DotSlots += 20
 	}
 
 	meanAbsoluteError := totalAbsoluteError / float64(totalScores)
+	meanDotAbsoluteError := totalDotAbsoluteError / float64(totalScores)
 	top10Overlap := float64(top10Matches) / float64(top10Slots)
 	top20Overlap := float64(top20Matches) / float64(top20Slots)
-	t.Logf("model=%s dimensions=%d documents=%d queries=%d mean_abs_score_error=%.8f max_abs_score_error=%.8f top10_overlap=%.2f%% top20_overlap=%.2f%% bytes_float32=%d bytes_float16=%d storage_reduction=%.2f%%",
+	top10DotOverlap := float64(top10DotMatches) / float64(top10DotSlots)
+	top20DotOverlap := float64(top20DotMatches) / float64(top20DotSlots)
+	t.Logf("model=%s dimensions=%d documents=%d queries=%d cosine_mean_error=%.8f cosine_max_error=%.8f cosine_top10=%.2f%% cosine_top20=%.2f%% dot_mean_error=%.8f dot_max_error=%.8f dot_top10=%.2f%% dot_top20=%.2f%% bytes_float32=%d bytes_float16=%d storage_reduction=%.2f%%",
 		semantic.ModelID, len(normalizedDocuments[0]), len(documents), len(queries),
 		meanAbsoluteError, maximumAbsoluteError, top10Overlap*100, top20Overlap*100,
+		meanDotAbsoluteError, maximumDotAbsoluteError, top10DotOverlap*100, top20DotOverlap*100,
 		totalFloat32Bytes, totalFloat16Bytes,
 		(1-float64(totalFloat16Bytes)/float64(totalFloat32Bytes))*100,
 	)
@@ -225,16 +269,22 @@ func assertFloat16RealModelRankingFidelity(t *testing.T, indexer *semantic.Index
 		t.Fatalf("FP16 bytes = %d, expected exactly half of FP32 bytes = %d", totalFloat16Bytes, totalFloat32Bytes)
 	}
 	if meanAbsoluteError > 0.00005 {
-		t.Errorf("mean absolute score error = %.8f, exceeds 0.00005", meanAbsoluteError)
+		t.Errorf("mean cosine score error = %.8f, exceeds 0.00005", meanAbsoluteError)
 	}
 	if maximumAbsoluteError > 0.0002 {
-		t.Errorf("maximum absolute score error = %.8f, exceeds 0.0002", maximumAbsoluteError)
+		t.Errorf("maximum cosine score error = %.8f, exceeds 0.0002", maximumAbsoluteError)
 	}
-	if top10Overlap < 0.98 {
-		t.Errorf("Top-10 overlap = %.2f%%, want at least 98%%", top10Overlap*100)
+	if top10Overlap < 0.98 || top20Overlap < 0.98 {
+		t.Errorf("cosine Top-K overlap = %.2f%% / %.2f%%, want at least 98%%", top10Overlap*100, top20Overlap*100)
 	}
-	if top20Overlap < 0.98 {
-		t.Errorf("Top-20 overlap = %.2f%%, want at least 98%%", top20Overlap*100)
+	if meanDotAbsoluteError > 0.00005 {
+		t.Errorf("mean normalized-dot score error = %.8f, exceeds 0.00005", meanDotAbsoluteError)
+	}
+	if maximumDotAbsoluteError > 0.0002 {
+		t.Errorf("maximum normalized-dot score error = %.8f, exceeds 0.0002", maximumDotAbsoluteError)
+	}
+	if top10DotOverlap < 0.98 || top20DotOverlap < 0.98 {
+		t.Errorf("normalized-dot Top-K overlap = %.2f%% / %.2f%%, want at least 98%%", top10DotOverlap*100, top20DotOverlap*100)
 	}
 }
 

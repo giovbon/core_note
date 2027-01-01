@@ -60,6 +60,40 @@ func TestFloat16VectorRejectsInvalidValuesAndDimensions(t *testing.T) {
 	}
 }
 
+func TestDotProductNormalizedFloat16EncodedMatchesDecodedVector(t *testing.T) {
+	query, ok := NormalizeVector([]float32{1, 2, 3, -4})
+	if !ok {
+		t.Fatal("normalize query")
+	}
+	vector, ok := NormalizeVector([]float32{3, -2, 1, 4})
+	if !ok {
+		t.Fatal("normalize vector")
+	}
+	encoded, ok := EncodeVectorFloat16(vector)
+	if !ok {
+		t.Fatal("encode float16 vector")
+	}
+	decoded, ok := DecodeVectorFloat16(encoded, len(vector))
+	if !ok {
+		t.Fatal("decode float16 vector")
+	}
+
+	got, valid := DotProductNormalizedFloat16Encoded(query, encoded)
+	if !valid {
+		t.Fatal("encoded vector was rejected")
+	}
+	var want float64
+	for index := range query {
+		want += float64(query[index]) * float64(decoded[index])
+	}
+	if math.Abs(got-want) > 1e-12 {
+		t.Fatalf("normalized FP16 dot = %.15f, decoded dot = %.15f", got, want)
+	}
+	if _, valid := DotProductNormalizedFloat16Encoded(query, encoded[:len(encoded)-1]); valid {
+		t.Fatal("accepted an encoded vector with the wrong size")
+	}
+}
+
 func TestCosineSimilarityFloat16EncodedMatchesDecodedVector(t *testing.T) {
 	left := []float32{1, 2, 3, -4}
 	right := []float32{3, -2, 1, 4}

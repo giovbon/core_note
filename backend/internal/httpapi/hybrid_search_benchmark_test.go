@@ -51,6 +51,162 @@ func BenchmarkHybridSearchCandidates(b *testing.B) {
 			}
 		})
 	}
+	b.Run("VectorStorageFormats_50k", func(b *testing.B) {
+		const noteCount = 50_000
+		const dimensions = 384
+		db := newVectorFormatBenchmarkDB(b, noteCount, dimensions)
+		defer db.Close()
+
+		query := make([]float32, dimensions)
+		for index := range query {
+			query[index] = 1
+		}
+		normalizedQuery, ok := semantic.NormalizeVector(query)
+		if !ok {
+			b.Fatal("normalize storage benchmark query")
+		}
+
+		b.Run("Float32", func(b *testing.B) {
+			b.ReportAllocs()
+			b.SetBytes(int64(noteCount * dimensions * 4))
+			for index := 0; index < b.N; index++ {
+				score, err := scanVectorFormatBenchmark(db, 32, normalizedQuery)
+				if err != nil {
+					b.Fatal(err)
+				}
+				benchmarkVectorFormatScoreSink = score
+			}
+		})
+		b.Run("Float16", func(b *testing.B) {
+			b.ReportAllocs()
+			b.SetBytes(int64(noteCount * dimensions * 2))
+			for index := 0; index < b.N; index++ {
+				score, err := scanVectorFormatBenchmark(db, 16, normalizedQuery)
+				if err != nil {
+					b.Fatal(err)
+				}
+				benchmarkVectorFormatScoreSink = score
+			}
+		})
+	})
+}
+
+
+var benchmarkVectorFormatScoreSink float64
+
+func newVectorFormatBenchmarkDB(b *testing.B, noteCount, dimensions int) *sql.DB {
+	b.Helper()
+	db, err := database.Open(filepath.Join(b.TempDir(), "vector-format-benchmark.sqlite"))
+	if err != nil {
+		b.Fatalf("open vector-format benchmark database: %v", err)
+	}
+	db.SetMaxOpenConns(1)
+	if _, err := db.Exec(`
+		CREATE TABLE vector_format_benchmark (
+			format INTEGER NOT NULL,
+			note_id INTEGER NOT NULL,
+			vector BLOB NOT NULL,
+			PRIMARY KEY(format, note_id)
+		) WITHOUT ROWID
+	`); err != nil {
+		_ = db.Close()
+		b.Fatalf("create vector-format benchmark table: %v", err)
+	}
+
+	tx, err := db.Begin()
+	if err != nil {
+		_ = db.Close()
+		b.Fatalf("begin vector-format benchmark seed: %v", err)
+	}
+	stmt, err := tx.Prepare("INSERT INTO vector_format_benchmark(format, note_id, vector) VALUES(?, ?, ?)")
+	if err != nil {
+		_ = tx.Rollback()
+		_ = db.Close()
+		b.Fatalf("prepare vector-format benchmark seed: %v", err)
+	}
+	for noteID := 0; noteID < noteCount; noteID++ {
+		vector := make([]float32, dimensions)
+		for dimension := range vector {
+			value := ((noteID+1)*(dimension+7))%997 - 498
+			vector[dimension] = float32(value) / 497
+		}
+		normalized, ok := semantic.NormalizeVector(vector)
+		if !ok {
+			_ = stmt.Close()
+			_ = tx.Rollback()
+			_ = db.Close()
+			b.Fatalf("normalize vector %d", noteID)
+		}
+		float32Vector := semantic.EncodeVector(normalized)
+		float16Vector, ok := semantic.EncodeVectorFloat16(normalized)
+		if !ok {
+			_ = stmt.Close()
+			_ = tx.Rollback()
+			_ = db.Close()
+			b.Fatalf("encode FP16 vector %d", noteID)
+		}
+		if _, err := stmt.Exec(32, noteID, float32Vector); err != nil {
+			_ = stmt.Close()
+			_ = tx.Rollback()
+			_ = db.Close()
+			b.Fatalf("insert FP32 vector %d: %v", noteID, err)
+		}
+		if _, err := stmt.Exec(16, noteID, float16Vector); err != nil {
+			_ = stmt.Close()
+			_ = tx.Rollback()
+			_ = db.Close()
+			b.Fatalf("insert FP16 vector %d: %v", noteID, err)
+		}
+	}
+	if err := stmt.Close(); err != nil {
+		_ = tx.Rollback()
+		_ = db.Close()
+		b.Fatalf("close vector-format seed statement: %v", err)
+	}
+	if err := tx.Commit(); err != nil {
+		_ = db.Close()
+		b.Fatalf("commit vector-format benchmark seed: %v", err)
+	}
+	return db
+}
+
+func scanVectorFormatBenchmark(db *sql.DB, format int, query []float32) (float64, error) {
+	rows, err := db.Query(
+		"SELECT vector FROM vector_format_benchmark WHERE format = ? ORDER BY note_id",
+		format,
+	)
+	if err != nil {
+		return 0, err
+	}
+
+	var totalScore float64
+	for rows.Next() {
+		var encoded sql.RawBytes
+		if err := rows.Scan(&encoded); err != nil {
+			_ = rows.Close()
+			return 0, err
+		}
+		var score float64
+		var valid bool
+		if format == 32 {
+			score, valid = semantic.DotProductNormalizedEncoded(query, encoded)
+		} else {
+			score, valid = semantic.DotProductNormalizedFloat16Encoded(query, encoded)
+		}
+		if !valid {
+			_ = rows.Close()
+			return 0, fmt.Errorf("invalid vector encountered in %d-bit scan", format)
+		}
+		totalScore += score
+	}
+	if err := rows.Err(); err != nil {
+		_ = rows.Close()
+		return 0, err
+	}
+	if err := rows.Close(); err != nil {
+		return 0, err
+	}
+	return totalScore, nil
 }
 
 func newHybridSearchBenchmarkDB(b *testing.B, noteCount int) *sql.DB {

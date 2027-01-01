@@ -43,6 +43,32 @@ func DecodeVectorFloat16(encoded []byte, dimensions int) ([]float32, bool) {
 	return values, true
 }
 
+// DotProductNormalizedFloat16Encoded scores a normalized query against a
+// quantized, approximately unit-length vector without allocating a decoded slice.
+// It mirrors DotProductNormalizedEncoded for the existing hybrid-search path.
+func DotProductNormalizedFloat16Encoded(query []float32, encoded []byte) (float64, bool) {
+	if len(query) == 0 || len(encoded) != len(query)*2 {
+		return 0, false
+	}
+	var dot float64
+	for index, queryValue := range query {
+		if math.IsNaN(float64(queryValue)) || math.IsInf(float64(queryValue), 0) {
+			return 0, false
+		}
+		value := float16BitsToFloat32(binary.LittleEndian.Uint16(encoded[index*2:]))
+		if math.IsNaN(float64(value)) || math.IsInf(float64(value), 0) {
+			return 0, false
+		}
+		dot += float64(queryValue) * float64(value)
+	}
+	if dot > 1 {
+		dot = 1
+	} else if dot < -1 {
+		dot = -1
+	}
+	return dot, true
+}
+
 // CosineSimilarityFloat16Encoded computes cosine similarity without allocating
 // a decoded vector. It normalizes the decoded half-precision values during
 // scoring, compensating for the small norm change introduced by quantization.
