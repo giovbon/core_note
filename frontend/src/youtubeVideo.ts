@@ -137,7 +137,7 @@ function createYouTubeVideoNode(getNoteId: () => string, onError?: (message: str
       return ({ node }) => {
         const blockId = String(node.attrs.blockId ?? "");
         const videoId = String(node.attrs.videoId ?? "");
-        const ownerNoteId = () => getNoteId();
+        const ownerNoteId = getNoteId();
 
         const wrapper = document.createElement("section");
         wrapper.className = "youtube-video";
@@ -188,7 +188,7 @@ function createYouTubeVideoNode(getNoteId: () => string, onError?: (message: str
           if (positionSeconds <= 0) return;
           saving = true;
           try {
-            const saved = await api.updateYouTubeProgress(ownerNoteId(), blockId, {
+            const saved = await api.updateYouTubeProgress(ownerNoteId, blockId, {
               videoId,
               positionSeconds,
               durationSeconds,
@@ -259,7 +259,7 @@ function createYouTubeVideoNode(getNoteId: () => string, onError?: (message: str
         wrapper.addEventListener("core:youtube-seek", handleSeek);
         resumeButton.addEventListener("click", handleResume);
 
-        void api.youtubeProgress(ownerNoteId(), blockId, videoId).then((progress) => {
+        void api.youtubeProgress(ownerNoteId, blockId, videoId).then((progress) => {
           if (destroyed) return;
           savedPositionSeconds = progress.positionSeconds;
           savedDurationSeconds = progress.durationSeconds;
@@ -316,7 +316,8 @@ function createYouTubeVideoNode(getNoteId: () => string, onError?: (message: str
         return {
           dom: wrapper,
           update(updatedNode: { type: { name: string }; attrs: Record<string, unknown> }) {
-            return updatedNode.type.name === "youtubeVideo"
+            return getNoteId() === ownerNoteId
+              && updatedNode.type.name === "youtubeVideo"
               && String(updatedNode.attrs.blockId ?? "") === blockId
               && String(updatedNode.attrs.videoId ?? "") === videoId;
           },
