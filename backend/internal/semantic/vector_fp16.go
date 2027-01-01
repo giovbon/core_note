@@ -5,11 +5,9 @@ import (
 	"math"
 )
 
-// EncodeVectorFloat16 encodes a vector as little-endian IEEE 754 binary16.
-// It is an experimental compact representation; the existing persisted
-// float32 format remains unchanged until real-model ranking tests justify it.
-// The scorer is currently exercised only by fidelity tests and benchmarks; no
-// production search or recommendation path reads FP16 vectors from SQLite.
+// EncodeVectorFloat16 encodes a normalized vector as little-endian IEEE 754
+// binary16. New embeddings use this compact format; readers continue accepting
+// legacy float32 vectors while the indexer compacts them in bounded batches.
 func EncodeVectorFloat16(values []float32) ([]byte, bool) {
 	if len(values) == 0 {
 		return nil, false
@@ -47,8 +45,7 @@ func DecodeVectorFloat16(encoded []byte, dimensions int) ([]float32, bool) {
 
 // DotProductNormalizedFloat16Encoded scores a normalized query against a
 // quantized, approximately unit-length vector without allocating a decoded slice.
-// It mirrors DotProductNormalizedEncoded for hybrid-search evaluation; production
-// search continues to use the persisted float32 representation.
+// It mirrors DotProductNormalizedEncoded for the persisted FP16 representation.
 func DotProductNormalizedFloat16Encoded(query []float32, encoded []byte) (float64, bool) {
 	if len(query) == 0 || len(encoded) != len(query)*2 {
 		return 0, false

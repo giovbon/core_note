@@ -14,7 +14,13 @@ func EncodeVector(values []float32) []byte {
 }
 
 func DecodeVector(encoded []byte, dimensions int) ([]float32, bool) {
-	if dimensions <= 0 || len(encoded) != dimensions*4 {
+	if dimensions <= 0 {
+		return nil, false
+	}
+	if len(encoded) == dimensions*2 {
+		return DecodeVectorFloat16(encoded, dimensions)
+	}
+	if len(encoded) != dimensions*4 {
 		return nil, false
 	}
 	values := make([]float32, dimensions)
@@ -56,7 +62,13 @@ func NormalizeVector(values []float32) ([]float32, bool) {
 // DotProductNormalizedEncoded compares a normalized query with a persisted
 // normalized float32 vector without decoding or recomputing either norm.
 func DotProductNormalizedEncoded(query []float32, encoded []byte) (float64, bool) {
-	if len(query) == 0 || len(encoded) != len(query)*4 {
+	if len(query) == 0 {
+		return 0, false
+	}
+	if len(encoded) == len(query)*2 {
+		return DotProductNormalizedFloat16Encoded(query, encoded)
+	}
+	if len(encoded) != len(query)*4 {
 		return 0, false
 	}
 	var dot float64
@@ -99,7 +111,13 @@ func CosineSimilarity(left, right []float32) float64 {
 // persisted little-endian float32 representation. It avoids allocating a
 // decoded []float32 for every candidate scanned by semantic search.
 func CosineSimilarityEncoded(query []float32, encoded []byte) (float64, bool) {
-	if len(query) == 0 || len(encoded) != len(query)*4 {
+	if len(query) == 0 {
+		return 0, false
+	}
+	if len(encoded) == len(query)*2 {
+		return CosineSimilarityFloat16Encoded(query, encoded)
+	}
+	if len(encoded) != len(query)*4 {
 		return 0, false
 	}
 	var dot, queryNorm, vectorNorm float64
