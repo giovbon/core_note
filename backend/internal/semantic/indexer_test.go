@@ -13,7 +13,10 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-const testEmbeddingDimensions = 256
+const (
+	testEmbeddingDimensions = 256
+	testModelRevision       = "0123456789abcdef0123456789abcdef01234567"
+)
 
 func TestVectorEncodingRoundTrip(t *testing.T) {
 	expected := []float32{1, -0.5, 0, 0.125}
@@ -286,7 +289,7 @@ func workerResponseJSON(t *testing.T, response workerResponse) []byte {
 func TestParseWorkerResponseOrdersAndNormalizesVectors(t *testing.T) {
 	items := []workerInput{{ID: "a", Text: "first"}, {ID: "b", Text: "second"}}
 	response := workerResponse{
-		ModelID: ModelID, Dimensions: 2,
+		ModelID: ModelID, ModelRevision: testModelRevision, Dimensions: 2,
 		Items: []workerOutput{
 			{ID: "b", Embedding: []float32{3, 4}},
 			{ID: "a", Embedding: []float32{1, 0}},
@@ -304,7 +307,7 @@ func TestParseWorkerResponseOrdersAndNormalizesVectors(t *testing.T) {
 	}
 
 	zeroResponse := workerResponse{
-		ModelID: ModelID, Dimensions: 2,
+		ModelID: ModelID, ModelRevision: testModelRevision, Dimensions: 2,
 		Items: []workerOutput{{ID: "a", Embedding: []float32{0, 0}}, {ID: "b", Embedding: []float32{1, 0}}},
 	}
 	if _, err := parseWorkerResponse(workerResponseJSON(t, zeroResponse), items, false); err != nil {
@@ -318,7 +321,7 @@ func TestParseWorkerResponseOrdersAndNormalizesVectors(t *testing.T) {
 func TestParseWorkerResponseRejectsInvalidPayloads(t *testing.T) {
 	items := []workerInput{{ID: "a", Text: "first"}, {ID: "b", Text: "second"}}
 	valid := workerResponse{
-		ModelID: ModelID, Dimensions: 2,
+		ModelID: ModelID, ModelRevision: testModelRevision, Dimensions: 2,
 		Items: []workerOutput{{ID: "a", Embedding: []float32{1, 0}}, {ID: "b", Embedding: []float32{0, 1}}},
 	}
 	withMutation := func(mutate func(*workerResponse)) workerResponse {

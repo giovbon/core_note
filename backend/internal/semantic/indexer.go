@@ -79,9 +79,10 @@ type workerInput struct {
 }
 
 type workerResponse struct {
-	ModelID    string         `json:"model_id"`
-	Dimensions int            `json:"dimensions"`
-	Items      []workerOutput `json:"items"`
+	ModelID       string         `json:"model_id"`
+	ModelRevision string         `json:"model_revision"`
+	Dimensions    int            `json:"dimensions"`
+	Items         []workerOutput `json:"items"`
 }
 
 type workerOutput struct {
@@ -376,7 +377,7 @@ func (i *Indexer) compactLegacyEmbeddingBatch(ctx context.Context, afterNoteID s
 		  AND length(e.vector) <> e.dimensions * 2
 		ORDER BY e.note_id
 		LIMIT ?
-	`, ModelID, afterNoteID, legacyEmbeddingCompactionBatchSize)
+	`, ActiveModelID(ctx, i.db), afterNoteID, legacyEmbeddingCompactionBatchSize)
 	if err != nil {
 		return legacyEmbeddingCompactionResult{}, err
 	}
@@ -546,7 +547,7 @@ func (i *Indexer) pendingBatchContext(ctx context.Context) ([]noteSnapshot, erro
 		  AND (s.note_id IS NULL OR s.note_updated_at <> n.updated_at)
 		ORDER BY n.updated_at ASC, n.id
 		LIMIT ?
-	`, ModelID, pendingScanLimit)
+	`, ActiveModelID(ctx, i.db), pendingScanLimit)
 	if err != nil {
 		return nil, err
 	}
@@ -646,7 +647,7 @@ func (i *Indexer) workerRequestLocked(ctx context.Context, payload []byte) ([]by
 	for attempt := 0; ; attempt++ {
 		reused := i.worker != nil
 		if i.worker == nil {
-			session, err := startWorkerSession(i.workerPath)
+			session, err := startWorkerSession(i.workerPath, StoredModelRevision(ctx, i.db))
 			if err != nil {
 				return nil, fmt.Errorf("embedding worker failed: %s", err)
 			}
@@ -689,8 +690,10 @@ func (e *invalidWorkerResponseError) Error() string { return e.err.Error() }
 func (e *invalidWorkerResponseError) Unwrap() error { return e.err }
 
 type workerEmbeddings struct {
-	dimensions int
-	vectors    [][]float32
+	modelID       string
+	modelRevision string
+	dimensions    int
+	vectors       [][]float32
 }
 
 func parseWorkerResponse(responseBytes []byte, items []workerInput, normalize bool) (workerEmbeddings, error) {
@@ -698,8 +701,11 @@ func parseWorkerResponse(responseBytes []byte, items []workerInput, normalize bo
 	if err := json.Unmarshal(responseBytes, &response); err != nil {
 		return workerEmbeddings{}, &invalidWorkerResponseError{fmt.Errorf("decode embedding worker response: %w", err)}
 	}
-	if response.ModelID != ModelID || response.Dimensions <= 0 {
-		return workerEmbeddings{}, &invalidWorkerResponseError{fmt.Errorf("embedding worker returned incompatible model %q with %d dimensions", response.ModelID, response.Dimensions)}
+	if response.ModelID != ModelID || !IsValidModelRevision(response.ModelRevision) || response.Dimensions <= 0 {
+		return workerEmbeddings{}, &invalidWorkerResponseError{fmt.Errorf(
+			"embedding worker returned incompatible model %q revision %q with %d dimensions",
+			response.ModelID, response.ModelRevision, response.Dimensions,
+		)}
 	}
 	itemLabel := func(id string) string { return id }
 	itemCountLabel := "texts"
@@ -745,7 +751,12 @@ func parseWorkerResponse(responseBytes []byte, items []workerInput, normalize bo
 		}
 		vectors[index] = vector
 	}
-	return workerEmbeddings{dimensions: response.Dimensions, vectors: vectors}, nil
+	return workerEmbeddings{
+		modelID: ModelKey(response.ModelID, response.ModelRevision),
+		modelRevision: strings.ToLower(response.ModelRevision),
+		dimensions: response.Dimensions,
+		vectors: vectors,
+	}, nil
 }
 
 func (i *Indexer) requestEmbeddings(ctx context.Context, items []workerInput, normalize bool) (workerEmbeddings, error) {
@@ -757,7 +768,20 @@ func (i *Indexer) requestEmbeddings(ctx context.Context, items []workerInput, no
 	if err != nil {
 		return workerEmbeddings{}, err
 	}
-	return parseWorkerResponse(responseBytes, items, normalize)
+	embeddings, err := parseWorkerResponse(responseBytes, items, normalize)
+	if err != nil {
+		return workerEmbeddings{}, err
+	}
+	persisted, err := persistModelRevision(ctx, i.db, embeddings.modelRevision)
+	if err != nil {
+		return workerEmbeddings{}, fmt.Errorf("persist semantic model revision: %w", err)
+	}
+	if !persisted {
+		// Minimal unit-test databases without migrations keep their unversioned
+		// fixture key. Production databases always persist the resolved SHA.
+		embeddings.modelID = ModelID
+	}
+	return embeddings, nil
 }
 
 // EmbedTextsContext shares the persistent worker with background indexing
@@ -801,6 +825,7 @@ func (i *Indexer) processBatchContext(ctx context.Context, notes []noteSnapshot)
 	}
 
 	embeddingDimensions := 0
+	embeddingModelID := ModelID
 	byID := make(map[string][]float32, len(indexable))
 	if len(indexable) > 0 {
 		items := make([]workerInput, 0, len(indexable))
@@ -816,6 +841,7 @@ func (i *Indexer) processBatchContext(ctx context.Context, notes []noteSnapshot)
 			return err
 		}
 		embeddingDimensions = embeddings.dimensions
+		embeddingModelID = embeddings.modelID
 		for index, note := range indexable {
 			byID[note.ID] = embeddings.vectors[index]
 		}
@@ -874,7 +900,7 @@ func (i *Indexer) processBatchContext(ctx context.Context, notes []noteSnapshot)
 				vector = excluded.vector,
 				note_updated_at = excluded.note_updated_at,
 				embedded_at = excluded.embedded_at
-		`, note.ID, ModelID, embeddingDimensions, encodedVector, note.UpdatedAt, time.Now().UTC().Format(time.RFC3339Nano))
+		`, note.ID, embeddingModelID, embeddingDimensions, encodedVector, note.UpdatedAt, time.Now().UTC().Format(time.RFC3339Nano))
 		if err != nil {
 			return fmt.Errorf("store embedding for note %s: %w", note.ID, err)
 		}
@@ -885,7 +911,7 @@ func (i *Indexer) processBatchContext(ctx context.Context, notes []noteSnapshot)
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("commit note embeddings: %w", err)
 	}
-	slog.Info("semantic index: note embeddings updated", "count", len(indexable), "skipped", len(notes)-len(indexable), "model", ModelID)
+	slog.Info("semantic index: note embeddings updated", "count", len(indexable), "skipped", len(notes)-len(indexable), "model", embeddingModelID)
 	return nil
 }
 

@@ -74,7 +74,7 @@ func (s *Server) organizeSuggestions(w http.ResponseWriter, r *http.Request) {
 		SELECT e.dimensions, e.vector FROM note_embeddings e
 		JOIN notes n ON n.id = e.note_id
 		WHERE e.note_id = ? AND e.model_id = ? AND e.note_updated_at = n.updated_at
-	`, noteID, semantic.ModelID).Scan(&dimensions, &blob)
+	`, noteID, semantic.ActiveModelID(r.Context(), s.db)).Scan(&dimensions, &blob)
 	var vector []float32
 	if err == nil {
 		vector, _ = semantic.DecodeVector(blob, dimensions)

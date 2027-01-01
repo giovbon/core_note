@@ -106,7 +106,7 @@ func (s *Server) noteRecommendations(w http.ResponseWriter, r *http.Request) {
 		JOIN notes n ON n.id = e.note_id
 		WHERE e.note_id = ? AND e.model_id = ?
 		  AND e.note_updated_at = n.updated_at AND n.is_deleted = 0
-	`, noteID, semantic.ModelID).Scan(&targetDimensions, &targetBlob)
+	`, noteID, semantic.ActiveModelID(r.Context(), s.db)).Scan(&targetDimensions, &targetBlob)
 	if errors.Is(err, sql.ErrNoRows) {
 		if s.indexer != nil {
 			s.indexer.Wake()
@@ -162,7 +162,7 @@ func (s *Server) noteRecommendations(w http.ResponseWriter, r *http.Request) {
           AND ` + meaningfulSemanticNoteSQL
 	err = scanEncodedEmbeddingRows(
 		r.Context(), s.db, candidateQuery,
-		[]any{noteID, semantic.ModelID, targetDimensions},
+		[]any{noteID, semantic.ActiveModelID(r.Context(), s.db), targetDimensions},
 		func(candidateID, title, noteType string, blob []byte) error {
 			score, valid := semantic.CosineSimilarityEncoded(target, blob)
 			if !valid {
@@ -228,7 +228,7 @@ func (s *Server) countIndexedNotes(r *http.Request) int {
           AND e.dimensions > 0
           AND e.note_updated_at = n.updated_at
           AND `+meaningfulSemanticNoteSQL,
-		semantic.ModelID,
+		semantic.ActiveModelID(r.Context(), s.db),
 	).Scan(&count)
 	if err != nil {
 		return 0

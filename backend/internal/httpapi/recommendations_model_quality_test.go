@@ -63,8 +63,8 @@ func TestNoteRecommendationsSemanticQuality(t *testing.T) {
 
 	embeddings := createNoteWithContent(t, handler, "Embeddings semânticos com Model2Vec",
 		"O sistema transforma o título, as tags e o conteúdo de cada nota em vetores numéricos densos. A similaridade de cosseno compara os embeddings para encontrar documentos semanticamente próximos e recomendar notas relacionadas.")
-	quantization := createNoteWithContent(t, handler, "Quantização INT8 do modelo Pititinga",
-		"O modelo de embeddings Pititinga é carregado pelo worker Model2Vec. A quantização INT8 reduz a memória dos vetores de representação, preservando dimensões compatíveis para cálculo de similaridade semântica.")
+	quantization := createNoteWithContent(t, handler, "Pesos INT8 do modelo Pititinga",
+	"O worker Model2Vec quantiza os pesos do modelo Pititinga em INT8 durante a carga. Os embeddings normalizados das notas são persistidos separadamente em FP16 no SQLite.")
 
 	noteIDs := []string{hvac.ID, hvacMaintenance.ID, hvacDiagnosis.ID, embeddings.ID, quantization.ID}
 	waitForModelEmbeddings(t, db, handler.server.indexer, len(noteIDs))
@@ -91,12 +91,13 @@ func waitForModelEmbeddings(t *testing.T, db *sql.DB, indexer *semantic.Indexer,
 	deadline := time.Now().Add(4 * time.Minute)
 	for {
 		var count int
+		modelID := semantic.ActiveModelID(context.Background(), db)
 		err := db.QueryRow(`
 			SELECT COUNT(*)
 			FROM note_embeddings e
 			JOIN notes n ON n.id = e.note_id
 			WHERE e.model_id = ? AND e.note_updated_at = n.updated_at
-		`, semantic.ModelID).Scan(&count)
+		`, modelID).Scan(&count)
 		if err != nil {
 			t.Fatalf("count indexed notes: %v", err)
 		}
@@ -109,7 +110,7 @@ func waitForModelEmbeddings(t *testing.T, db *sql.DB, indexer *semantic.Indexer,
 				lastError = indexer.LastError()
 			}
 			t.Fatalf("timed out waiting for real-model embeddings: indexed %d/%d notes; model=%q; worker error=%q",
-				count, expected, semantic.ModelID, lastError)
+				count, expected, semantic.ActiveModelID(context.Background(), db), lastError)
 		}
 		time.Sleep(200 * time.Millisecond)
 	}
@@ -142,6 +143,7 @@ func assertRelatedSet(
 	candidates []Note,
 ) {
 	t.Helper()
+	modelID := semantic.ActiveModelID(context.Background(), db)
 	found := make(map[string]bool, len(related))
 	for _, item := range related {
 		found[item.NoteID] = true
@@ -149,24 +151,25 @@ func assertRelatedSet(
 	for _, id := range requiredIDs {
 		if !found[id] {
 			t.Errorf("%s query omitted expected related note %s; returned=%#v; model=%q; cosine scores=%s",
-				queryName, id, related, semantic.ModelID, semanticScoreReport(t, db, queryID, candidates))
+				queryName, id, related, modelID, semanticScoreReport(t, db, queryID, candidates))
 		}
 	}
 	for _, id := range forbiddenIDs {
 		if found[id] {
 			t.Errorf("%s query returned cross-topic note %s; returned=%#v; model=%q; cosine scores=%s",
-				queryName, id, related, semantic.ModelID, semanticScoreReport(t, db, queryID, candidates))
+				queryName, id, related, modelID, semanticScoreReport(t, db, queryID, candidates))
 		}
 	}
 }
 
 func semanticScoreReport(t *testing.T, db *sql.DB, queryID string, candidates []Note) string {
 	t.Helper()
+	modelID := semantic.ActiveModelID(context.Background(), db)
 	var dimensions int
 	var blob []byte
 	if err := db.QueryRow(
 		"SELECT dimensions, vector FROM note_embeddings WHERE note_id = ? AND model_id = ?",
-		queryID, semantic.ModelID,
+		queryID, modelID,
 	).Scan(&dimensions, &blob); err != nil {
 		t.Fatalf("load query embedding for diagnostics: %v", err)
 	}
@@ -180,7 +183,7 @@ func semanticScoreReport(t *testing.T, db *sql.DB, queryID string, candidates []
 		var candidateBlob []byte
 		if err := db.QueryRow(
 			"SELECT dimensions, vector FROM note_embeddings WHERE note_id = ? AND model_id = ?",
-			candidate.ID, semantic.ModelID,
+			candidate.ID, modelID,
 		).Scan(&candidateDimensions, &candidateBlob); err != nil {
 			t.Fatalf("load candidate embedding %s: %v", candidate.ID, err)
 		}

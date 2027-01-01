@@ -723,6 +723,7 @@ name = "notes-embeddings"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "hf-hub",
  "model2vec-rs",
  "serde",
  "serde_json",

@@ -56,7 +56,7 @@ func (e *workerTimeoutError) Error() string {
 	return fmt.Sprintf("embedding worker timed out after %s", e.timeout)
 }
 
-func startWorkerSession(path string) (*workerSession, error) {
+func startWorkerSession(path string, pinnedRevision ...string) (*workerSession, error) {
 	stdinRead, stdinWrite, err := os.Pipe()
 	if err != nil {
 		return nil, err
@@ -72,6 +72,18 @@ func startWorkerSession(path string) (*workerSession, error) {
 	command := exec.Command(path, "--serve")
 	// Keep semantic indexing from monopolizing small home-server CPUs.
 	command.Env = append(os.Environ(), "RAYON_NUM_THREADS=2")
+	if len(pinnedRevision) > 0 && IsValidModelRevision(pinnedRevision[0]) {
+		// Replace, rather than duplicate, the inherited value: process getenv
+		// behavior for duplicate environment keys differs across platforms.
+		prefix := modelRevisionEnvironment + "="
+		filtered := command.Env[:0]
+		for _, entry := range command.Env {
+			if !strings.HasPrefix(entry, prefix) {
+				filtered = append(filtered, entry)
+			}
+		}
+		command.Env = append(filtered, prefix+strings.ToLower(pinnedRevision[0]))
+	}
 	command.Stdin = stdinRead
 	command.Stdout = stdoutWrite
 	command.Stderr = stderr

@@ -131,7 +131,7 @@ func (s *Server) captureSuggestionsForVector(ctx context.Context, queryVector []
           AND e.note_updated_at = n.updated_at
           AND ` + meaningfulSemanticNoteSQL
 	err = scanEncodedEmbeddingRows(
-		ctx, s.db, candidateQuery, []any{semantic.ModelID, dimensions},
+		ctx, s.db, candidateQuery, []any{semantic.ActiveModelID(ctx, s.db), dimensions},
 		func(noteID, title, noteType string, blob []byte) error {
 			if len(exclusions) > 0 && exclusions[0][noteID] {
 				return nil

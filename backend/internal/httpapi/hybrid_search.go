@@ -276,7 +276,7 @@ func (s *Server) hybridSemanticCandidates(r *http.Request, withPrefix string, fi
 	clauses := append([]string{}, filters...)
 	clauses = append(clauses, "e.model_id = ?", "e.dimensions = ?", "e.note_updated_at = n.updated_at")
 	args := append([]any{}, filterArgs...)
-	args = append(args, semantic.ModelID, dimensions)
+	args = append(args, semantic.ActiveModelID(r.Context(), s.db), dimensions)
 	rows, err := s.db.QueryContext(r.Context(), withPrefix+`
 		SELECT n.id, n.title, e.vector
 		FROM notes n
@@ -514,7 +514,7 @@ func (s *Server) hydrateHybridSemanticSnippets(r *http.Request, candidates []sem
 		}
 		var placeholders strings.Builder
 		args := make([]any, 0, end-start+2)
-		args = append(args, semantic.ModelID, dimensions)
+		args = append(args, semantic.ActiveModelID(r.Context(), s.db), dimensions)
 		for index := start; index < end; index++ {
 			if index > start {
 				placeholders.WriteByte(',')

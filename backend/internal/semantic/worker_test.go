@@ -73,7 +73,7 @@ func TestFakeEmbeddingWorkerProcess(t *testing.T) {
 			os.Exit(2)
 		}
 		if os.Getenv("FAKE_WORKER_INVALID_RESPONSE") == "1" {
-			if err := json.NewEncoder(writer).Encode(workerResponse{ModelID: "incompatible", Dimensions: testEmbeddingDimensions}); err != nil {
+			if err := json.NewEncoder(writer).Encode(workerResponse{ModelID: "incompatible", ModelRevision: testModelRevision, Dimensions: testEmbeddingDimensions}); err != nil {
 				fmt.Fprintln(os.Stderr, err)
 				os.Exit(2)
 			}
@@ -83,7 +83,7 @@ func TestFakeEmbeddingWorkerProcess(t *testing.T) {
 			}
 			continue
 		}
-		response := workerResponse{ModelID: ModelID, Dimensions: testEmbeddingDimensions}
+		response := workerResponse{ModelID: ModelID, ModelRevision: testModelRevision, Dimensions: testEmbeddingDimensions}
 		response.Items = make([]workerOutput, 0, len(request.Items))
 		for _, item := range request.Items {
 			vector := make([]float32, testEmbeddingDimensions)

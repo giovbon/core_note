@@ -1,7 +1,9 @@
 use anyhow::{Context, Result, bail};
+use hf_hub::{api::sync::Api, Repo, RepoType};
 use model2vec_rs::model::StaticModel;
 use serde::{Deserialize, Serialize};
 use std::io::{self, BufRead, BufReader, BufWriter, Read, Write};
+use std::path::Path;
 
 const DEFAULT_MODEL_ID: &str = "altomar-br/pititinga-1";
 const MAX_INPUT_BYTES: usize = 2 * 1024 * 1024;
@@ -22,6 +24,7 @@ struct InputItem {
 #[derive(Serialize)]
 struct Response {
     model_id: String,
+    model_revision: String,
     dimensions: usize,
     items: Vec<OutputItem>,
 }
@@ -113,6 +116,7 @@ fn validate_request(request: &Request) -> Result<()> {
 
 struct LoadedModel {
     id: String,
+    revision: String,
     model: StaticModel,
 }
 
@@ -125,16 +129,86 @@ fn configured_model_id(value: Option<String>) -> Result<String> {
     Ok(value.to_string())
 }
 
+fn configured_model_revision(value: Option<String>) -> Result<Option<String>> {
+    let Some(value) = value else {
+        return Ok(None);
+    };
+    let value = value.trim();
+    if value.is_empty() {
+        return Ok(None);
+    }
+    if !is_valid_model_revision(value) {
+        bail!("EMBEDDING_MODEL_REVISION must be a full 40-character hexadecimal commit SHA");
+    }
+    Ok(Some(value.to_ascii_lowercase()))
+}
+
+fn is_valid_model_revision(value: &str) -> bool {
+    value.len() == 40 && value.bytes().all(|byte| byte.is_ascii_hexdigit())
+}
+
 fn load_model() -> Result<LoadedModel> {
     let model_id = configured_model_id(std::env::var("EMBEDDING_MODEL").ok())?;
-    let model = StaticModel::from_pretrained(&model_id, None, None, None)
-        .context("load Model2Vec model from Hugging Face cache or Hub")?
+    let requested_revision = configured_model_revision(std::env::var("EMBEDDING_MODEL_REVISION").ok())?;
+
+    // Local model directories remain supported, but their identity must be
+    // supplied explicitly because there is no Hub commit to resolve.
+    if Path::new(&model_id).is_dir() {
+        let revision = requested_revision.context(
+            "local model directories require EMBEDDING_MODEL_REVISION with a stable 40-character SHA",
+        )?;
+        let model = StaticModel::from_pretrained(&model_id, None, None, None)
+            .context("load local Model2Vec model")?
+            .quantize_int8();
+        if model.dim() == 0 {
+            bail!("loaded model reports zero embedding dimensions");
+        }
+        return Ok(LoadedModel {
+            id: model_id,
+            revision,
+            model,
+        });
+    }
+
+    // Resolve floating refs such as "main" once, then load only from the
+    // immutable snapshot directory named by Hugging Face's resolved commit.
+    // On later starts the Go backend supplies that saved SHA as the revision.
+    let requested = requested_revision.clone().unwrap_or_else(|| "main".to_string());
+    let api = Api::new().context("create Hugging Face Hub client")?;
+    let repo = api.repo(Repo::with_revision(model_id.clone(), RepoType::Model, requested.clone()));
+    let config_path = repo.get("config.json").context("download Model2Vec config.json")?;
+    let tokenizer_path = repo.get("tokenizer.json").context("download Model2Vec tokenizer.json")?;
+    let weights_path = repo.get("model.safetensors").context("download Model2Vec weights")?;
+    let snapshot_dir = config_path.parent().context("config.json has no snapshot directory")?;
+    if tokenizer_path.parent() != Some(snapshot_dir) || weights_path.parent() != Some(snapshot_dir) {
+        bail!("Hugging Face files were not resolved from the same model snapshot");
+    }
+    let revision = snapshot_dir
+        .file_name()
+        .and_then(|value| value.to_str())
+        .context("Hugging Face cache path does not contain a resolved commit SHA")?
+        .to_ascii_lowercase();
+    if !is_valid_model_revision(&revision) {
+        bail!("Hugging Face returned an invalid model revision {revision:?}");
+    }
+    if let Some(expected) = requested_revision {
+        if revision != expected {
+            bail!("Hugging Face resolved revision {revision}, but {expected} was requested");
+        }
+    }
+
+    let local_snapshot = snapshot_dir
+        .to_str()
+        .context("Hugging Face snapshot path is not valid UTF-8")?;
+    let model = StaticModel::from_pretrained(local_snapshot, None, None, None)
+        .context("load Model2Vec model from the pinned Hugging Face snapshot")?
         .quantize_int8();
     if model.dim() == 0 {
         bail!("loaded model reports zero embedding dimensions");
     }
     Ok(LoadedModel {
         id: model_id,
+        revision,
         model,
     })
 }
@@ -181,6 +255,7 @@ fn encode_request(request: Request, model: &mut Option<LoadedModel>) -> Result<R
 
     Ok(Response {
         model_id: loaded.id.clone(),
+        model_revision: loaded.revision.clone(),
         dimensions,
         items,
     })
@@ -256,6 +331,22 @@ mod tests {
             "owner/model"
         );
         assert!(configured_model_id(Some("   ".to_string())).is_err());
+    }
+
+    #[test]
+    fn model_revision_requires_a_full_commit_sha() {
+        let valid = "0123456789abcdef0123456789abcdef01234567";
+        assert!(is_valid_model_revision(valid));
+        assert!(is_valid_model_revision(&valid.to_ascii_uppercase()));
+        assert!(!is_valid_model_revision("main"));
+        assert!(!is_valid_model_revision("1234"));
+        assert!(!is_valid_model_revision("g123456789abcdef0123456789abcdef01234567"));
+        assert_eq!(configured_model_revision(None).unwrap(), None);
+        assert_eq!(
+            configured_model_revision(Some(format!("  {valid}  "))).unwrap(),
+            Some(valid.to_string())
+        );
+        assert!(configured_model_revision(Some("main".to_string())).is_err());
     }
 
     #[test]
