@@ -12,6 +12,7 @@ const maxYouTubeVideoSeconds = 7 * 24 * 60 * 60
 
 var youtubeVideoIDPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{11}$`)
 
+// youtubeVideoProgress stores the latest playback position for one video block in a note.
 type youtubeVideoProgress struct {
 	VideoID         string `json:"videoId"`
 	PositionSeconds int    `json:"positionSeconds"`

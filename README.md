@@ -251,7 +251,7 @@ Use os caminhos efetivos exibidos no log de inicialização: database e blob_dir
 3. **SQLite é a fonte da verdade.** Não há uma cópia integral da base em memória.
 4. **A árvore é carregada sob demanda.** A primeira consulta retorna somente filhos diretos; expandir um item faz outra consulta.
 5. **Autenticação de senha única para acesso remoto.** O listener padrão continua local; endereços não locais exigem `NOTES_AUTH_PASSWORD`. Para acesso pela web, use HTTPS por proxy reverso e mantenha o backend fora da exposição direta.
-6. **Conteúdo rico usa ProseMirror JSON v4.** Notas antigas permanecem em texto simples; a API armazena o documento e mantém uma projeção textual para pesquisa. A interface usa TipTap em notas de texto e CodeMirror em notas de código. O formato de armazenamento das notas de código continua sendo texto simples. Consulte [docs/DOCUMENT-FORMAT.md](docs/DOCUMENT-FORMAT.md) para a especificação e o contrato HTTP.
+6. **Conteúdo rico usa ProseMirror JSON v5.** O schema inclui blocos incorporados do YouTube e marcadores de tempo associados ao vídeo anterior; documentos v1 a v4 continuam compatíveis. A API armazena o documento e mantém uma projeção textual para pesquisa. A interface usa TipTap em notas de texto e CodeMirror em notas de código. O formato de armazenamento das notas de código continua sendo texto simples. Consulte [docs/DOCUMENT-FORMAT.md](docs/DOCUMENT-FORMAT.md) para a especificação e o contrato HTTP.
 
 ## Estrutura
 
