@@ -188,6 +188,8 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /api/notes/{id}", s.getNote)
 	s.mux.HandleFunc("GET /api/notes/{id}/view", s.getNoteView)
 	s.mux.HandleFunc("PUT /api/notes/{id}/view", s.setNoteView)
+	s.mux.HandleFunc("GET /api/notes/{id}/videos/{blockId}/progress", s.getYouTubeVideoProgress)
+	s.mux.HandleFunc("PUT /api/notes/{id}/videos/{blockId}/progress", s.setYouTubeVideoProgress)
 	s.mux.HandleFunc("POST /api/notes", s.createNote)
 	s.mux.HandleFunc("PATCH /api/notes/{id}", s.updateNote)
 	s.mux.HandleFunc("DELETE /api/notes/{id}", s.deleteNote)
@@ -281,14 +283,14 @@ func (s *Server) serveFrontend(w http.ResponseWriter, r *http.Request) {
 }
 
 const contentSecurityPolicy = "default-src 'self'; " +
-	"script-src 'self' 'wasm-unsafe-eval'; " +
+	"script-src 'self' 'wasm-unsafe-eval' https://www.youtube.com https://s.ytimg.com; " +
 	"style-src 'self' 'unsafe-inline'; " +
 	"img-src 'self' data: blob:; " +
 	"font-src 'self' data:; " +
-	"connect-src 'self'; " +
+	"connect-src 'self' https://www.youtube.com https://www.youtube-nocookie.com https://s.ytimg.com; " +
 	"media-src 'self' blob:; " +
 	"worker-src 'self' blob:; " +
-	"frame-src 'self' blob:; " +
+	"frame-src 'self' blob: https://www.youtube-nocookie.com https://www.youtube.com; " +
 	"object-src 'none'; " +
 	"base-uri 'none'; " +
 	"form-action 'self'; " +

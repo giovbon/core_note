@@ -96,11 +96,12 @@ func TestSecurityHeadersIncludeCSPAndConditionalHSTS(t *testing.T) {
 	csp := plain.Header().Get("Content-Security-Policy")
 	for _, directive := range []string{
 		"default-src 'self'",
-		"script-src 'self' 'wasm-unsafe-eval'",
+		"script-src 'self' 'wasm-unsafe-eval' https://www.youtube.com",
 		"style-src 'self' 'unsafe-inline'",
 		"img-src 'self' data: blob:",
 		"object-src 'none'",
 		"base-uri 'none'",
+		"frame-src 'self' blob: https://www.youtube-nocookie.com",
 		"frame-ancestors 'self'",
 	} {
 		if !strings.Contains(csp, directive) {

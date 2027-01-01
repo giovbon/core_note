@@ -51,6 +51,13 @@ export interface CaptureSuggestions {
 
 export type NoteView = "list" | "grid";
 
+export interface YouTubeVideoProgress {
+  videoId: string;
+  positionSeconds: number;
+  durationSeconds: number;
+  updatedAt: string;
+}
+
 export interface TreePage {
   items: TreeItem[];
   total: number;
@@ -60,6 +67,7 @@ export interface TreePage {
 export type ProseMirrorMark =
   | { type: "bold" | "italic" | "strike" | "code" }
   | { type: "internalLink"; attrs: { noteId: string } }
+  | { type: "videoTimestamp"; attrs: { blockId: string; seconds: number } }
   | { type: "link"; attrs: { href: string; target?: string; rel?: string } };
 
 export interface ProseMirrorNode {
@@ -80,8 +88,8 @@ export interface ProseMirrorNode {
     | "hardBreak"
     | "image"
     | "table" | "tableRow" | "tableCell" | "tableHeader"
-    | "inlineMath" | "blockMath";
-  attrs?: { level?: number; start?: number; language?: string | null; attachmentId?: string; alt?: string | null; title?: string | null; latex?: string; checked?: boolean };
+    | "inlineMath" | "blockMath" | "youtubeVideo";
+  attrs?: { level?: number; start?: number; language?: string | null; attachmentId?: string; alt?: string | null; title?: string | null; latex?: string; checked?: boolean; blockId?: string; videoId?: string; seconds?: number };
   content?: ProseMirrorNode[];
   text?: string;
   marks?: ProseMirrorMark[];
@@ -329,6 +337,16 @@ export const api = {
     if (parentId) params.set("parentId", parentId);
     const query = params.toString();
     return requestAll<TreeItem>(`/api/tree${query ? `?${query}` : ""}`);
+  },
+  youtubeProgress(noteId: string, blockId: string, videoId: string): Promise<YouTubeVideoProgress> {
+    const query = new URLSearchParams({ videoId });
+    return request(`/api/notes/${encodeURIComponent(noteId)}/videos/${encodeURIComponent(blockId)}/progress?${query.toString()}`);
+  },
+  updateYouTubeProgress(noteId: string, blockId: string, input: Pick<YouTubeVideoProgress, "videoId" | "positionSeconds" | "durationSeconds">): Promise<YouTubeVideoProgress> {
+    return request(`/api/notes/${encodeURIComponent(noteId)}/videos/${encodeURIComponent(blockId)}/progress`, {
+      method: "PUT",
+      body: JSON.stringify(input),
+    });
   },
   noteView(id: string): Promise<{ view: NoteView }> {
     return request(`/api/notes/${encodeURIComponent(id)}/view`);

@@ -11,6 +11,18 @@ vi.mock("../api", async (importOriginal) => {
     api: {
       ...actual.api,
       suggestNotes: vi.fn(),
+      youtubeProgress: vi.fn().mockResolvedValue({
+        videoId: "dQw4w9WgXcQ",
+        positionSeconds: 0,
+        durationSeconds: 0,
+        updatedAt: "",
+      }),
+      updateYouTubeProgress: vi.fn().mockResolvedValue({
+        videoId: "dQw4w9WgXcQ",
+        positionSeconds: 0,
+        durationSeconds: 0,
+        updatedAt: "",
+      }),
     },
   };
 });
@@ -746,5 +758,95 @@ describe("RichTextEditor task progress", () => {
       const saved = onChange.mock.calls.at(-1)?.[0] as ProseMirrorDocument | undefined;
       expect(saved?.content).toEqual([{ type: "paragraph" }]);
     });
+  });
+});
+
+
+describe("YouTube blocks and timestamp markers", () => {
+  let container: HTMLDivElement | undefined;
+  let dispose: (() => void) | undefined;
+
+  afterEach(() => {
+    dispose?.();
+    dispose = undefined;
+    container?.remove();
+    container = undefined;
+  });
+
+  it("inserts a YouTube video through the slash command", async () => {
+    const onChange = vi.fn();
+    container = document.createElement("div");
+    document.body.appendChild(container);
+    dispose = render(() => (
+      <RichTextEditor
+        noteId="youtube-insert-note"
+        document={{ type: "doc", content: [{ type: "paragraph" }] }}
+        text=""
+        onChange={onChange}
+        onOpenNote={() => {}}
+      />
+    ), container);
+
+    await vi.waitFor(() => expect(container!.querySelector(".tiptap-content")).not.toBeNull());
+    const editorDom = container!.querySelector(".tiptap-content") as HTMLElement & {
+      editor: {
+        commands: { focus: () => void; insertContent: (content: string) => void };
+        state: { doc: { toJSON: () => ProseMirrorDocument } };
+      };
+    };
+    editorDom.editor.commands.focus();
+    editorDom.editor.commands.insertContent("/youtube");
+
+    await vi.waitFor(() => {
+      expect([...container!.querySelectorAll(".suggestion-item")].some(button => button.textContent?.includes("Vídeo do YouTube"))).toBe(true);
+    });
+    [...container!.querySelectorAll<HTMLButtonElement>(".suggestion-item")]
+      .find(button => button.textContent?.includes("Vídeo do YouTube"))?.click();
+
+    await vi.waitFor(() => expect(container!.querySelector("#youtube-video-url")).not.toBeNull());
+    const input = container!.querySelector<HTMLInputElement>("#youtube-video-url")!;
+    input.value = "https://youtu.be/dQw4w9WgXcQ?t=186";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    [...container!.querySelectorAll<HTMLButtonElement>("button")]
+      .find(button => button.textContent?.includes("Inserir vídeo"))?.click();
+
+    await vi.waitFor(() => {
+      const saved = editorDom.editor.state.doc.toJSON();
+      expect(saved.content.some(node => node.type === "youtubeVideo" && node.attrs?.videoId === "dQw4w9WgXcQ")).toBe(true);
+    });
+  });
+
+  it("turns timestamps after a video into links targeting that block", async () => {
+    const blockId = "0123456789abcdef0123456789abcdef";
+    container = document.createElement("div");
+    document.body.appendChild(container);
+    dispose = render(() => (
+      <RichTextEditor
+        noteId="youtube-timestamp-note"
+        document={{
+          type: "doc",
+          content: [
+            { type: "youtubeVideo", attrs: { blockId, videoId: "dQw4w9WgXcQ" } },
+            { type: "paragraph", content: [{ type: "text", text: "Goroutines começam aqui [3:06]." }] },
+          ],
+        }}
+        text=""
+        onChange={() => {}}
+        onOpenNote={() => {}}
+      />
+    ), container);
+
+    await vi.waitFor(() => expect(container!.querySelector(".video-timestamp-link")).not.toBeNull());
+    const timestamp = container!.querySelector<HTMLAnchorElement>(".video-timestamp-link")!;
+    expect(timestamp.textContent).toBe("[3:06]");
+    expect(timestamp.dataset.videoBlockId).toBe(blockId);
+    expect(timestamp.dataset.videoSeconds).toBe("186");
+
+    const playerBlock = container!.querySelector<HTMLElement>('[data-video-block-id="' + blockId + '"]')!;
+    const seek = vi.fn();
+    playerBlock.addEventListener("core:youtube-seek", seek);
+    timestamp.click();
+    expect(seek).toHaveBeenCalledOnce();
+    expect((seek.mock.calls[0][0] as CustomEvent).detail.seconds).toBe(186);
   });
 });

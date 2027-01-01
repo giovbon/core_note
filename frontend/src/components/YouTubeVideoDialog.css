@@ -1,0 +1,61 @@
+.youtube-video-dialog { --dialog-width: 540px; }
+.youtube-video-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-5);
+}
+.youtube-video-header {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  margin-bottom: var(--space-2);
+}
+.youtube-video-symbol {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 42px;
+  height: 42px;
+  border: 1px solid var(--accent-border);
+  border-radius: 11px;
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+.youtube-video-heading { flex: 1; min-width: 0; }
+.youtube-video-label {
+  color: var(--text-soft);
+  font-size: 12px;
+  font-weight: 600;
+}
+.youtube-video-url {
+  width: 100%;
+  min-height: 42px;
+  padding: 10px 12px;
+  outline: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  color: var(--text);
+  background: var(--bg-elevated);
+  font: 13px/1.5 var(--font-sans);
+}
+.youtube-video-url:focus { border-color: var(--accent-border); }
+.youtube-video-hint {
+  margin: 0;
+  color: var(--muted-2);
+  font-size: 11px;
+  line-height: 1.5;
+}
+.youtube-video-hint-error { color: var(--danger); }
+.youtube-video-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--border);
+}
+@media (max-width: 640px) {
+  .youtube-video-dialog { --dialog-width: calc(100vw - 24px); }
+  .youtube-video-panel { padding: var(--space-4); }
+}

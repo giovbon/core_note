@@ -12,6 +12,8 @@ import { api, type NoteSuggestion, type ProseMirrorDocument } from "../api";
 import { findMarkerOccurrence, type TaskRevealTarget } from "../taskMarkers";
 import { Icon, type IconName } from "./Icons";
 import MathFormulaDialog, { type MathFormulaMode } from "./MathFormulaDialog";
+import YouTubeVideoDialog from "./YouTubeVideoDialog";
+import { createYouTubeVideoExtensions } from "../youtubeVideo";
 
 interface Props {
   noteId: string;
@@ -460,6 +462,7 @@ const persistedNodeAttrs: Record<string, readonly string[]> = {
   inlineMath: ["latex"],
   blockMath: ["latex"],
   taskItem: ["checked"],
+  youtubeVideo: ["blockId", "videoId"],
 };
 
 function toPersistedDocument(document: ProseMirrorDocument): ProseMirrorDocument {
@@ -488,6 +491,9 @@ function toPersistedDocument(document: ProseMirrorDocument): ProseMirrorDocument
       if (mark.type === "internalLink") {
         return { type: "internalLink", attrs: { noteId: mark.attrs?.noteId } };
       }
+      if (mark.type === "videoTimestamp") {
+        return { type: "videoTimestamp", attrs: { blockId: mark.attrs?.blockId, seconds: mark.attrs?.seconds } };
+      }
       return { type: mark.type };
     });
     return result;
@@ -508,6 +514,7 @@ export default function RichTextEditor(props: Props) {
   const [editorFocused, setEditorFocused] = createSignal(false);
   const [viewportTick, setViewportTick] = createSignal(0);
   const [formulaDialog, setFormulaDialog] = createSignal<{ mode: MathFormulaMode; latex: string; position?: number } | null>(null);
+  const [youtubeDialog, setYouTubeDialog] = createSignal(false);
 
   const [suggestOpen, setSuggestOpen] = createSignal(false);
   const [suggestMode, setSuggestMode] = createSignal<SuggestMode>("trigger");
@@ -621,6 +628,7 @@ export default function RichTextEditor(props: Props) {
     { id: "progress", title: "Progresso das tarefas", description: "Barra de progresso das tarefas desta nota", kind: "progresso", icon: "progress" },
     { id: "math", title: "Fórmula em linha", description: "Inserir expressão no parágrafo", kind: "LaTeX", glyph: "∑" },
     { id: "equation", title: "Equação em bloco", description: "Inserir fórmula destacada", kind: "LaTeX", glyph: "∑" },
+    { id: "youtube", title: "Vídeo do YouTube", description: "Incorporar vídeo com progresso salvo e marcadores de tempo", kind: "vídeo", glyph: "▶" },
   ];
 
   function slashCommands() {
@@ -671,6 +679,7 @@ export default function RichTextEditor(props: Props) {
     instance.view.dispatch(instance.state.tr.delete(from, to));
     instance.commands.focus();
     if (command.id === "image") chooseInlineImage();
+    else if (command.id === "youtube") setYouTubeDialog(true);
     else if (command.id === "tasks") {
       instance.chain().focus().insertContent({
         type: "taskList",
@@ -820,6 +829,21 @@ export default function RichTextEditor(props: Props) {
   }
   function chooseInlineImage() { imageInput?.click(); }
 
+  function createVideoBlockId() {
+    const bytes = new Uint8Array(16);
+    window.crypto.getRandomValues(bytes);
+    return Array.from(bytes, (value) => value.toString(16).padStart(2, "0")).join("");
+  }
+
+  function insertYouTubeVideo(videoId: string) {
+    const instance = editor();
+    if (!instance) return;
+    instance.chain().focus().insertContent({
+      type: "youtubeVideo",
+      attrs: { blockId: createVideoBlockId(), videoId },
+    }).run();
+  }
+
   onSettled(() => {
     if (!editorElement) return;
     const instance = new Editor({
@@ -830,6 +854,7 @@ export default function RichTextEditor(props: Props) {
         TaskList,
         TaskItem,
         TaskProgress,
+        ...createYouTubeVideoExtensions(() => props.noteId, (message) => props.onError?.(message)),
         Mathematics.configure({
           inlineOptions: { onClick: (node, pos) => openMathDialog("inline", String(node.attrs.latex ?? ""), pos) },
           blockOptions: { onClick: (node, pos) => openMathDialog("block", String(node.attrs.latex ?? ""), pos) },
@@ -928,6 +953,21 @@ export default function RichTextEditor(props: Props) {
         },
         handleClick: (_view, _pos, event) => {
           if (!(event.target instanceof Element)) return false;
+          const timestamp = event.target.closest("[data-video-block-id][data-video-seconds]");
+          if (timestamp) {
+            event.preventDefault();
+            const blockId = timestamp.getAttribute("data-video-block-id") ?? "";
+            const seconds = Number(timestamp.getAttribute("data-video-seconds"));
+            const videoNode = Array.from(editorElement?.querySelectorAll<HTMLElement>('[data-type="youtubeVideo"][data-video-block-id]') ?? [])
+              .find((element) => element.dataset.videoBlockId === blockId);
+            if (videoNode && Number.isFinite(seconds) && seconds >= 0) {
+              videoNode.dispatchEvent(new CustomEvent("core:youtube-seek", {
+                bubbles: true,
+                detail: { seconds },
+              }));
+            }
+            return true;
+          }
           const id = event.target.closest("[data-note-id]")?.getAttribute("data-note-id");
           if (!id) return false;
           event.preventDefault();
@@ -1125,6 +1165,15 @@ export default function RichTextEditor(props: Props) {
         </div>
       </Show>
       <div class="rich-editor-surface" ref={editorElement} />
+      <Show when={youtubeDialog()}>
+        <YouTubeVideoDialog
+          onClose={() => setYouTubeDialog(false)}
+          onInsert={(videoId) => {
+            setYouTubeDialog(false);
+            insertYouTubeVideo(videoId);
+          }}
+        />
+      </Show>
       <Show when={formulaDialog()}>{pending =>
         <MathFormulaDialog
           mode={pending().mode}
