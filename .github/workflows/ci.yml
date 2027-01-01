@@ -102,7 +102,7 @@ jobs:
         working-directory: backend
         env:
           NOTES_EMBEDDING_WORKER: ${{ github.workspace }}/embedding-worker/target/release/notes-embeddings
-        run: go test -race -v -run '^(TestNoteRecommendationsSemanticQuality|TestFloat16RealModelRankingFidelity)$' -count=1 ./internal/httpapi
+        run: go test -race -v -run '^TestNoteRecommendationsSemanticQuality$' -count=1 ./internal/httpapi
 
   performance:
     name: SQLite performance baseline
@@ -124,7 +124,7 @@ jobs:
         run: go test -run '^$' -bench '^BenchmarkHybridSearchCandidates$' -benchmem -benchtime=1x ./internal/httpapi
       - name: Run normalized vector scoring benchmark
         working-directory: backend
-        run: go test -run '^$' -bench '^BenchmarkSemanticVectorScoring' -benchmem -benchtime=2s ./internal/semantic
+        run: go test -run '^$' -bench '^BenchmarkSemanticVectorScoring$' -benchmem -benchtime=2s ./internal/semantic
 
   frontend:
     name: SolidJS typecheck and build

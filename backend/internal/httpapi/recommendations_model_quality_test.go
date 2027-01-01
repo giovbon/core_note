@@ -82,6 +82,8 @@ func TestNoteRecommendationsSemanticQuality(t *testing.T) {
 		[]string{hvac.ID, hvacMaintenance.ID, hvacDiagnosis.ID},
 		db, embeddings.ID, []Note{hvac, hvacMaintenance, hvacDiagnosis, quantization},
 	)
+
+	assertFloat16RealModelRankingFidelity(t, handler.server.indexer)
 }
 
 func waitForModelEmbeddings(t *testing.T, db *sql.DB, indexer *semantic.Indexer, expected int) {

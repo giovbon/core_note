@@ -3,14 +3,10 @@ package httpapi
 import (
 	"context"
 	"math"
-	"os"
-	"path/filepath"
 	"sort"
 	"strings"
 	"testing"
-	"time"
 
-	"example.com/notes-core/backend/internal/database"
 	"example.com/notes-core/backend/internal/semantic"
 )
 
@@ -19,35 +15,14 @@ type fp16RankingEntry struct {
 	score float64
 }
 
-// TestFloat16RealModelRankingFidelity compares compact and float32 scoring
+// assertFloat16RealModelRankingFidelity compares compact and float32 scoring
 // using vectors produced by the actual configured Model2Vec worker. It does
 // not write either format to note_embeddings or change production search.
-func TestFloat16RealModelRankingFidelity(t *testing.T) {
-	workerPath := strings.TrimSpace(os.Getenv("NOTES_EMBEDDING_WORKER"))
-	if workerPath == "" {
-		t.Skip("set NOTES_EMBEDDING_WORKER to run the real-model FP16 test")
-	}
-	if _, err := os.Stat(workerPath); err != nil {
-		t.Fatalf("semantic worker %q is not available: %v", workerPath, err)
-	}
-
-	db, err := database.Open(filepath.Join(t.TempDir(), "fp16-quality.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-
-	indexer := semantic.NewIndexer(db, workerPath)
+func assertFloat16RealModelRankingFidelity(t *testing.T, indexer *semantic.Indexer) {
+	t.Helper()
 	if indexer == nil {
-		t.Fatal("semantic indexer was not created")
+		t.Fatal("real-model FP16 evaluation requires the semantic worker")
 	}
-	defer func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-		if err := indexer.Close(ctx); err != nil {
-			t.Errorf("close semantic worker: %v", err)
-		}
-	}()
 
 	type topic struct {
 		name    string
@@ -169,8 +144,9 @@ func TestFloat16RealModelRankingFidelity(t *testing.T) {
 	if err != nil {
 		t.Fatalf("embed real-model queries: %v", err)
 	}
-	if len(queryVectors) != len(queries) {
-		t.Fatalf("query vector count = %d, want %d", len(queryVectors), len(queries))
+	if len(documentVectors) != len(documents) || len(queryVectors) != len(queries) {
+		t.Fatalf("real-model output counts: documents=%d/%d queries=%d/%d",
+			len(documentVectors), len(documents), len(queryVectors), len(queries))
 	}
 
 	normalizedDocuments := make([][]float32, len(documentVectors))
@@ -202,7 +178,6 @@ func TestFloat16RealModelRankingFidelity(t *testing.T) {
 		if !ok {
 			t.Fatalf("normalize query vector %d", queryIndex)
 		}
-
 		float32Ranking := make([]fp16RankingEntry, len(documents))
 		float16Ranking := make([]fp16RankingEntry, len(documents))
 		for documentIndex, vector := range normalizedDocuments {
@@ -299,4 +274,3 @@ func fp16TopKOverlap(left, right []fp16RankingEntry, limit int) int {
 	}
 	return matches
 }
-
