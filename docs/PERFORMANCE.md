@@ -101,14 +101,21 @@ Latências sequenciais em milissegundos (p50 / p95):
 | 50.000 | 63,91 / 71,60 | 343,79 / 369,08 | 0,30 / 0,41 | 87,62 / 89,42 | 98,43 / 109,16 | 0,88 / 1,47 | 71,14 / 72,57 | 0,64 / 0,75 |
 | 100.000 | 127,53 / 133,89 | 702,67 / 725,80 | 0,31 / 0,40 | 176,13 / 191,30 | 193,74 / 210,44 | 0,92 / 1,30 | 140,97 / 142,08 | 0,63 / 0,74 |
 
-O RSS do processo permaneceu praticamente constante (cerca de 16–19 MiB ocioso e 29–31 MiB de pico) de 1.000 a 100.000 notas, e a leitura de uma nota, criação e exclusão ficaram estáveis. O consumo em disco cresceu de forma linear (cerca de 1,6 KiB por nota nesse fixture). Portanto, o banco grande não infla a memória residente do processo: o limite para muitas notas aparece em operações que percorrem a coleção:
+O RSS do processo permaneceu praticamente constante (cerca de 16–19 MiB ocioso e 29–31 MiB de pico) de 1.000 a 100.000 notas, e a leitura de uma nota, criação e exclusão ficaram estáveis. O consumo em disco cresceu de forma linear (cerca de 1,6 KiB por nota nesse fixture).
 
-- **Edição de nota** cresce com o total de notas: o gatilho `notes_fts_update` apaga a linha antiga buscando por `note_id`, que é uma coluna `UNINDEXED` do FTS5; com 100.000 notas a edição chegou a cerca de 141 ms.
-- **Sugestão de títulos** usa `LOWER(title) LIKE '%...%'`, que varre a tabela de notas; passou de 2,4 ms para 194 ms.
-- **Busca FTS ampla** e **árvore com muitos irmãos** também cresceram linearmente com o tamanho da coleção/resultado. O formato plano do fixture exagera o custo da árvore; uma hierarquia com conjuntos de irmãos menores reduz essa parcela, mas não altera o custo global de edição, sugestão e busca.
-- Na carga mista com 8 concorrentes, as duas conexões SQLite ficam saturadas e o throughput caiu de cerca de 962 req/s para 11 req/s; a p95 inclui a fila de espera do pool.
+**Atenção: esta tabela é uma referência histórica de 31/12/2026, anterior às correções de indexação das migrações 028 e 029 e à otimização do autosave descrita abaixo.** Seus tempos de edição e sugestão não representam o caminho atual do código e devem ser medidos novamente antes de orientar decisões de desempenho.
 
-Esses resultados não são limites rígidos nem representam o frontend. O próximo passo para escala maior é remover os gargalos lineares (principalmente a exclusão do FTS por `note_id`, a sugestão por `LIKE` e, se a busca semântica for usada com dezenas de milhares de notas, o escaneamento de todos os embeddings), antes de tratar a árvore como gargalo principal.
+Desde então, a manutenção do FTS foi alterada:
+
+- **Exclusão da linha FTS:** a migração `028_fts_rowid_keys.sql` criou `note_fts_keys`, com `note_id` único e um `fts_rowid` estável. O gatilho `notes_fts_update` localiza esse rowid pela chave única e apaga `notes_fts` por `rowid`; não procura mais pela coluna `note_id UNINDEXED` dentro do FTS5.
+- **Sugestões de títulos:** a migração `029_title_suggestions_trigram.sql` criou `note_title_fts` com tokenizer trigram para buscas por trecho. A consulta antiga com `LOWER(title) LIKE '%...%'` não descreve mais esse caminho.
+- **Autosave de notas:** o backend agora calcula a projeção textual de notas estruturadas e a inclui na mesma instrução `UPDATE` que altera título/conteúdo/tipo. Isso evita uma segunda atualização de `notes` que acionava o gatilho FTS outra vez. Para notas `text` e `code`, o FTS usa diretamente `content`; `search_content` fica nulo, sem duplicar o corpo. Edição apenas do título continua lendo somente `updated_at`, sem carregar o conteúdo inteiro da nota.
+
+A melhoria do autosave reduz uma reconstrução redundante do FTS por edição; ainda não há uma medição antes/depois feita no mesmo equipamento para quantificar o ganho. Reexecute `make bench-scale` no mesmo computador, com a mesma configuração e tamanhos, para obter uma comparação válida. O cenário `write_update` mede o endpoint real de edição, incluindo transação, trigger e resposta HTTP.
+
+A busca FTS ampla, a árvore com muitos irmãos e o escaneamento de todos os embeddings na busca semântica ainda merecem medições próprias. O formato plano do fixture exagera o custo da árvore; uma hierarquia com conjuntos de irmãos menores reduz essa parcela. A carga mista histórica com 8 concorrentes também mostrou saturação do pool de duas conexões, mas deve ser repetida no código atual: sua p95 inclui a fila de espera e o resultado depende do equipamento e da distribuição da carga.
+
+Esses resultados não são limites rígidos nem representam o frontend. Use os números históricos apenas como contexto; compare medições atuais feitas no mesmo equipamento e com a mesma versão do código.
 
 ### Busca híbrida e sugestões de captura
 
