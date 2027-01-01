@@ -127,3 +127,45 @@ func TestMarkdownExportKeepsCapturedFrontmatterAtDocumentStart(t *testing.T) {
 		t.Fatalf("frontmatter block was not converted into metadata and content:\n%s", markdown)
 	}
 }
+
+func TestMarkdownExportPreservesYouTubeVideoLinkAndTimestampText(t *testing.T) {
+	document := map[string]any{
+		"type": "doc",
+		"content": []any{
+			map[string]any{
+				"type": "youtubeVideo",
+				"attrs": map[string]any{
+					"blockId": "0123456789abcdef0123456789abcdef",
+					"videoId": "dQw4w9WgXcQ",
+				},
+			},
+			map[string]any{
+				"type": "paragraph",
+				"content": []any{
+					map[string]any{
+						"type": "text",
+						"text": "Goroutines começam aqui [3:06].",
+						"marks": []any{
+							map[string]any{
+								"type": "videoTimestamp",
+								"attrs": map[string]any{
+									"blockId": "0123456789abcdef0123456789abcdef",
+									"seconds": float64(186),
+								},
+							},
+						},
+					},
+				},
+			},
+		},
+	}
+	markdown := markdownNode(document, nil)
+	for _, expected := range []string{
+		"[Vídeo do YouTube](<https://www.youtube.com/watch?v=dQw4w9WgXcQ>)",
+		"Goroutines começam aqui [3:06].",
+	} {
+		if !strings.Contains(markdown, expected) {
+			t.Errorf("Markdown export missing %q:\n%s", expected, markdown)
+		}
+	}
+}

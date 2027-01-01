@@ -145,7 +145,7 @@ Defina a variável no ambiente do serviço (por exemplo, em um arquivo de ambien
 - Pesquisa textual FTS5 por título e conteúdo, combinável com filtros por operador: `title:termo`, `label:nome=valor` (ou `label:nome` para presença; inclui tags herdadas), `local-label:nome=valor` (somente tags da própria nota), `parent:<id>` (filhos diretos), `in:<id>` (nota e descendentes) e valores entre aspas (`title:"termo exato"`). Documentos ricos mantêm uma projeção textual para indexação.
 - Editor rico para notas de texto com parágrafos, títulos, negrito, itálico, tachado, imagens inline (botão, colagem ou arrastar e soltar), código em linha/bloco, listas, citações e linha horizontal; a barra de formatação é inline e aparece só com texto selecionado; autossalvamento e controle de conflito preservados.
 - Editor de código com numeração de linhas, destaque de sintaxe para JavaScript, TypeScript, Python, Go, JSON, HTML, CSS, SQL e YAML, além de seleção manual de linguagem; conteúdo continua em texto simples e ocupa toda a área disponível do editor.
-- Schema de documento ProseMirror v4 validado no backend, com armazenamento separado e compatibilidade de leitura com versões anteriores e notas de texto existentes.
+- Schema de documento ProseMirror v5 validado no backend, com blocos de vídeo do YouTube, timestamps clicáveis e progresso de reprodução persistido separadamente; documentos das versões anteriores continuam compatíveis.
 - Paginação com limites explícitos nas listagens, metadados nos cabeçalhos e consumo paginado pelo frontend.
 - Limites de tamanho para requisições e conteúdo de notas, erros JSON padronizados com ID de requisição e logs estruturados.
 - SQLite em WAL, migrations versionadas e arquivos do frontend embutidos no binário.

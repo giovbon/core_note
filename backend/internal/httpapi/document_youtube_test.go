@@ -47,7 +47,7 @@ func TestValidateAndProjectDocumentRejectsInvalidYouTubeBlocksAndTimestamps(t *t
 	}
 }
 
-func TestYouTubeVideoDocumentPersistsThroughNotesAPI(t *testing.T) {
+// Video blocks live in the document; their watch position is persisted separately.\nfunc TestYouTubeVideoDocumentPersistsThroughNotesAPI(t *testing.T) {
 	db, err := database.Open(filepath.Join(t.TempDir(), "youtube-document.db"))
 	if err != nil {
 		t.Fatalf("open database: %v", err)

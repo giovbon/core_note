@@ -5,8 +5,8 @@
 Representa a nota propriamente dita: identidade, título, tipo, MIME, conteúdo, documento opcional e timestamps. A exclusão é lógica: a nota e todas as suas subnotas recebem `is_deleted = 1` e `deleted_at`, permanecendo no Limbo com branches, atributos, visualizações e anexos intactos para restauração. Após o período configurado em `limbo_retention_days` (padrão 7 dias), as linhas expiradas são removidas fisicamente em cascata, limpando também blobs sem outras referências.
 
 - `content`: texto simples de notas legadas ou projeção textual do documento rico para pesquisa.
-- `document_json`: JSON ProseMirror v4 para notas ricas; permanece `NULL` em notas de texto simples.
-- `document_version`: versão do schema do documento, atualmente 4 (documentos antigos podem continuar nas versões 1, 2 e 3).
+- `document_json`: JSON ProseMirror v5 para notas ricas; permanece `NULL` em notas de texto simples.
+- `document_version`: versão do schema do documento, atualmente 5 (documentos antigos nas versões 1 a 4 continuam válidos).
 
 A migration de documentos é aditiva. Notas já existentes permanecem com seu texto original e `document_json = NULL`; nenhuma conversão automática é executada.
 
@@ -53,6 +53,12 @@ A migration `003_attachment_blobs.sql` só acrescenta as tabelas e índices; nã
 O backup completo inclui um snapshot SQLite independente, criado por VACUUM INTO, e todos os blobs referenciados, com manifesto de SHA-256 e tamanho. O endpoint mantém o bloqueio usado por uploads e remoções de anexos durante a captura e cópia dos blobs, evitando misturar referências de uma operação com arquivos de outra.
 
 A exportação portátil é um ZIP com `manifest.json`, um arquivo Markdown para cada nota ativa em `notes/note-000001.md` (nomes sequenciais, sem refletir a hierarquia) e os blobs referenciados em `blobs/<prefixo>/<sha256>`. O manifesto identifica o formato `notes-core-export`, versão 1, e registra caminho, tamanho e SHA-256 dos arquivos. O conversor preserva o conteúdo textual compatível, links internos e externos, tabelas, listas e links para anexos; não é um snapshot completo do modelo de dados e não transporta a hierarquia, as tags ou os registros do Limbo como entidades separadas. O backup completo, por outro lado, inclui `database.sqlite` e os blobs, permitindo restauração fiel. Ainda não existe importador automático da exportação Markdown.
+
+## note_video_progress
+
+Armazena a posição assistida dos blocos nativos do YouTube, separada do conteúdo da nota. A chave primária combina `note_id` e `block_id`, permitindo vários vídeos independentes na mesma nota. `video_id` identifica o vídeo atualmente associado ao bloco; posição, duração e `updated_at` são atualizados pelo player. A chave estrangeira remove o progresso em cascata quando a nota é excluída permanentemente.
+
+A reprodução salva a posição periodicamente e ao pausar/terminar. Cliques em timestamps como `[3:06]` fazem uma busca temporária; o último ponto assistido é preservado e pode ser retomado pelo controle do player. Esse estado não altera `notes.document_json`, o autosave, o FTS5 ou os backlinks. O backup completo inclui a tabela; a exportação Markdown portátil mantém somente a representação de conteúdo suportada pelo exportador.
 
 ## notes_fts
 

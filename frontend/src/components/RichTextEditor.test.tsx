@@ -810,9 +810,13 @@ describe("YouTube blocks and timestamp markers", () => {
     [...container!.querySelectorAll<HTMLButtonElement>("button")]
       .find(button => button.textContent?.includes("Inserir vídeo"))?.click();
 
+    await vi.waitFor(() => expect(container!.querySelector("#youtube-video-url")).toBeNull());
     await vi.waitFor(() => {
       const saved = editorDom.editor.state.doc.toJSON();
-      expect(saved.content.some(node => node.type === "youtubeVideo" && node.attrs?.videoId === "dQw4w9WgXcQ")).toBe(true);
+      expect(
+        saved.content.some(node => node.type === "youtubeVideo" && node.attrs?.videoId === "dQw4w9WgXcQ"),
+        JSON.stringify(saved),
+      ).toBe(true);
     });
   });
 

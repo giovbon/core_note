@@ -29,6 +29,12 @@
 - [x] Links internos e backlinks, com criação de nota a partir de `[[título]]` inexistente e lista de links de saída no painel de detalhes.
 - [x] Renderização de conteúdo pelo schema, com colagem em texto simples e sem importação de HTML por arraste.
 
+## Extensão v5 — Vídeos de estudo
+
+- [x] Blocos do YouTube no editor rico, com progresso independente persistido no SQLite.
+- [x] Timestamps `[3:06]` clicáveis associados ao vídeo anterior, sem sobrescrever o último ponto salvo.
+- [x] Exportação Markdown preserva o endereço original do vídeo.
+
 ## Marco 3 — Recursos de conhecimento
 
 - [x] Herança de atributos calculada pelos ancestrais ativos, deduplicada em DAGs e coberta por testes.

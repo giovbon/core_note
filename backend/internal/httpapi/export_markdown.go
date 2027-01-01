@@ -108,6 +108,12 @@ func markdownNodeWithContext(node map[string]any, attachments []portableAttachme
 		return markdownInlineNode(node, attachments, notePaths)
 	case "doc":
 		return markdownBlockChildren(node, attachments, notePaths)
+	case "youtubeVideo":
+		videoID, _ := attrs["videoId"].(string)
+		if !youtubeVideoIDPattern.MatchString(videoID) {
+			return ""
+		}
+		return fmt.Sprintf("[Vídeo do YouTube](<https://www.youtube.com/watch?v=%s>)\n\n", videoID)
 	case "paragraph":
 		return markdownInlineChildren(node["content"], attachments, notePaths) + "\n\n"
 	case "heading":

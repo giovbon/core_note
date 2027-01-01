@@ -12,6 +12,7 @@ Construir uma aplicação de conhecimento pessoal acessível pelo navegador, com
 - `note_attachments`: referências de anexos posicionadas na árvore sob notas ou na raiz.
 - `blobs`: metadados de conteúdo imutável endereçado por SHA-256; os bytes ficam no diretório de blobs.
 - `notes_fts`: índice derivado para pesquisa, mantido por triggers SQLite.
+- `note_video_progress`: progresso de reprodução dos blocos de vídeo, isolado do documento e do autosave.
 - Exportações e backups são empacotados em ZIP; o backup inclui snapshot SQLite independente e os blobs, enquanto a exportação portátil gera um arquivo Markdown por nota ativa e inclui somente os blobs referenciados por essas notas.
 
 SQLite é a fonte de verdade para notas, relações e referências de anexos. Os bytes dos anexos ficam em arquivos endereçados por SHA-256, fora do banco; o diretório de blobs deve acompanhar o arquivo SQLite em backups. A árvore não é carregada inteira em RAM nem renderizada integralmente no DOM: cada conjunto de irmãos é buscado em páginas de 200 itens, filhos são consultados somente ao expandir um ramo e a interface achata apenas os ramos expandidos. A lista usa janela de altura fixa (32 px por linha) com dez linhas de margem antes/depois da área visível; páginas adicionais são solicitadas quando o fim de um conjunto de irmãos se aproxima da janela de rolagem.
@@ -28,7 +29,11 @@ Os números do baseline são dependentes da máquina e não devem ser tratados c
 
 Notas simples mantêm o texto original em `notes.content`. Notas ricas armazenam o JSON ProseMirror em `notes.document_json`, identificado por `notes.document_version`. A coluna `content` recebe somente uma projeção textual para manter a pesquisa FTS5 e compatibilidade com clientes antigos.
 
-A versão atual do schema de documento é **v4**. Ela mantém a compatibilidade de leitura com documentos v1, v2 e v3 e inclui listas de tarefas, tabelas e fórmulas matemáticas. A validação acontece na API antes da persistência. A especificação está em [DOCUMENT-FORMAT.md](DOCUMENT-FORMAT.md).
+A versão atual do schema de documento é **v5**. Ela mantém a compatibilidade de leitura com documentos v1 a v4 e inclui listas de tarefas, tabelas, fórmulas matemáticas e blocos do YouTube com timestamps associados ao vídeo anterior. A validação acontece na API antes da persistência. A especificação está em [DOCUMENT-FORMAT.md](DOCUMENT-FORMAT.md).
+
+## Vídeos incorporados
+
+O editor de texto insere blocos do YouTube pelo comando `/youtube`. O ID do vídeo e o ID estável do bloco pertencem ao JSON da nota; a posição de reprodução pertence à tabela `note_video_progress`. Essa separação evita disparar autosave e atualizações do índice de pesquisa durante a reprodução. Timestamps escritos como `[3:06]` após um bloco tornam-se links que procuram o vídeo naquele ponto, preservando o último ponto salvo para retomada.
 
 ## Indexação semântica
 
