@@ -29,9 +29,9 @@ const emptyCollection = (): LimboCollection => ({
 function noteIcon(type: string): IconName {
   switch (type) {
     case "code": return "code";
-    case "drawing": return "image";
+    case "drawing": return "drawing";
     case "spreadsheet": return "table";
-    case "mindmap": return "link";
+    case "mindmap": return "mindmap";
     default: return "file-text";
   }
 }
@@ -273,7 +273,7 @@ export default function LimboPanel(props: {
                     title={`${entry.node.title} — excluída em ${formatDeletedAt(entry.node.deletedAt)}`}
                     onClick={() => toggleBranch(entry.node)}
                   >
-                    <span class="tree-icon"><Icon name={noteIcon(entry.node.type)} size={14} /></span>
+                    <span class="tree-icon"><Icon name={noteIcon(entry.node.type)} size={14} class={`note-type-${entry.node.type}`} /></span>
                     <span class="tree-title">{entry.node.title || "Sem título"}</span>
                   </button>
                   <div class="tree-reorder limbo-actions" aria-label="Ações da nota no Limbo">

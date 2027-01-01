@@ -182,6 +182,70 @@ kbd {
 }
 .tree-root-target:hover .tree-root-drop-hint { opacity: 1; }
 
+.tree-isolation-banner {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0 10px 4px;
+  padding: 2px 4px 7px;
+  border-bottom: 1px solid var(--border);
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.tree-isolation-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+.tree-isolation-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.tree-isolation-label .icon { color: var(--accent); opacity: 0.85; }
+.tree-isolation-title {
+  overflow: hidden;
+  color: var(--text-soft);
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0;
+  text-overflow: ellipsis;
+  text-transform: none;
+  white-space: nowrap;
+}
+.tree-isolation-exit {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex: none;
+  padding: 2px 3px;
+  border: 0;
+  border-radius: 4px;
+  color: var(--muted);
+  background: transparent;
+  font: inherit;
+  font-size: 10.5px;
+  font-weight: 500;
+  letter-spacing: 0;
+  text-transform: none;
+  cursor: pointer;
+  transition:
+    background var(--duration-fast) var(--ease-standard),
+    color var(--duration-fast) var(--ease-standard);
+}
+.tree-isolation-exit:hover,
+.tree-isolation-exit:focus-visible {
+  color: var(--text);
+  background: var(--panel-2);
+}
 .tree-viewport {
   flex: 1;
   min-height: 0;
@@ -189,6 +253,9 @@ kbd {
   overflow-y: auto;
   overflow-x: hidden;
   overscroll-behavior: contain;
+}
+.tree-viewport.isolated {
+  box-shadow: inset 2px 0 0 var(--accent-border);
 }
 .tree-window-spacer { display: block; width: 1px; pointer-events: none; }
 .tree-root, .tree-children { margin: 0; padding: 0; list-style: none; }
@@ -288,6 +355,30 @@ kbd {
 .tree-icon { display: grid; place-items: center; flex: 0 0 16px; color: var(--muted); }
 .tree-row.selected .tree-icon { color: var(--accent); }
 .tree-icon.attachment-icon { color: var(--muted-2); }
+.tree-icon .icon-file-text,
+.child-note-icon .icon-file-text { color: var(--note-text); }
+.tree-icon .icon-code,
+.child-note-icon .icon-code { color: var(--note-code); }
+.tree-icon .icon-table,
+.child-note-icon .icon-table { color: var(--note-spreadsheet); }
+.tree-icon .icon-image,
+.child-note-icon .icon-image,
+.file-note-icon .icon-image { color: var(--note-image); }
+.tree-icon .note-type-drawing,
+.child-note-icon .note-type-drawing { color: var(--note-drawing); }
+.tree-icon .note-type-mindmap,
+.child-note-icon .note-type-mindmap { color: var(--note-mindmap); }
+.tree-icon .icon-link,
+.child-note-icon .icon-link { color: var(--note-text); }
+.tree-icon .icon-paperclip,
+.child-note-icon .icon-paperclip,
+.file-note-icon .icon-paperclip { color: var(--note-attachment); }
+.tree-icon .icon-file-pdf,
+.child-note-icon .icon-file-pdf,
+.file-note-icon .icon-file-pdf { color: #e66a6a; }
+.tree-icon .icon-file-epub,
+.child-note-icon .icon-file-epub,
+.file-note-icon .icon-file-epub { color: #6fc58f; }
 .tree-title {
   flex: 1;
   min-width: 0;

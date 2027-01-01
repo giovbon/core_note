@@ -127,7 +127,7 @@ export default function EpubPreview(props: { attachment: Accessor<Attachment> })
     };
 
     window.addEventListener("keydown", handleReaderKeydown);
-    onCleanup(() => window.removeEventListener("keydown", handleReaderKeydown));
+    return () => window.removeEventListener("keydown", handleReaderKeydown);
   });
 
   createEffect(

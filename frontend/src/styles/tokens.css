@@ -42,6 +42,13 @@
   --semantic: #8cc6e0;
   --semantic-soft: rgba(105, 174, 208, 0.08);
   --semantic-border: rgba(105, 174, 208, 0.25);
+  --note-text: #9ec5ec;
+  --note-code: #b9a1e6;
+  --note-spreadsheet: #86c79c;
+  --note-image: #dfc078;
+  --note-drawing: #d98bc4;
+  --note-mindmap: #7fcfd8;
+  --note-attachment: #e4a373;
   --scrim: rgba(0, 0, 0, 0.55);
   --focus-color: #a6c8ec;
   --focus-ring: 0 0 0 3px rgba(166, 200, 236, 0.14);

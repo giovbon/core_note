@@ -776,6 +776,44 @@ describe("App", () => {
     row!.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 40, clientY: 80 }));
   }
 
+  it("isola uma nota e seus descendentes pelo menu de contexto e permite voltar à árvore completa", async () => {
+    vi.mocked(api.treePage).mockImplementation(async (parentId) => {
+      if (!parentId) return { items: rootItems, total: rootItems.length, hasMore: false };
+      if (parentId === "note-a") return { items: [childItem], total: 1, hasMore: false };
+      return { items: [], total: 0, hasMore: false };
+    });
+    const root = await renderApp();
+    openTreeMenu(root, "Alpha");
+
+    await vi.waitFor(() => expect(root.querySelector(".context-menu")).not.toBeNull());
+    const isolateButton = Array.from(root.querySelectorAll<HTMLButtonElement>(".context-menu-item"))
+      .find((button) => button.textContent?.trim() === "Isolar");
+    expect(isolateButton).toBeTruthy();
+    isolateButton!.click();
+
+    await vi.waitFor(() => {
+      const titles = Array.from(root.querySelectorAll(".tree-row .tree-title")).map((node) => node.textContent);
+      expect(titles).toEqual(["Alpha", "Filha"]);
+    });
+    const banner = root.querySelector<HTMLElement>(".tree-isolation-banner");
+    expect(banner?.textContent).toContain("Modo isolado");
+    expect(banner?.textContent).toContain("Alpha");
+    expect(root.querySelector(".tree-viewport.isolated")).not.toBeNull();
+
+    const exitButton = Array.from(root.querySelectorAll<HTMLButtonElement>(".tree-isolation-exit"))
+      .find((button) => button.textContent?.includes("Mostrar todas as notas"));
+    expect(exitButton).toBeTruthy();
+    exitButton!.click();
+
+    await vi.waitFor(() => {
+      expect(root.querySelector(".tree-isolation-banner")).toBeNull();
+      expect(root.querySelector(".tree-viewport.isolated")).toBeNull();
+      const titles = Array.from(root.querySelectorAll(".tree-row .tree-title")).map((node) => node.textContent);
+      expect(titles).toContain("Beta");
+      expect(titles).toContain("Alpha");
+    });
+  });
+
   it("menu de contexto exclui a nota sem oferecer mover ou desvincular nota não clonada", async () => {
     vi.mocked(api.deleteNote).mockResolvedValue(undefined);
     const root = await renderApp();

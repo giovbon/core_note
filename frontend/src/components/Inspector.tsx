@@ -160,7 +160,7 @@ export default function Inspector(props: InspectorProps) {
                   <For each={props.recommendations()?.relatedNotes ?? []}>
                     {(item) => (
                       <button type="button" class="semantic-note" onClick={() => props.onOpenNote(item.noteId)}>
-                        <Icon name={item.type === "code" ? "code" : item.type === "drawing" ? "image" : item.type === "spreadsheet" ? "table" : "file-text"} size={13} />
+                        <Icon name={item.type === "code" ? "code" : item.type === "drawing" ? "drawing" : item.type === "spreadsheet" ? "table" : "file-text"} size={13} />
                         <span>{item.title}</span>
                       </button>
                     )}
@@ -225,7 +225,7 @@ export default function Inspector(props: InspectorProps) {
                 <For each={props.backlinks()}>
                   {(item) => (
                     <button type="button" class="backlink-item" onClick={() => props.onOpenNote(item.noteId)}>
-                      <Icon name={item.type === "code" ? "code" : item.type === "drawing" ? "image" : item.type === "spreadsheet" ? "table" : item.type === "mindmap" ? "link" : "file-text"} size={13} />
+                      <Icon name={item.type === "code" ? "code" : item.type === "drawing" ? "drawing" : item.type === "spreadsheet" ? "table" : item.type === "mindmap" ? "mindmap" : "file-text"} size={13} />
                       <span>{item.title}</span>
                     </button>
                   )}
@@ -245,7 +245,7 @@ export default function Inspector(props: InspectorProps) {
                 <For each={props.outgoingLinks()}>
                   {(item) => (
                     <button type="button" class="backlink-item" onClick={() => props.onOpenNote(item.noteId)}>
-                      <Icon name={item.type === "code" ? "code" : item.type === "drawing" ? "image" : "file-text"} size={13} />
+                      <Icon name={item.type === "code" ? "code" : item.type === "drawing" ? "drawing" : "file-text"} size={13} />
                       <span>{item.title}</span>
                     </button>
                   )}

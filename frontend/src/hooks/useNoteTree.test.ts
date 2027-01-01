@@ -150,6 +150,62 @@ describe("createNoteTree", () => {
     });
   });
 
+  it("isola qualquer nota e seus descendentes até sair do isolamento", async () => {
+    const controller = createController();
+    dispose = controller.dispose;
+    const alpha = { ...rootItem, hasChildren: true };
+    const child = {
+      ...rootItem,
+      branchId: "branch-child",
+      noteId: "note-child",
+      title: "Filha",
+      hasChildren: true,
+    };
+    const grandchild = {
+      ...rootItem,
+      branchId: "branch-grandchild",
+      noteId: "note-grandchild",
+      title: "Neta",
+      hasChildren: false,
+    };
+    vi.mocked(api.attachmentsAt).mockResolvedValue([]);
+    vi.mocked(api.treePage).mockImplementation(async (parentId) => {
+      if (!parentId) return { items: [alpha, refreshedItem], total: 2, hasMore: false };
+      if (parentId === "note-a") return { items: [child], total: 1, hasMore: false };
+      if (parentId === "note-child") return { items: [grandchild], total: 1, hasMore: false };
+      return { items: [], total: 0, hasMore: false };
+    });
+
+    await controller.tree.loadTreePage(null, true);
+    await controller.tree.loadTreePage("note-a", true);
+    await controller.tree.loadTreePage("note-child", true);
+    const childNode = controller.tree.treeCollections()["note-a"].items[0];
+
+    controller.tree.isolateTreeBranch({
+      node: childNode,
+      parentId: "note-a",
+      position: 0,
+      siblingCount: 1,
+      x: 0,
+      y: 0,
+    });
+
+    await vi.waitFor(() => {
+      const notes = controller.tree.visibleTreeEntries()
+        .filter((entry) => entry.kind === "note")
+        .map((entry) => [entry.node.title, entry.depth]);
+      expect(notes).toEqual([["Filha", 0], ["Neta", 1]]);
+    });
+
+    controller.tree.clearIsolation();
+    await vi.waitFor(() => {
+      const notes = controller.tree.visibleTreeEntries()
+        .filter((entry) => entry.kind === "note")
+        .map((entry) => entry.node.title);
+      expect(notes).toEqual(["Alpha", "Beta"]);
+    });
+  });
+
   it("mostra erro da coleção e permite nova tentativa", async () => {
     const controller = createController();
     dispose = controller.dispose;

@@ -5,8 +5,8 @@ import "./NoteTypeDialog.css";
 export type NoteType = "text" | "code" | "drawing" | "spreadsheet" | "mindmap";
 const types: { type: NoteType; title: string; description: string; icon: IconName }[] = [
   { type: "text", title: "Texto", description: "Texto formatado, listas e links.", icon: "file-text" },
-  { type: "mindmap", title: "Mapa mental", description: "Mapa mental editável com Mind Elixir.", icon: "link" },
-  { type: "drawing", title: "Desenho", description: "Desenho livre e diagramas com Excalidraw.", icon: "image" },
+  { type: "mindmap", title: "Mapa mental", description: "Mapa mental editável com Mind Elixir.", icon: "mindmap" },
+  { type: "drawing", title: "Desenho", description: "Desenho livre e diagramas com Excalidraw.", icon: "drawing" },
   { type: "spreadsheet", title: "Planilha", description: "Tabela editável com Tabulator.", icon: "table" },
   { type: "code", title: "Código", description: "Código-fonte com destaque de sintaxe.", icon: "code" },
 ];

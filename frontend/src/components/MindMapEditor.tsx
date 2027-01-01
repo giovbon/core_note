@@ -1,11 +1,22 @@
-import { onSettled, onCleanup } from "solid-js";
+import { onSettled, onCleanup, createSignal } from "solid-js";
 import "./MindMapEditor.css";
+
+const shortcuts = [
+  ["Criar ramificação", "Tab"],
+  ["Criar nó irmão", "Enter"],
+  ["Criar nó pai", "Ctrl + Enter"],
+  ["Editar nó", "F2"],
+  ["Excluir nó", "Delete"],
+  ["Abrir menu de operações", "Botão direito"],
+  ["Centralizar mapa", "F1"],
+] as const;
 
 export default function MindMapEditor(props: { value: string; title: string; onChange: (value: string) => void; onError: (message: string) => void }) {
   let host!: HTMLDivElement;
   let disposed = false;
   let instance: InstanceType<typeof import("mind-elixir").default> | undefined;
   let timer: number | undefined;
+  const [helpOpen, setHelpOpen] = createSignal(false);
 
   function save() {
     if (!instance || disposed) return;
@@ -60,5 +71,45 @@ export default function MindMapEditor(props: { value: string; title: string; onC
     instance?.destroy();
     instance = undefined;
   });
-  return <section class="mindmap-editor"><div class="mindmap-canvas" ref={host} /></section>;
+  return <section class="mindmap-editor">
+    <div class="mindmap-toolbar">
+      <div class="mindmap-help-wrap">
+        <button
+          class="button button-ghost button-sm mindmap-help-trigger"
+          type="button"
+          aria-label="Dicas do mapa mental"
+          aria-expanded={helpOpen() ? "true" : "false"}
+          aria-controls="mindmap-help-panel"
+          onClick={() => { setHelpOpen(!helpOpen()); }}
+        >
+          <span class="mindmap-help-icon" aria-hidden="true">?</span>
+          <span>Dicas</span>
+        </button>
+        {helpOpen() && (
+          <aside class="mindmap-help-popover" id="mindmap-help-panel" aria-label="Dicas do mapa mental">
+            <div class="mindmap-help-header">
+              <div>
+                <div class="mindmap-help-heading">Ajuda do mapa mental</div>
+                <p>Use os atalhos abaixo para criar e organizar os nós do mapa.</p>
+              </div>
+              <button class="icon-button mindmap-help-close" type="button" aria-label="Fechar dicas" onClick={() => setHelpOpen(false)}>×</button>
+            </div>
+            <div class="mindmap-help-section">
+              <span class="mindmap-help-label">Atalhos e ações</span>
+              <div class="mindmap-shortcut-list">
+                {shortcuts.map(([action, command]) => (
+                  <div>
+                    <span>{action}</span>
+                    <code>{command}</code>
+                  </div>
+                ))}
+              </div>
+            </div>
+            <div class="mindmap-help-foot">Selecione um nó antes de usar os atalhos. O menu de operações também abre pelo botão direito sobre o nó.</div>
+          </aside>
+        )}
+      </div>
+    </div>
+    <div class="mindmap-canvas" ref={host} />
+  </section>;
 }

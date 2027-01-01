@@ -270,6 +270,9 @@ describe("createAttachments", () => {
     expect(controller.attachments.formatAttachmentSize(512)).toBe("512 B");
     expect(controller.attachments.formatAttachmentSize(2048)).toBe("2.0 KB");
     expect(controller.attachments.attachmentIcon(makeAttachment({ mediaType: "image/png" }))).toBe("image");
+    expect(controller.attachments.attachmentIcon(makeAttachment({ mediaType: "application/pdf" }))).toBe("file-pdf");
+    expect(controller.attachments.attachmentIcon(makeAttachment({ fileName: "livro.epub", mediaType: "application/octet-stream" }))).toBe("file-epub");
+    expect(controller.attachments.attachmentIcon(makeAttachment({ fileName: "nota.txt", mediaType: "text/plain" }))).toBe("paperclip");
     expect(controller.attachments.attachmentKindLabel(makeAttachment({ mediaType: "application/pdf" }))).toBe("PDF");
     expect(controller.attachments.isPdfAttachment(makeAttachment({ mediaType: "application/pdf; charset=binary" }))).toBe(true);
     expect(controller.attachments.isEpubAttachment(makeAttachment({ fileName: "LIVRO.EPUB", mediaType: "application/octet-stream" }))).toBe(true);

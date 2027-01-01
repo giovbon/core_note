@@ -13,6 +13,10 @@ const iconNames: IconName[] = [
   "code",
   "file-text",
   "file",
+  "file-pdf",
+  "file-epub",
+  "drawing",
+  "mindmap",
   "image",
   "paperclip",
   "chevron-right",
@@ -38,6 +42,7 @@ const iconNames: IconName[] = [
   "external",
   "restore",
   "restore-tree",
+  "isolate",
   "check",
 ];
 

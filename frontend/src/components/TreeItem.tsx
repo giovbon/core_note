@@ -7,6 +7,8 @@ export const ATTACHMENT_DRAG_MIME = "application/x-notes-attachment";
 export interface TreeMenuAnchor {
   node: TreeNodeData;
   parentId: string | null;
+  position?: number;
+  siblingCount?: number;
   x: number;
   y: number;
 }
@@ -73,6 +75,8 @@ export default function TreeItem(props: Props) {
     props.onOpenMenu({
       node: props.node,
       parentId: props.parentId,
+      position: props.position,
+      siblingCount: props.siblingCount,
       x: rect.right,
       y: rect.bottom + 4,
     });
@@ -102,7 +106,12 @@ export default function TreeItem(props: Props) {
           event.preventDefault();
           event.stopPropagation();
           props.onOpenMenu({
-            node: props.node, parentId: props.parentId, x: event.clientX, y: event.clientY,
+            node: props.node,
+            parentId: props.parentId,
+            position: props.position,
+            siblingCount: props.siblingCount,
+            x: event.clientX,
+            y: event.clientY,
           });
         }}
         onDragStart={startDrag}
@@ -147,7 +156,11 @@ export default function TreeItem(props: Props) {
           title={nodeTitle()}
         >
           <span class="tree-icon">
-            <Icon name={props.node.type === "code" ? "code" : props.node.type === "drawing" ? "image" : props.node.type === "spreadsheet" ? "table" : props.node.type === "mindmap" ? "link" : "file-text"} size={14} />
+            <Icon
+              name={props.node.type === "code" ? "code" : props.node.type === "drawing" ? "drawing" : props.node.type === "spreadsheet" ? "table" : props.node.type === "mindmap" ? "mindmap" : "file-text"}
+              size={14}
+              class={`note-type-${props.node.type}`}
+            />
           </span>
           <span class="tree-title">{nodeTitle()}</span>
         </button>

@@ -5,9 +5,9 @@ import { Icon, type IconName } from "./Icons";
 function noteIcon(type: string): IconName {
   switch (type) {
     case "code": return "code";
-    case "drawing": return "image";
+    case "drawing": return "drawing";
     case "spreadsheet": return "table";
-    case "mindmap": return "link";
+    case "mindmap": return "mindmap";
     default: return "file-text";
   }
 }
@@ -81,7 +81,7 @@ export default function ChildNotes(props: { id: string; titleOverrides?: () => R
         <div class="child-notes-items child-view-list">
           <For each={items()}>{item =>
             <button type="button" class="child-note" onClick={() => props.onOpen(item.noteId)}>
-              <span class="child-note-icon"><Icon name={noteIcon(item.type)} size={16} /></span>
+              <span class="child-note-icon"><Icon name={noteIcon(item.type)} size={16} class={`note-type-${item.type}`} /></span>
               <strong class="child-note-title">{(props.titleOverrides?.()[item.noteId] ?? item.title) || "Sem título"}</strong>
             </button>
           }</For>
