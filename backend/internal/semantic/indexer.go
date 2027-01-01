@@ -350,7 +350,6 @@ func (i *Indexer) run(ctx context.Context) {
 	}
 }
 
-
 type legacyEmbeddingCompactionResult struct {
 	converted   int
 	invalidated int
