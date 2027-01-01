@@ -1,4 +1,4 @@
-import { For, Show, createEffect, createMemo, createSignal, onCleanup, type Accessor } from "solid-js";
+import { For, Show, createEffect, createMemo, createSignal, onCleanup, onMount, type Accessor } from "solid-js";
 import { api, type Attachment } from "../api";
 import { secureEpubBook, type EpubTransformBook } from "../epubSecurity";
 import "./EpubPreview.css";
@@ -112,6 +112,23 @@ export default function EpubPreview(props: { attachment: Accessor<Attachment> })
   const [progress, setProgress] = createSignal(0);
   let mount: HTMLDivElement | undefined;
   let activeView: FoliateViewElement | undefined;
+
+  onMount(() => {
+    const handleReaderKeydown = (event: KeyboardEvent) => {
+      if (status() !== "ready" || !activeView || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+      if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+
+      const target = event.target;
+      if (target instanceof HTMLElement && target.closest("input, textarea, select, button, a, [contenteditable='true']")) return;
+
+      event.preventDefault();
+      if (event.key === "ArrowLeft") void activeView.prev();
+      else void activeView.next();
+    };
+
+    window.addEventListener("keydown", handleReaderKeydown);
+    onCleanup(() => window.removeEventListener("keydown", handleReaderKeydown));
+  });
 
   createEffect(
     () => attachmentId(),
