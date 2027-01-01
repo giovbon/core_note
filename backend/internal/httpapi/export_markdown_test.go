@@ -144,7 +144,7 @@ func TestMarkdownExportPreservesYouTubeVideoLinkAndTimestampText(t *testing.T) {
 				"content": []any{
 					map[string]any{
 						"type": "text",
-						"text": "Goroutines começam aqui \\[3:06\\].",
+						"text": "Goroutines começam aqui [3:06].",
 						"marks": []any{
 							map[string]any{
 								"type": "videoTimestamp",
@@ -162,7 +162,7 @@ func TestMarkdownExportPreservesYouTubeVideoLinkAndTimestampText(t *testing.T) {
 	markdown := markdownNode(document, nil)
 	for _, expected := range []string{
 		"[Vídeo do YouTube](<https://www.youtube.com/watch?v=dQw4w9WgXcQ>)",
-		"Goroutines começam aqui [3:06].",
+		"Goroutines começam aqui \\[3:06\\].",
 	} {
 		if !strings.Contains(markdown, expected) {
 			t.Errorf("Markdown export missing %q:\n%s", expected, markdown)
