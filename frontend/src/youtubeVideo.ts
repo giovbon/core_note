@@ -359,14 +359,17 @@ function createVideoTimestampMark() {
       };
     },
     parseHTML() {
-      return [{ tag: 'a[data-video-block-id][data-video-seconds]' }];
+      return [{ tag: 'button[data-video-block-id][data-video-seconds]' }];
     },
     renderHTML({ mark, HTMLAttributes }) {
-      return ["a", mergeAttributes(HTMLAttributes, {
-        href: "#",
+      const seconds = Number(mark.attrs.seconds ?? 0);
+      return ["button", mergeAttributes(HTMLAttributes, {
+        type: "button",
+        contenteditable: "false",
         class: "video-timestamp-link",
         "data-video-block-id": String(mark.attrs.blockId ?? ""),
-        "data-video-seconds": String(mark.attrs.seconds ?? 0),
+        "data-video-seconds": String(seconds),
+        "aria-label": "Reproduzir a partir de " + formatVideoTimestamp(seconds),
         title: "Reproduzir a partir deste momento",
       }), 0];
     },

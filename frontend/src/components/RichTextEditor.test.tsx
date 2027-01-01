@@ -841,8 +841,12 @@ describe("YouTube blocks and timestamp markers", () => {
     ), container);
 
     await vi.waitFor(() => expect(container!.querySelector(".video-timestamp-link")).not.toBeNull());
-    const timestamp = container!.querySelector<HTMLAnchorElement>(".video-timestamp-link")!;
+    const timestamp = container!.querySelector<HTMLButtonElement>(".video-timestamp-link")!;
+    expect(timestamp.tagName).toBe("BUTTON");
+    expect(timestamp.type).toBe("button");
+    expect(timestamp.hasAttribute("href")).toBe(false);
     expect(timestamp.textContent).toBe("[3:06]");
+    expect(timestamp.getAttribute("aria-label")).toBe("Reproduzir a partir de 3:06");
     expect(timestamp.dataset.videoBlockId).toBe(blockId);
     expect(timestamp.dataset.videoSeconds).toBe("186");
 
