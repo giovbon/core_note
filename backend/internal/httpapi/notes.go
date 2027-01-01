@@ -140,9 +140,13 @@ func (s *Server) createNote(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	var searchContent any
+	if req.Type != "text" && req.Type != "code" {
+		searchContent = notetext.Extract(req.Type, req.Content)
+	}
 	if _, err := tx.ExecContext(r.Context(), `
 		INSERT INTO notes(id, title, type, mime, content, document_json, document_version, search_content, created_at, updated_at)
-		VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, id, req.Title, req.Type, defaultMIME(req.Type), req.Content, documentJSON, currentDocumentVersion, notetext.Extract(req.Type, req.Content), now, now); err != nil {
+		VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, id, req.Title, req.Type, defaultMIME(req.Type), req.Content, documentJSON, currentDocumentVersion, searchContent, now, now); err != nil {
 		writeError(w, http.StatusInternalServerError, "database_error", "Could not create note")
 		return
 	}
@@ -222,10 +226,15 @@ func (s *Server) updateNoteAttempt(
 	args []any,
 	updatedTitle string,
 	hasTitle bool,
-	refreshSearch bool,
+	updatedType *string,
+	updatedContent *string,
 ) (noteUpdateAttempt, error) {
-	var storedUpdatedAt string
-	if err := s.db.QueryRowContext(ctx, `SELECT updated_at FROM notes WHERE id = ? AND is_deleted = 0`, id).Scan(&storedUpdatedAt); err != nil {
+	var storedUpdatedAt, storedType, storedContent string
+	var storedSearchContent sql.NullString
+	if err := s.db.QueryRowContext(ctx, `
+		SELECT updated_at, type, content, search_content
+		FROM notes WHERE id = ? AND is_deleted = 0
+	`, id).Scan(&storedUpdatedAt, &storedType, &storedContent, &storedSearchContent); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return noteUpdateAttempt{}, &noteUpdateHTTPError{http.StatusNotFound, "note_not_found", "Note not found"}
 		}
@@ -250,8 +259,36 @@ func (s *Server) updateNoteAttempt(
 		updatedAt = expectedTime.Add(time.Nanosecond)
 	}
 
-	updateSets := append(append([]string(nil), sets...), "updated_at = ?")
-	updateArgs := append(append([]any(nil), args...), updatedAt.Format(time.RFC3339Nano), id, storedUpdatedAt)
+	updateSets := append([]string(nil), sets...)
+	updateArgs := append([]any(nil), args...)
+
+	// Keep the extracted text in the main UPDATE so the FTS trigger rebuilds
+	// its row only once during autosave.
+	if updatedType != nil || updatedContent != nil {
+		finalType := storedType
+		if updatedType != nil {
+			finalType = *updatedType
+		}
+		finalContent := storedContent
+		if updatedContent != nil {
+			finalContent = *updatedContent
+		}
+
+		if finalType == "text" || finalType == "code" {
+			if storedSearchContent.Valid {
+				updateSets = append(updateSets, "search_content = NULL")
+			}
+		} else {
+			extracted := notetext.Extract(finalType, finalContent)
+			if !storedSearchContent.Valid || storedSearchContent.String != extracted {
+				updateSets = append(updateSets, "search_content = ?")
+				updateArgs = append(updateArgs, extracted)
+			}
+		}
+	}
+
+	updateSets = append(updateSets, "updated_at = ?")
+	updateArgs = append(updateArgs, updatedAt.Format(time.RFC3339Nano), id, storedUpdatedAt)
 	query := "UPDATE notes SET " + strings.Join(updateSets, ", ") + " WHERE id = ? AND is_deleted = 0 AND updated_at = ?"
 
 	tx, err := s.db.BeginTx(ctx, nil)
@@ -285,16 +322,7 @@ func (s *Server) updateNoteAttempt(
 		// for updates without an explicit version token.
 		return noteUpdateAttempt{retry: true}, nil
 	}
-	if refreshSearch {
-		var noteType, noteContent string
-		if err := tx.QueryRowContext(ctx, `SELECT type, content FROM notes WHERE id = ?`, id).Scan(&noteType, &noteContent); err != nil {
-			return noteUpdateAttempt{}, &noteUpdateHTTPError{http.StatusInternalServerError, "database_error", "Could not refresh note search text"}
-		}
-		if _, err := tx.ExecContext(ctx, `UPDATE notes SET search_content = ? WHERE id = ?`,
-			notetext.Extract(noteType, noteContent), id); err != nil {
-			return noteUpdateAttempt{}, &noteUpdateHTTPError{http.StatusInternalServerError, "database_error", "Could not refresh note search text"}
-		}
-	}
+
 	var linkedNoteIDs []string
 	if hasTitle {
 		var linkErr error
@@ -319,6 +347,8 @@ func (s *Server) updateNote(w http.ResponseWriter, r *http.Request) {
 	args := make([]any, 0, 5)
 	updatedTitle := ""
 	hasTitle := false
+	updatedType := req.Type
+	var updatedContent *string
 	if req.Title != nil {
 		title := strings.TrimSpace(*req.Title)
 		if title == "" || len(title) > 500 {
@@ -348,6 +378,7 @@ func (s *Server) updateNote(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusBadRequest, "invalid_document", err.Error())
 			return
 		}
+		updatedContent = &projection
 		sets = append(sets, "content = ?", "document_json = ?", "document_version = ?")
 		args = append(args, projection, string(validated), currentDocumentVersion)
 	} else if req.Content != nil {
@@ -355,6 +386,7 @@ func (s *Server) updateNote(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusRequestEntityTooLarge, "note_content_too_large", "Note content exceeds the 4 MiB limit")
 			return
 		}
+		updatedContent = req.Content
 		sets = append(sets, "content = ?", "document_json = NULL", "document_version = ?")
 		args = append(args, *req.Content, currentDocumentVersion)
 	}
@@ -378,13 +410,11 @@ func (s *Server) updateNote(w http.ResponseWriter, r *http.Request) {
 		}
 		expectedTime = previous
 	}
-	refreshSearch := req.Type != nil || len(req.Document) > 0 || req.Content != nil
-
 	const maxUpdateAttempts = 5
 	for attempt := 0; attempt < maxUpdateAttempts; attempt++ {
 		result, err := s.updateNoteAttempt(
 			r.Context(), id, hasExpected, expectedTime, expectedRaw,
-			sets, args, updatedTitle, hasTitle, refreshSearch,
+			sets, args, updatedTitle, hasTitle, updatedType, updatedContent,
 		)
 		if err != nil {
 			if updateErr, ok := err.(*noteUpdateHTTPError); ok {
