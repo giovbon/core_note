@@ -398,6 +398,11 @@ func TestUpdateNotePersistsTitleAndContent(t *testing.T) {
 
 	handler := New(db, fstest.MapFS{})
 	note := createTestNote(t, handler, "Before", nil)
+	// Simulate a row written by older versions, which duplicated plain text
+	// in search_content. Autosave must remove that projection atomically.
+	if _, err := db.Exec(`UPDATE notes SET search_content = ? WHERE id = ?`, "legacy duplicate content", note.ID); err != nil {
+		t.Fatalf("seed legacy search_content: %v", err)
+	}
 
 	body, err := json.Marshal(map[string]string{
 		"title":   "After",
