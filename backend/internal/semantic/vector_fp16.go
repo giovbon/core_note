@@ -47,7 +47,8 @@ func DecodeVectorFloat16(encoded []byte, dimensions int) ([]float32, bool) {
 
 // DotProductNormalizedFloat16Encoded scores a normalized query against a
 // quantized, approximately unit-length vector without allocating a decoded slice.
-// It mirrors DotProductNormalizedEncoded for the existing hybrid-search path.
+// It mirrors DotProductNormalizedEncoded for hybrid-search evaluation; production
+// search continues to use the persisted float32 representation.
 func DotProductNormalizedFloat16Encoded(query []float32, encoded []byte) (float64, bool) {
 	if len(query) == 0 || len(encoded) != len(query)*2 {
 		return 0, false

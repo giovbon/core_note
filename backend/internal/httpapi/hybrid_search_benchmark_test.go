@@ -20,6 +20,7 @@ import (
 // go test -run '^$' -bench '^BenchmarkHybridSearchCandidates$' -benchmem -benchtime=1x ./internal/httpapi
 //
 // Go reports ns/op, B/op and allocs/op. Seeding is excluded from timing.
+// The nested VectorStorageFormats_50k benchmark compares full SQLite BLOB scans.
 func BenchmarkHybridSearchCandidates(b *testing.B) {
 	for _, noteCount := range []int{1_000, 10_000, 50_000} {
 		noteCount := noteCount
