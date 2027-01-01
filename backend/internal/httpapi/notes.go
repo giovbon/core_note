@@ -232,13 +232,22 @@ func (s *Server) updateNoteAttempt(
 	var storedUpdatedAt, storedType, storedContent string
 	var storedSearchContent sql.NullString
 	var loadErr error
-	if updatedType != nil || updatedContent != nil {
+	switch {
+	case updatedContent != nil:
+		// Autosave already carries the replacement body; do not read the old
+		// body (which may be several MiB) just to refresh its search projection.
+		loadErr = s.db.QueryRowContext(ctx, `
+			SELECT updated_at, type, search_content
+			FROM notes WHERE id = ? AND is_deleted = 0
+		`, id).Scan(&storedUpdatedAt, &storedType, &storedSearchContent)
+	case updatedType != nil:
+		// Changing only the type needs the current content for extraction.
 		loadErr = s.db.QueryRowContext(ctx, `
 			SELECT updated_at, type, content, search_content
 			FROM notes WHERE id = ? AND is_deleted = 0
 		`, id).Scan(&storedUpdatedAt, &storedType, &storedContent, &storedSearchContent)
-	} else {
-		// Title-only edits do not need to load potentially large note content.
+	default:
+		// Title-only edits need only the optimistic-lock version.
 		loadErr = s.db.QueryRowContext(ctx,
 			`SELECT updated_at FROM notes WHERE id = ? AND is_deleted = 0`, id,
 		).Scan(&storedUpdatedAt)
