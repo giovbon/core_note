@@ -11,9 +11,9 @@ func TestFloat16VectorRoundTrip(t *testing.T) {
 		1,
 		-2.5,
 		0.333251953125,
-		0.00006103515625,          // Smallest positive normal binary16 value.
+		0.00006103515625,           // Smallest positive normal binary16 value.
 		0.000000059604644775390625, // Smallest positive subnormal binary16 value.
-		65504, // Largest finite binary16 value.
+		65504,                      // Largest finite binary16 value.
 	}
 	encoded, ok := EncodeVectorFloat16(values)
 	if !ok {
