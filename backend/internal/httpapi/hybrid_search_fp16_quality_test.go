@@ -3,9 +3,7 @@ package httpapi
 import (
 	"context"
 	"math"
-	"sort"
-	"strings"
-	"testing"
+	"sort"	"testing"
 
 	"example.com/notes-core/backend/internal/semantic"
 )
