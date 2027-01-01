@@ -91,7 +91,6 @@ func BenchmarkHybridSearchCandidates(b *testing.B) {
 	})
 }
 
-
 var benchmarkVectorFormatScoreSink float64
 
 func newVectorFormatBenchmarkDB(b *testing.B, noteCount, dimensions int) *sql.DB {
