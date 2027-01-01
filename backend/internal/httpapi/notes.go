@@ -231,11 +231,20 @@ func (s *Server) updateNoteAttempt(
 ) (noteUpdateAttempt, error) {
 	var storedUpdatedAt, storedType, storedContent string
 	var storedSearchContent sql.NullString
-	if err := s.db.QueryRowContext(ctx, `
-		SELECT updated_at, type, content, search_content
-		FROM notes WHERE id = ? AND is_deleted = 0
-	`, id).Scan(&storedUpdatedAt, &storedType, &storedContent, &storedSearchContent); err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
+	var loadErr error
+	if updatedType != nil || updatedContent != nil {
+		loadErr = s.db.QueryRowContext(ctx, `
+			SELECT updated_at, type, content, search_content
+			FROM notes WHERE id = ? AND is_deleted = 0
+		`, id).Scan(&storedUpdatedAt, &storedType, &storedContent, &storedSearchContent)
+	} else {
+		// Title-only edits do not need to load potentially large note content.
+		loadErr = s.db.QueryRowContext(ctx,
+			`SELECT updated_at FROM notes WHERE id = ? AND is_deleted = 0`, id,
+		).Scan(&storedUpdatedAt)
+	}
+	if loadErr != nil {
+		if errors.Is(loadErr, sql.ErrNoRows) {
 			return noteUpdateAttempt{}, &noteUpdateHTTPError{http.StatusNotFound, "note_not_found", "Note not found"}
 		}
 		return noteUpdateAttempt{}, &noteUpdateHTTPError{http.StatusInternalServerError, "database_error", "Could not load note version"}
