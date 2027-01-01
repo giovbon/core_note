@@ -1,4 +1,5 @@
 import { createSignal } from "solid-js";
+import { Icon } from "./Icons";
 import { Button, Dialog, IconButton } from "../ui";
 import { parseYouTubeVideoId } from "../youtubeVideo";
 import "./YouTubeVideoDialog.css";

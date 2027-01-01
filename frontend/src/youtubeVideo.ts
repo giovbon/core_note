@@ -28,17 +28,14 @@ export function parseYouTubeVideoId(value: string): string | null {
 }
 
 export function parseVideoTimestamp(value: string): number | null {
-  const parts = value.trim().split(":");
-  if (parts.length !== 2 && parts.length !== 3) return null;
-  if (!parts.every((part) => /^\d{1,3}$/.test(part))) return null;
-  const numbers = parts.map(Number);
+  const normalized = value.trim();
+  if (!/^(?:\d{1,3}:\d{2}|\d{1,3}:\d{2}:\d{2})$/.test(normalized)) return null;
+  const numbers = normalized.split(":").map(Number);
   if (numbers.some((part) => !Number.isSafeInteger(part) || part < 0)) return null;
-  const seconds = numbers[numbers.length - 1];
-  const minutes = numbers[numbers.length - 2];
-  if (seconds > 59 || (parts.length === 3 && minutes > 59)) return null;
-  return parts.length === 2
-    ? minutes * 60 + seconds
-    : numbers[0] * 3600 + minutes * 60 + seconds;
+  if (numbers[numbers.length - 1] > 59 || (numbers.length === 3 && numbers[1] > 59)) return null;
+  return numbers.length === 2
+    ? numbers[0] * 60 + numbers[1]
+    : numbers[0] * 3600 + numbers[1] * 60 + numbers[2];
 }
 
 export function formatVideoTimestamp(totalSeconds: number): string {
@@ -373,15 +370,6 @@ function createVideoTimestampMark() {
     },
     addProseMirrorPlugins() {
       return [new Plugin({
-        view(view) {
-          let destroyed = false;
-          queueMicrotask(() => {
-            if (!destroyed && view.dom.isConnected) {
-              view.dispatch(view.state.tr.setMeta("youtubeTimestampScan", true));
-            }
-          });
-          return { destroy() { destroyed = true; } };
-        },
         appendTransaction(transactions, _oldState, newState) {
           if (!transactions.some((transaction) => transaction.docChanged || transaction.getMeta("youtubeTimestampScan"))) return null;
           const markType = newState.schema.marks.videoTimestamp;
@@ -410,16 +398,16 @@ function createVideoTimestampMark() {
               return false;
             }
 
+            const currentMark = node.marks.find((mark) => mark.type === markType);
             for (const match of matches) {
               if (match.index === undefined) continue;
               const seconds = parseVideoTimestamp(match[1]);
-              if (seconds === null) {
-                if (currentMark) transaction.removeMark(position + match.index, position + match.index + match[0].length, markType);
-                continue;
-              }
               const from = position + match.index;
               const to = from + match[0].length;
-              const currentMark = node.marks.find((mark) => mark.type === markType);
+              if (seconds === null) {
+                if (currentMark) transaction.removeMark(from, to, markType);
+                continue;
+              }
               if (!activeBlockId) {
                 if (currentMark) transaction.removeMark(from, to, markType);
                 continue;

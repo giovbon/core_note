@@ -992,6 +992,7 @@ export default function RichTextEditor(props: Props) {
       },
       onTransaction: () => setSelectionVersion((value) => value + 1),
     });
+    instance.view.dispatch(instance.state.tr.setMeta("youtubeTimestampScan", true));
     setEditor(instance);
     return () => {
       closeSuggestions();
