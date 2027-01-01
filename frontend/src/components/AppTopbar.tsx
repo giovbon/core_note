@@ -1,4 +1,4 @@
-import { Show, type Accessor, type JSX } from "solid-js";
+import { Show, type Accessor } from "solid-js";
 import { Icon } from "./Icons";
 
 interface AppTopbarProps {
@@ -6,7 +6,7 @@ interface AppTopbarProps {
   searchQuery: Accessor<string>;
   busy: Accessor<boolean>;
   onToggleSidebar: () => void;
-  onSearch: JSX.EventHandler<HTMLFormElement, SubmitEvent>;
+  onSearch: (event: SubmitEvent) => void;
   onSearchQueryChange: (value: string) => void;
   onClearSearch: () => void;
   setSearchInput: (element: HTMLInputElement) => void;
