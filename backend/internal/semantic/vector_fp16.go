@@ -8,6 +8,8 @@ import (
 // EncodeVectorFloat16 encodes a vector as little-endian IEEE 754 binary16.
 // It is an experimental compact representation; the existing persisted
 // float32 format remains unchanged until real-model ranking tests justify it.
+// The scorer is currently exercised only by fidelity tests and benchmarks; no
+// production search or recommendation path reads FP16 vectors from SQLite.
 func EncodeVectorFloat16(values []float32) ([]byte, bool) {
 	if len(values) == 0 {
 		return nil, false
