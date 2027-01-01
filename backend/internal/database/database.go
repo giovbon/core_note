@@ -16,13 +16,7 @@ import (
 //go:embed migrations/*.sql
 var migrationFiles embed.FS
 
-const (
-	sqliteMaxOpenConnections = 2
-	// Cap the mapped database region rather than mapping an arbitrarily large
-	// notes database. mmap is a read-path optimization; SQLite falls back to
-	// ordinary file I/O when the platform cannot use memory-mapped reads.
-	sqliteMmapSizeBytes = 256 * 1024 * 1024
-)
+const sqliteMaxOpenConnections = 2
 
 var registerSQLiteConnectionHook sync.Once
 
@@ -37,7 +31,6 @@ func Open(path string) (*sql.DB, error) {
 				"PRAGMA synchronous = NORMAL",
 				"PRAGMA busy_timeout = 5000",
 				"PRAGMA temp_store = MEMORY",
-				fmt.Sprintf("PRAGMA mmap_size = %d", sqliteMmapSizeBytes),
 			}
 			for _, pragma := range pragmas {
 				if _, err := conn.ExecContext(context.Background(), pragma, nil); err != nil {
