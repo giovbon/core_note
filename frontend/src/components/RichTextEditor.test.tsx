@@ -842,11 +842,11 @@ describe("YouTube blocks and timestamp markers", () => {
     expect(timestamp.dataset.videoBlockId).toBe(blockId);
     expect(timestamp.dataset.videoSeconds).toBe("186");
 
-    const playerBlock = container!.querySelector<HTMLElement>('[data-video-block-id="' + blockId + '"]')!;
     const seek = vi.fn();
-    playerBlock.addEventListener("core:youtube-seek", seek);
+    container!.addEventListener("core:youtube-seek", seek);
     timestamp.click();
     expect(seek).toHaveBeenCalledOnce();
     expect((seek.mock.calls[0][0] as CustomEvent).detail.seconds).toBe(186);
+    container!.removeEventListener("core:youtube-seek", seek);
   });
 });

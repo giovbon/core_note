@@ -529,6 +529,7 @@ export default function RichTextEditor(props: Props) {
   let suggestTimer: number | undefined;
   let suggestRequest = 0;
   let lastAnchorPos = 0;
+  let pendingYouTubeInsertPosition: number | null = null;
 
   function closeSuggestions() {
     window.clearTimeout(suggestTimer);
@@ -677,9 +678,13 @@ export default function RichTextEditor(props: Props) {
     const to = instance.state.selection.from;
     closeSuggestions();
     instance.view.dispatch(instance.state.tr.delete(from, to));
+    if (command.id === "youtube") {
+      pendingYouTubeInsertPosition = instance.state.selection.from;
+      setYouTubeDialog(true);
+      return;
+    }
     instance.commands.focus();
     if (command.id === "image") chooseInlineImage();
-    else if (command.id === "youtube") setYouTubeDialog(true);
     else if (command.id === "tasks") {
       instance.chain().focus().insertContent({
         type: "taskList",
@@ -838,10 +843,46 @@ export default function RichTextEditor(props: Props) {
   function insertYouTubeVideo(videoId: string) {
     const instance = editor();
     if (!instance) return;
-    instance.chain().focus().insertContent({
-      type: "youtubeVideo",
-      attrs: { blockId: createVideoBlockId(), videoId },
-    }).run();
+
+    const block = instance.state.schema.nodes.youtubeVideo.create({
+      blockId: createVideoBlockId(),
+      videoId,
+    });
+    const position = pendingYouTubeInsertPosition ?? instance.state.selection.from;
+    pendingYouTubeInsertPosition = null;
+
+    const { state, view } = instance;
+    const $position = state.doc.resolve(Math.max(0, Math.min(position, state.doc.content.size)));
+    if (!$position.parent.isTextblock) {
+      const transaction = state.tr.insert($position.pos, block);
+      view.dispatch(transaction.scrollIntoView());
+      return;
+    }
+
+    const parent = $position.parent;
+    const parentStart = $position.before();
+    const parentEnd = $position.after();
+    const beforeContent = parent.content.cut(0, $position.parentOffset);
+    const afterContent = parent.content.cut($position.parentOffset);
+    const replacement = [];
+    if (beforeContent.size > 0) {
+      replacement.push(parent.type.create(parent.attrs, beforeContent, parent.marks));
+    }
+    replacement.push(block);
+    if (afterContent.size > 0) {
+      replacement.push(parent.type.create(parent.attrs, afterContent, parent.marks));
+    } else {
+      replacement.push(state.schema.nodes.paragraph.create());
+    }
+
+    let transaction = state.tr.replaceWith(parentStart, parentEnd, replacement);
+    const cursorPosition = parentStart
+      + replacement.slice(0, replacement.length - 1).reduce((size, node) => size + node.nodeSize, 0)
+      + 1;
+    transaction = transaction.setSelection(TextSelection.near(transaction.doc.resolve(
+      Math.min(cursorPosition, transaction.doc.content.size),
+    )));
+    view.dispatch(transaction.scrollIntoView());
   }
 
   onSettled(() => {
@@ -950,29 +991,29 @@ export default function RichTextEditor(props: Props) {
             if (instance && suggestOpen()) positionSuggestion(instance, suggestMode() === "wrap" ? suggestStart() : instance.state.selection.from);
             return false;
           },
-        },
-        handleClick: (_view, _pos, event) => {
-          if (!(event.target instanceof Element)) return false;
-          const timestamp = event.target.closest("[data-video-block-id][data-video-seconds]");
-          if (timestamp) {
-            event.preventDefault();
-            const blockId = timestamp.getAttribute("data-video-block-id") ?? "";
-            const seconds = Number(timestamp.getAttribute("data-video-seconds"));
-            const videoNode = Array.from(editorElement?.querySelectorAll<HTMLElement>('[data-type="youtubeVideo"][data-video-block-id]') ?? [])
-              .find((element) => element.dataset.videoBlockId === blockId);
-            if (videoNode && Number.isFinite(seconds) && seconds >= 0) {
-              videoNode.dispatchEvent(new CustomEvent("core:youtube-seek", {
-                bubbles: true,
-                detail: { seconds },
-              }));
+          click: (_view, event) => {
+            if (!(event.target instanceof Element)) return false;
+            const timestamp = event.target.closest("[data-video-block-id][data-video-seconds]");
+            if (timestamp) {
+              event.preventDefault();
+              const blockId = timestamp.getAttribute("data-video-block-id") ?? "";
+              const seconds = Number(timestamp.getAttribute("data-video-seconds"));
+              const videoNode = Array.from(editorElement?.querySelectorAll<HTMLElement>('[data-type="youtubeVideo"][data-video-block-id]') ?? [])
+                .find((element) => element.dataset.videoBlockId === blockId);
+              if (videoNode && Number.isFinite(seconds) && seconds >= 0) {
+                videoNode.dispatchEvent(new CustomEvent("core:youtube-seek", {
+                  bubbles: true,
+                  detail: { seconds },
+                }));
+              }
+              return true;
             }
+            const id = event.target.closest("[data-note-id]")?.getAttribute("data-note-id");
+            if (!id) return false;
+            event.preventDefault();
+            props.onOpenNote(id);
             return true;
-          }
-          const id = event.target.closest("[data-note-id]")?.getAttribute("data-note-id");
-          if (!id) return false;
-          event.preventDefault();
-          props.onOpenNote(id);
-          return true;
+          },
         },
         attributes: {
           class: "tiptap-content",
