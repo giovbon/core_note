@@ -1211,8 +1211,8 @@ export default function RichTextEditor(props: Props) {
         <YouTubeVideoDialog
           onClose={() => setYouTubeDialog(false)}
           onInsert={(videoId) => {
-            setYouTubeDialog(false);
             insertYouTubeVideo(videoId);
+            setYouTubeDialog(false);
           }}
         />
       </Show>
