@@ -421,6 +421,23 @@ func TestUpdateNotePersistsTitleAndContent(t *testing.T) {
 		t.Fatalf("updated note = %#v; title/content were not persisted", updated)
 	}
 
+	// Plain text/code notes are indexed directly from content. The redundant
+	// search_content projection must be cleared in the same UPDATE.
+	var searchContent string
+	if err := db.QueryRow(`SELECT COALESCE(search_content, '') FROM notes WHERE id = ?`, note.ID).Scan(&searchContent); err != nil {
+		t.Fatalf("read plain-text search_content: %v", err)
+	}
+	if searchContent != "" {
+		t.Fatalf("plain-text search_content = %q, want empty", searchContent)
+	}
+	var ftsMatches int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM notes_fts WHERE notes_fts MATCH ?`, `"persist"`).Scan(&ftsMatches); err != nil {
+		t.Fatalf("search updated plain-text note: %v", err)
+	}
+	if ftsMatches != 1 {
+		t.Fatalf("updated plain-text FTS matches = %d, want 1", ftsMatches)
+	}
+
 	getRequest := httptest.NewRequest(http.MethodGet, "/api/notes/"+note.ID, nil)
 	getResponse := httptest.NewRecorder()
 	handler.ServeHTTP(getResponse, getRequest)
@@ -433,6 +450,63 @@ func TestUpdateNotePersistsTitleAndContent(t *testing.T) {
 	}
 	if loaded.Title != "After" || loaded.Content != "This content must persist." {
 		t.Fatalf("reloaded note = %#v; persisted values differ", loaded)
+	}
+}
+
+func TestUpdateStructuredNoteRefreshesSearchProjectionInSingleUpdate(t *testing.T) {
+	db, err := database.Open(filepath.Join(t.TempDir(), "update-structured-note.db"))
+	if err != nil {
+		t.Fatalf("open database: %v", err)
+	}
+	defer db.Close()
+
+	handler := New(db, fstest.MapFS{})
+	note := createTestNote(t, handler, "Structured note", nil)
+	body, err := json.Marshal(map[string]string{
+		"type":    "drawing",
+		"content": `{"elements":[{"type":"text","text":"distinctive drawing phrase"}]}`,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	request := httptest.NewRequest(http.MethodPatch, "/api/notes/"+note.ID, bytes.NewReader(body))
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, request)
+	if response.Code != http.StatusOK {
+		t.Fatalf("structured update status = %d; body = %s", response.Code, response.Body.String())
+	}
+
+	var searchContent string
+	if err := db.QueryRow(`SELECT COALESCE(search_content, '') FROM notes WHERE id = ?`, note.ID).Scan(&searchContent); err != nil {
+		t.Fatalf("read structured search_content: %v", err)
+	}
+	if searchContent != "distinctive drawing phrase" {
+		t.Fatalf("structured search_content = %q, want extracted drawing text", searchContent)
+	}
+	var ftsMatches int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM notes_fts WHERE notes_fts MATCH ?`, `"distinctive"`).Scan(&ftsMatches); err != nil {
+		t.Fatalf("search updated drawing note: %v", err)
+	}
+	if ftsMatches != 1 {
+		t.Fatalf("updated drawing FTS matches = %d, want 1", ftsMatches)
+	}
+
+	// Switching back to plain text removes the structured projection.
+	plainBody, err := json.Marshal(map[string]string{"type": "text", "content": "plain text body"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	plainRequest := httptest.NewRequest(http.MethodPatch, "/api/notes/"+note.ID, bytes.NewReader(plainBody))
+	plainResponse := httptest.NewRecorder()
+	handler.ServeHTTP(plainResponse, plainRequest)
+	if plainResponse.Code != http.StatusOK {
+		t.Fatalf("plain-text conversion status = %d; body = %s", plainResponse.Code, plainResponse.Body.String())
+	}
+	if err := db.QueryRow(`SELECT COALESCE(search_content, '') FROM notes WHERE id = ?`, note.ID).Scan(&searchContent); err != nil {
+		t.Fatalf("read converted plain-text search_content: %v", err)
+	}
+	if searchContent != "" {
+		t.Fatalf("converted plain-text search_content = %q, want empty", searchContent)
 	}
 }
 
