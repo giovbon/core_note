@@ -199,14 +199,26 @@ func TestIndexerInvalidatesMalformedLegacyEmbeddingForReindex(t *testing.T) {
 	`, ModelID, invalidBlob, updatedAt); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := db.Exec(`
+		INSERT INTO notes(id, title, type, content, updated_at, is_deleted)
+		VALUES('wrong-size-legacy', 'wrong size', 'text', 'texto para reindexar', ?, 0)
+	`, updatedAt); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`
+		INSERT INTO note_embeddings(note_id, model_id, dimensions, vector, note_updated_at, embedded_at)
+		VALUES('wrong-size-legacy', ?, 2, ?, ?, 'old-time')
+	`, ModelID, []byte{1, 2, 3}, updatedAt); err != nil {
+		t.Fatal(err)
+	}
 
 	indexer := &Indexer{db: db}
 	result, err := indexer.compactLegacyEmbeddingBatch(context.Background(), "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if result.invalidated != 1 || result.converted != 0 || !result.done {
-		t.Fatalf("compaction result = %#v, want one invalidation and completed scan", result)
+	if result.invalidated != 2 || result.converted != 0 || !result.done {
+		t.Fatalf("compaction result = %#v, want two invalidations and completed scan", result)
 	}
 	var freshness string
 	if err := db.QueryRow("SELECT note_updated_at FROM note_embeddings WHERE note_id = 'invalid-legacy'").Scan(&freshness); err != nil {
@@ -219,7 +231,11 @@ func TestIndexerInvalidatesMalformedLegacyEmbeddingForReindex(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(pending) != 1 || pending[0].ID != "invalid-legacy" {
-		t.Fatalf("pending notes = %#v, want invalid legacy note queued for reindex", pending)
+	pendingIDs := make(map[string]bool, len(pending))
+	for _, note := range pending {
+		pendingIDs[note.ID] = true
+	}
+	if len(pending) != 2 || !pendingIDs["invalid-legacy"] || !pendingIDs["wrong-size-legacy"] {
+		t.Fatalf("pending notes = %#v, want both malformed legacy notes queued for reindex", pending)
 	}
 }

@@ -374,7 +374,7 @@ func (i *Indexer) compactLegacyEmbeddingBatch(ctx context.Context, afterNoteID s
 		  AND e.dimensions > 0
 		  AND e.note_updated_at = n.updated_at
 		  AND n.is_deleted = 0
-		  AND length(e.vector) = e.dimensions * 4
+		  AND length(e.vector) <> e.dimensions * 2
 		ORDER BY e.note_id
 		LIMIT ?
 	`, ModelID, afterNoteID, legacyEmbeddingCompactionBatchSize)
@@ -394,6 +394,7 @@ func (i *Indexer) compactLegacyEmbeddingBatch(ctx context.Context, afterNoteID s
 		if valid {
 			candidate.encoded, valid = EncodeVectorFloat16(decoded)
 		}
+		candidate.vectorBytes = len(rawVector)
 		candidate.valid = valid
 		candidates = append(candidates, candidate)
 	}
@@ -460,7 +461,7 @@ func (i *Indexer) compactLegacyEmbeddingBatch(ctx context.Context, afterNoteID s
 			// regular indexer regenerates it from the original note content.
 			update, err = invalidateStmt.ExecContext(ctx,
 				candidate.noteID, ModelID, candidate.dimensions,
-				candidate.updatedAt, candidate.dimensions*4,
+				candidate.updatedAt, candidate.vectorBytes,
 			)
 		}
 		if err != nil {
@@ -483,11 +484,12 @@ func (i *Indexer) compactLegacyEmbeddingBatch(ctx context.Context, afterNoteID s
 }
 
 type legacyEmbeddingCandidate struct {
-	noteID     string
-	dimensions int
-	updatedAt  string
-	encoded    []byte
-	valid      bool
+	noteID      string
+	dimensions  int
+	updatedAt   string
+	vectorBytes int
+	encoded     []byte
+	valid       bool
 }
 
 func waitForContext(ctx context.Context, duration time.Duration) bool {
