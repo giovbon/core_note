@@ -22,33 +22,44 @@ import (
 // Go reports ns/op, B/op and allocs/op. Seeding is excluded from timing.
 // The nested VectorStorageFormats_50k benchmark compares full SQLite BLOB scans.
 func BenchmarkHybridSearchCandidates(b *testing.B) {
-	for _, noteCount := range []int{1_000, 10_000, 50_000} {
-		noteCount := noteCount
-		b.Run(fmt.Sprintf("Notes_%d", noteCount), func(b *testing.B) {
-			db := newHybridSearchBenchmarkDB(b, noteCount)
-			defer db.Close()
+	for _, storageFormat := range []struct {
+		name string
+		fp16 bool
+	}{
+		{name: "Float32", fp16: false},
+		{name: "Float16", fp16: true},
+	} {
+		storageFormat := storageFormat
+		b.Run(storageFormat.name, func(b *testing.B) {
+			for _, noteCount := range []int{1_000, 10_000, 50_000} {
+				noteCount := noteCount
+				b.Run(fmt.Sprintf("Notes_%d", noteCount), func(b *testing.B) {
+					db := newHybridSearchBenchmarkDB(b, noteCount, storageFormat.fp16)
+					defer db.Close()
 
-			parsed, err := parseSearchQuery("needle")
-			if err != nil {
-				b.Fatal(err)
-			}
-			request := httptest.NewRequest("GET", "/api/search/hybrid?q=needle", nil)
-			server := &Server{db: db}
-			settings := appSettings{SearchTextWeight: 60, SearchSemanticWeight: 40, HybridSearchSemanticFloorPercent: defaultHybridSearchSemanticFloorPercent}
-			queryVector := make([]float32, testEmbeddingDimensions)
-			queryVector[0] = 1
+					parsed, err := parseSearchQuery("needle")
+					if err != nil {
+						b.Fatal(err)
+					}
+					request := httptest.NewRequest("GET", "/api/search/hybrid?q=needle", nil)
+					server := &Server{db: db}
+					settings := appSettings{SearchTextWeight: 60, SearchSemanticWeight: 40, HybridSearchSemanticFloorPercent: defaultHybridSearchSemanticFloorPercent}
+					queryVector := make([]float32, testEmbeddingDimensions)
+					queryVector[0] = 1
 
-			b.ReportAllocs()
-			b.ReportMetric(float64(noteCount), "notes")
-			b.ResetTimer()
-			for i := 0; i < b.N; i++ {
-				results, err := server.hybridSearchCandidates(request, parsed, settings, queryVector, true)
-				if err != nil {
-					b.Fatal(err)
-				}
-				if len(results) == 0 {
-					b.Fatal("hybrid search returned no candidates")
-				}
+					b.ReportAllocs()
+					b.ReportMetric(float64(noteCount), "notes")
+					b.ResetTimer()
+					for i := 0; i < b.N; i++ {
+						results, err := server.hybridSearchCandidates(request, parsed, settings, queryVector, true)
+						if err != nil {
+							b.Fatal(err)
+						}
+						if len(results) == 0 {
+							b.Fatal("hybrid search returned no candidates")
+						}
+					}
+				})
 			}
 		})
 	}
@@ -209,7 +220,7 @@ func scanVectorFormatBenchmark(db *sql.DB, format int, query []float32) (float64
 	return totalScore, nil
 }
 
-func newHybridSearchBenchmarkDB(b *testing.B, noteCount int) *sql.DB {
+func newHybridSearchBenchmarkDB(b *testing.B, noteCount int, useFloat16 bool) *sql.DB {
 	b.Helper()
 	db, err := database.Open(filepath.Join(b.TempDir(), "hybrid-search-benchmark.sqlite"))
 	if err != nil {
@@ -252,6 +263,14 @@ func newHybridSearchBenchmarkDB(b *testing.B, noteCount int) *sql.DB {
 	vector := make([]float32, testEmbeddingDimensions)
 	vector[0] = 1
 	encodedVector := semantic.EncodeVector(vector)
+	if useFloat16 {
+		compact, ok := semantic.EncodeVectorFloat16(vector)
+		if !ok {
+			_ = db.Close()
+			b.Fatal("encode benchmark vector as FP16")
+		}
+		encodedVector = compact
+	}
 	for index := 0; index < noteCount; index++ {
 		id := fmt.Sprintf("hybrid-note-%06d", index)
 		title := fmt.Sprintf("Synthetic note %06d", index)
