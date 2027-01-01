@@ -113,29 +113,36 @@ Desde então, a manutenção do FTS foi alterada:
 
 A melhoria do autosave foi medida em uma comparação A/B no mesmo runner, com 100 atualizações HTTP por tamanho de banco. O cenário `write_update` mede o endpoint real de edição, incluindo transação, gatilhos FTS5 e resposta HTTP. Os resultados estão na seção seguinte.
 
-### Benchmark A/B do autosave FTS (01/01/2027)
+### Benchmark comparativo do FTS5 e autosave (01/01/2027)
 
-Execução pareada no workflow [Autosave FTS benchmark #1](https://github.com/giovbon/core_note/actions/runs/53081822588), com resultados brutos no artefato [autosave-fts-benchmark](https://github.com/giovbon/core_note/actions/runs/53081822588).
+Execução em três revisões no mesmo runner, no workflow [Autosave FTS benchmark #2](https://github.com/giovbon/core_note/actions/runs/53082149248). O workflow executa 100 requisições HTTP PATCH por tamanho em cada revisão e publica os três JSONs no artefato [fts-autosave-benchmark](https://github.com/giovbon/core_note/actions/runs/53082149248).
 
-- **Antes:** commit `c9e537d`, anterior à alteração de autosave do commit `8802e50`.
-- **Depois:** código da aplicação no commit `d989b03` (o commit `47fe63b` adicionou o workflow de benchmark, sem alterar o código da aplicação).
-- **Ambiente:** GitHub Actions `ubuntu-latest`, AMD EPYC 7763 (4 vCPUs), Linux 7.0.0-1024-azure, Go 1.26.0.
-- **Carga:** bancos sintéticos com 1.000, 10.000, 50.000 e 100.000 notas; 100 requisições PATCH por tamanho; cada operação cria uma nota temporária, atualiza seu conteúdo e a exclui. A fase concorrente foi desativada para isolar as latências sequenciais.
+- **Antes da migration 028:** commit `2684df2`, sem a tabela `note_fts_keys` e com a manutenção do FTS procurando a nota pela coluna `note_id`.
+- **Depois da migration 028, antes da otimização de autosave:** commit `c9e537d`.
+- **Código atual:** aplicação no commit `d989b03`; o commit `38cdc67` adicionou apenas a comparação automatizada.
 
-Resultados em milissegundos para o endpoint de edição:
+Ambiente: GitHub Actions `ubuntu-latest`, AMD EPYC 9V74, 4 vCPUs, Linux 7.0.0-1024-azure, Go 1.26.0. Foram usados bancos sintéticos com 1.000, 10.000, 50.000 e 100.000 notas. Cada amostra de edição é uma requisição PATCH real ao servidor, executada depois da criação de uma nota sintética; a nota é excluída ao final do ciclo. A carga concorrente foi desativada para comparar latências sequenciais.
 
-| Notas | Amostras | p50 antes | p50 depois | Redução p50 | p95 antes | p95 depois | Redução p95 |
-|---:|---:|---:|---:|---:|---:|---:|---:|
-| 1.000 | 100 / 100 | 0,919 | 0,675 | 26,5% | 1,132 | 0,832 | 26,5% |
-| 10.000 | 100 / 100 | 0,879 | 0,676 | 23,0% | 1,093 | 0,888 | 18,8% |
-| 50.000 | 100 / 100 | 0,915 | 0,676 | 26,2% | 1,143 | 0,848 | 25,8% |
-| 100.000 | 100 / 100 | 0,929 | 0,685 | 26,2% | 1,127 | 0,851 | 24,5% |
+Latência do endpoint de edição em milissegundos (p50 / p95):
 
-A redução média foi de **25,5% no p50** e **23,9% no p95**. O ganho permaneceu consistente entre 1.000 e 100.000 notas, sem crescimento perceptível da latência de edição conforme o índice aumentou.
+| Notas | Antes da 028 | Após 028, antes do autosave otimizado | Código atual | Ganho da 028 (p50 / p95) | Ganho do autosave (p50 / p95) | Ganho acumulado (p50 / p95) |
+|---:|---:|---:|---:|---:|---:|---:|
+| 1.000 | 1,210 / 1,528 | 0,665 / 0,984 | 0,501 / 0,723 | 45,1% / 35,6% | 24,6% / 26,6% | 58,6% / 52,7% |
+| 10.000 | 9,343 / 9,686 | 0,675 / 0,855 | 0,509 / 0,683 | 92,8% / 91,2% | 24,5% / 20,2% | 94,5% / 93,0% |
+| 50.000 | 46,263 / 47,297 | 0,661 / 0,871 | 0,514 / 0,720 | 98,6% / 98,2% | 22,2% / 17,3% | 98,9% / 98,5% |
+| 100.000 | 93,474 / 102,500 | 0,663 / 0,814 | 0,513 / 0,642 | 99,3% / 99,2% | 22,6% / 21,2% | 99,5% / 99,4% |
 
-**O que esta comparação isola:** a migração `028_fts_rowid_keys.sql` já existia nas duas versões. Portanto, este A/B mede principalmente a remoção da segunda instrução `UPDATE` que reconstruía o registro FTS novamente e a redução da leitura desnecessária do conteúdo anterior. Ele não mede a melhoria original da migração 028, que eliminou a procura linear por `note_id` no FTS5. Por isso, os valores históricos de aproximadamente 141 ms em 100.000 notas, obtidos antes daquela migração, não devem ser comparados diretamente com os 0,685 ms desta execução.
+Cada valor representa 100 amostras. Percentuais positivos indicam redução de latência em relação à coluna anterior.
 
-A medição foi feita em runner compartilhado de CI, não no equipamento local de produção. Os valores absolutos dependem de CPU, armazenamento e carga do sistema; a comparação pareada é mais útil para estimar o efeito relativo da alteração. Para verificar a latência no equipamento de uso, execute `make bench-scale` com a mesma versão do código e os mesmos parâmetros.
+**Interpretação:**
+
+1. A manutenção antiga do FTS apresentava crescimento praticamente linear com a quantidade de notas. Com 100.000 notas, a mediana da edição chegou a 93,47 ms.
+2. A migration 028 introduziu uma chave única `note_id → fts_rowid` e passou a excluir o documento pelo `rowid` inteiro. Após essa mudança, a mediana ficou próxima de 0,66 ms mesmo com 100.000 notas.
+3. A otimização posterior do autosave removeu a segunda instrução `UPDATE` que reconstruía o documento FTS novamente e evitou carregar o corpo antigo da nota sem necessidade. Isso reduziu mais 22–25% da mediana em todos os tamanhos testados.
+
+A migration 028 foi introduzida no mesmo commit que as migrations 029 e 030; porém, no PATCH medido (alteração apenas do conteúdo), o caminho que muda de forma relevante é o gatilho `notes_fts_update`, que passa a excluir por `rowid`. A migration 029 mantém o índice de sugestões de títulos, cujo gatilho é acionado por alterações de título/estado, não pela alteração de conteúdo isolada deste teste; a 030 é voltada à seleção de candidatos semânticos.
+
+O A/B anterior de duas revisões também mostrou redução do autosave, mas esta execução de três revisões é a referência principal porque separa o comportamento anterior à chave de rowid do ganho adicional do autosave. Os números absolutos dependem do runner e não devem ser tratados como promessa de latência em hardware local; a tendência relativa foi medida sob as mesmas condições.
 
 A busca FTS ampla, a árvore com muitos irmãos e o escaneamento de todos os embeddings na busca semântica ainda merecem medições próprias. O formato plano do fixture exagera o custo da árvore; uma hierarquia com conjuntos de irmãos menores reduz essa parcela. A carga mista histórica com 8 concorrentes também mostrou saturação do pool de duas conexões, mas deve ser repetida no código atual: sua p95 inclui a fila de espera e o resultado depende do equipamento e da distribuição da carga.
 
