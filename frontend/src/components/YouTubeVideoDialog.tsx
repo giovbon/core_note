@@ -10,17 +10,18 @@ export default function YouTubeVideoDialog(props: {
 }) {
   const [url, setUrl] = createSignal("");
   const [error, setError] = createSignal("");
+  let urlInput: HTMLInputElement | undefined;
   let confirmed = false;
 
   function confirm(dialog: { close: (after?: () => void) => void }) {
     if (confirmed) return;
-    const videoId = parseYouTubeVideoId(url());
+    const videoId = parseYouTubeVideoId(urlInput?.value ?? url());
     if (!videoId) {
       setError("Cole um link válido do YouTube.");
       return;
     }
     confirmed = true;
-    dialog.close(() => props.onInsert(videoId));
+    props.onInsert(videoId);
   }
 
   return (
@@ -48,6 +49,7 @@ export default function YouTubeVideoDialog(props: {
           <input
             id="youtube-video-url"
             class="youtube-video-url"
+            ref={(element) => { urlInput = element; }}
             value={url()}
             onInput={(event) => { setUrl(event.currentTarget.value); setError(""); }}
             placeholder="https://www.youtube.com/watch?v=..."
