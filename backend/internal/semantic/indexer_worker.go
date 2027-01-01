@@ -175,10 +175,10 @@ func parseWorkerResponse(responseBytes []byte, items []workerInput, normalize bo
 		vectors[index] = vector
 	}
 	return workerEmbeddings{
-		modelID: ModelKey(response.ModelID, response.ModelRevision),
+		modelID:       ModelKey(response.ModelID, response.ModelRevision),
 		modelRevision: strings.ToLower(response.ModelRevision),
-		dimensions: response.Dimensions,
-		vectors: vectors,
+		dimensions:    response.Dimensions,
+		vectors:       vectors,
 	}, nil
 }
 

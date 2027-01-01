@@ -64,7 +64,7 @@ func TestNoteRecommendationsSemanticQuality(t *testing.T) {
 	embeddings := createNoteWithContent(t, handler, "Embeddings semânticos com Model2Vec",
 		"O sistema transforma o título, as tags e o conteúdo de cada nota em vetores numéricos densos. A similaridade de cosseno compara os embeddings para encontrar documentos semanticamente próximos e recomendar notas relacionadas.")
 	quantization := createNoteWithContent(t, handler, "Pesos INT8 do modelo Pititinga",
-	"O worker Model2Vec quantiza os pesos do modelo Pititinga em INT8 durante a carga. Os embeddings normalizados das notas são persistidos separadamente em FP16 no SQLite.")
+		"O worker Model2Vec quantiza os pesos do modelo Pititinga em INT8 durante a carga. Os embeddings normalizados das notas são persistidos separadamente em FP16 no SQLite.")
 
 	noteIDs := []string{hvac.ID, hvacMaintenance.ID, hvacDiagnosis.ID, embeddings.ID, quantization.ID}
 	waitForModelEmbeddings(t, db, handler.server.indexer, len(noteIDs))

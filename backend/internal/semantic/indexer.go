@@ -363,4 +363,3 @@ func (i *Indexer) nextIdleWait(now time.Time) time.Duration {
 	}
 	return idlePollInterval
 }
-
