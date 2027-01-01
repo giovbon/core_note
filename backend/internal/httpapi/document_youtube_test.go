@@ -1,6 +1,14 @@
 package httpapi
 
-import "testing"
+import (
+	"bytes"
+	"encoding/json"
+	"net/http"
+	"path/filepath"
+	"testing"
+
+	"example.com/notes-core/backend/internal/database"
+)
 
 func TestValidateAndProjectDocumentWithYouTubeVideoAndTimestamp(t *testing.T) {
  raw := []byte("{\"type\":\"doc\",\"content\":[{\"type\":\"youtubeVideo\",\"attrs\":{\"blockId\":\"0123456789abcdef0123456789abcdef\",\"videoId\":\"dQw4w9WgXcQ\"}},{\"type\":\"paragraph\",\"content\":[{\"type\":\"text\",\"text\":\"Goroutines começam aqui [3:06].\",\"marks\":[{\"type\":\"videoTimestamp\",\"attrs\":{\"blockId\":\"0123456789abcdef0123456789abcdef\",\"seconds\":186}}]}]}]}")
@@ -27,4 +35,63 @@ func TestValidateAndProjectDocumentRejectsInvalidYouTubeBlocksAndTimestamps(t *t
    if _, _, err := validateAndProjectDocument([]byte(test.document)); err == nil { t.Fatal("expected invalid document to be rejected") }
   })
  }
+}
+
+func TestYouTubeVideoDocumentPersistsThroughNotesAPI(t *testing.T) {
+	db, err := database.Open(filepath.Join(t.TempDir(), "youtube-document.db"))
+	if err != nil {
+		t.Fatalf("open database: %v", err)
+	}
+	defer db.Close()
+
+	handler := New(db, nil)
+	note := createTestNote(t, handler, "Aula de Go", nil)
+	blockID := "0123456789abcdef0123456789abcdef"
+	document := map[string]any{
+		"type": "doc",
+		"content": []any{
+			map[string]any{
+				"type": "youtubeVideo",
+				"attrs": map[string]any{"blockId": blockID, "videoId": "dQw4w9WgXcQ"},
+			},
+			map[string]any{
+				"type": "paragraph",
+				"content": []any{
+					map[string]any{
+						"type": "text",
+						"text": "Goroutines começam aqui [3:06].",
+						"marks": []any{
+							map[string]any{
+								"type": "videoTimestamp",
+								"attrs": map[string]any{"blockId": blockID, "seconds": 186},
+							},
+						},
+					},
+				},
+			},
+		},
+	}
+	response := doJSONRequest(t, handler, http.MethodPatch, "/api/notes/"+note.ID, map[string]any{
+		"document": document,
+		"expectedUpdatedAt": note.UpdatedAt,
+	})
+	if response.Code != http.StatusOK {
+		t.Fatalf("save YouTube video document status = %d; body = %s", response.Code, response.Body.String())
+	}
+
+	var saved Note
+	if err := json.Unmarshal(response.Body.Bytes(), &saved); err != nil {
+		t.Fatalf("decode saved video note: %v", err)
+	}
+	if saved.DocumentVersion != 5 || len(saved.Document) == 0 {
+		t.Fatalf("saved document/version = %s / %d, want version 5", saved.Document, saved.DocumentVersion)
+	}
+	if saved.Content != "Goroutines começam aqui [3:06]." {
+		t.Fatalf("saved text projection = %q", saved.Content)
+	}
+
+	search := doJSONRequest(t, handler, http.MethodGet, "/api/search?q=Goroutines", nil)
+	if search.Code != http.StatusOK || !bytes.Contains(search.Body.Bytes(), []byte(note.ID)) {
+		t.Fatalf("FTS did not find video-note text projection: status=%d body=%s", search.Code, search.Body.String())
+	}
 }

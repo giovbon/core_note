@@ -37,7 +37,7 @@ describe("video timestamps", () => {
     expect(parseVideoTimestamp(value)).toBe(expected);
   });
 
-  it.each(["3:6", "3:60", "1:60:00", "abc", "1:02:03:04"])("rejects %s", (value) => {
+  it.each(["3:6", "3:60", "1:60:00", "abc", "1:02:03:04", "169:00:00"])("rejects %s", (value) => {
     expect(parseVideoTimestamp(value)).toBeNull();
   });
 

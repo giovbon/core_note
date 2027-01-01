@@ -33,9 +33,10 @@ export function parseVideoTimestamp(value: string): number | null {
   const numbers = normalized.split(":").map(Number);
   if (numbers.some((part) => !Number.isSafeInteger(part) || part < 0)) return null;
   if (numbers[numbers.length - 1] > 59 || (numbers.length === 3 && numbers[1] > 59)) return null;
-  return numbers.length === 2
+  const seconds = numbers.length === 2
     ? numbers[0] * 60 + numbers[1]
     : numbers[0] * 3600 + numbers[1] * 60 + numbers[2];
+  return seconds <= 7 * 24 * 60 * 60 ? seconds : null;
 }
 
 export function formatVideoTimestamp(totalSeconds: number): string {
