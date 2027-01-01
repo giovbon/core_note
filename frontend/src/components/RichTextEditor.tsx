@@ -1015,6 +1015,14 @@ export default function RichTextEditor(props: Props) {
             return true;
           },
         },
+        handleClick: (_view, _pos, event) => {
+          if (!(event.target instanceof Element)) return false;
+          const id = event.target.closest("[data-note-id]")?.getAttribute("data-note-id");
+          if (!id) return false;
+          event.preventDefault();
+          props.onOpenNote(id);
+          return true;
+        },
         attributes: {
           class: "tiptap-content",
           role: "textbox",

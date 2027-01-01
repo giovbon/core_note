@@ -10,13 +10,16 @@ export default function YouTubeVideoDialog(props: {
 }) {
   const [url, setUrl] = createSignal("");
   const [error, setError] = createSignal("");
+  let confirmed = false;
 
   function confirm(dialog: { close: (after?: () => void) => void }) {
+    if (confirmed) return;
     const videoId = parseYouTubeVideoId(url());
     if (!videoId) {
       setError("Cole um link válido do YouTube.");
       return;
     }
+    confirmed = true;
     dialog.close(() => props.onInsert(videoId));
   }
 
@@ -58,7 +61,7 @@ export default function YouTubeVideoDialog(props: {
           </p>
           <footer class="youtube-video-actions">
             <Button variant="ghost" onClick={() => dialog.close()}>Cancelar</Button>
-            <Button variant="primary" type="submit">Inserir vídeo</Button>
+            <Button variant="primary" type="button" onClick={() => confirm(dialog)}>Inserir vídeo</Button>
           </footer>
         </form>
       )}
