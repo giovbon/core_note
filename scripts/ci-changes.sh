@@ -40,7 +40,7 @@ else
             ;;
         esac
         case "$file" in
-          backend/internal/database/*|backend/internal/semantic/*|backend/internal/httpapi/search*.go|backend/internal/httpapi/recommendations*.go|backend/internal/httpapi/capture_suggestions*.go)
+          backend/internal/database/*|backend/internal/semantic/*|backend/internal/httpapi/search*.go|backend/internal/httpapi/hybrid_search*.go|backend/internal/httpapi/semantic_candidates*.go|backend/internal/httpapi/recommendations*.go|backend/internal/httpapi/capture_suggestions*.go)
             performance=true
             ;;
         esac
