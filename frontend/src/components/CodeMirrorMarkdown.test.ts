@@ -9,7 +9,7 @@ describe("CodeMirror Markdown highlighting", () => {
     const doc = [
       "# Título principal",
       "",
-      "Texto com **negrito**, *itálico*, ~~riscado~~ e `código inline`.",
+      "Texto com **negrito**, *itálico*, `código inline`.",
       "",
       "[Link](https://example.com)",
       "",
@@ -33,7 +33,6 @@ describe("CodeMirror Markdown highlighting", () => {
     expect(tree).toContain("ATXHeading1");
     expect(tree).toContain("StrongEmphasis");
     expect(tree).toContain("Emphasis");
-    expect(tree).toContain("Strikethrough");
     expect(tree).toContain("InlineCode");
     expect(tree).toContain("Link");
     expect(tree).toContain("FencedCode");

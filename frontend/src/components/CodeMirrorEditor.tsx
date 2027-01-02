@@ -4,8 +4,8 @@ import { css } from "@codemirror/lang-css";
 import { go } from "@codemirror/lang-go";
 import { html } from "@codemirror/lang-html";
 import { javascript } from "@codemirror/lang-javascript";
-import { markdown } from "@codemirror/lang-markdown";
 import { json } from "@codemirror/lang-json";
+import { markdown } from "@codemirror/lang-markdown";
 import { python } from "@codemirror/lang-python";
 import { sql } from "@codemirror/lang-sql";
 import { yaml } from "@codemirror/lang-yaml";
@@ -115,7 +115,7 @@ function languageExtension(language: CodeLanguage): Extension {
     case "markdown":
       return markdown({
         codeLanguages: (info) => {
-          const language = info.trim().toLowerCase().split(/\\s+/)[0];
+          const language = info.trim().toLowerCase().split(/\s+/)[0];
           switch (language) {
             case "js":
             case "jsx":
