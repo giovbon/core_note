@@ -143,8 +143,11 @@ const editorTheme = EditorView.theme({
   "&.cm-focused .cm-cursor": {
     borderLeftColor: "#a7d3bf",
   },
-  "&.cm-focused .cm-selectionBackground, .cm-selectionBackground": {
-    backgroundColor: "#344c5d",
+  "&.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground": {
+    backgroundColor: "rgba(126, 177, 226, 0.38)",
+  },
+  ".cm-selectionBackground": {
+    backgroundColor: "rgba(126, 177, 226, 0.24)",
   },
   ".cm-tooltip": {
     backgroundColor: "#202832",
