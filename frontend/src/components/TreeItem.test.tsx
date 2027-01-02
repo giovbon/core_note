@@ -83,6 +83,25 @@ describe("TreeItem", () => {
     expect(onDeleteNote).toHaveBeenCalledWith("note-1", "Nota de teste");
   });
 
+  it("cria uma subnota pelo botão de mais ao lado da lixeira", () => {
+    container = document.createElement("div");
+    document.body.appendChild(container);
+    const onCreateChild = vi.fn();
+    dispose = render(() => (
+      <ul><TreeItem node={node} parentId="parent" position={1} siblingCount={3} depth={0}
+        isExpanded={false} canExpand={true} loading={false} selectedId={() => null}
+        titleOverrides={() => ({})} onExpandedChange={() => {}} onSelect={() => {}}
+        onOpenMenu={() => {}} onMoveBranch={async () => {}} onMoveAttachment={async () => {}}
+        onCreateChild={onCreateChild}
+      /></ul>
+    ), container);
+    const addButton = container.querySelector<HTMLButtonElement>('button[title="Nova subnota"]');
+    expect(addButton).not.toBeNull();
+    expect(addButton!.getAttribute("aria-label")).toBe('Criar subnota em "Nota de teste"');
+    addButton!.click();
+    expect(onCreateChild).toHaveBeenCalledWith("note-1", "branch-1");
+  });
+
   it("shows a clone action when another note is selected", () => {
     container = document.createElement("div");
     document.body.appendChild(container);

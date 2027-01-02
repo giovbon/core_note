@@ -456,6 +456,7 @@ export default function App(props: { onLogout?: () => void } = {}) {
           moveBranch={moveBranch}
           moveAttachment={moveAttachmentById}
           requestDeleteNote={requestDeleteNote}
+          createTreeChild={(noteId, branchId) => { void createTreeChild(noteId, branchId); }}
           linkSelectedNote={linkSelectedNote}
           retryTreeCollection={retryTreeCollection}
           openAttachment={openAttachment}

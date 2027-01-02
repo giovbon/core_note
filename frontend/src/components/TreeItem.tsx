@@ -70,6 +70,7 @@ interface Props {
   onMoveBranch: (branchId: string, parentId: string | null, position?: number) => Promise<void>;
   onMoveAttachment: (attachmentId: string, parentId: string | null) => Promise<void>;
   onDeleteNote?: (noteId: string, noteTitle: string) => void;
+  onCreateChild?: (noteId: string, branchId: string) => void;
   onLinkSelected?: (parentId: string, parentTitle: string) => Promise<void>;
 }
 
@@ -259,18 +260,32 @@ export default function TreeItem(props: Props) {
             <Icon name="link" size={14} />
           </button>
         </Show>
-        <Show when={props.onDeleteNote}>
+        <Show when={props.onCreateChild || props.onDeleteNote}>
           <div class="tree-reorder" aria-label="Ações da nota">
-            <button
-              class="tree-reorder-button danger" type="button" title="Excluir nota"
-              aria-label={`Excluir "${nodeTitle()}"`}
-              draggable="false"
-              onPointerDown={(event) => event.stopPropagation()}
-              onClick={(event) => {
-                event.stopPropagation();
-                props.onDeleteNote?.(props.node.noteId, nodeTitle());
-              }}
-            ><Icon name="trash" size={12} /></button>
+            <Show when={props.onCreateChild}>
+              <button
+                class="tree-reorder-button" type="button" title="Nova subnota"
+                aria-label={`Criar subnota em "${nodeTitle()}"`}
+                draggable="false"
+                onPointerDown={(event) => event.stopPropagation()}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  props.onCreateChild?.(props.node.noteId, props.node.branchId);
+                }}
+              ><Icon name="plus" size={12} /></button>
+            </Show>
+            <Show when={props.onDeleteNote}>
+              <button
+                class="tree-reorder-button danger" type="button" title="Excluir nota"
+                aria-label={`Excluir "${nodeTitle()}"`}
+                draggable="false"
+                onPointerDown={(event) => event.stopPropagation()}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  props.onDeleteNote?.(props.node.noteId, nodeTitle());
+                }}
+              ><Icon name="trash" size={12} /></button>
+            </Show>
           </div>
         </Show>
         <button

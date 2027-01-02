@@ -81,6 +81,7 @@ interface AppSidebarProps {
   moveBranch: (branchId: string, parentId: string | null, position?: number) => Promise<void>;
   moveAttachment: (attachmentId: string, parentId: string | null, position?: number) => Promise<void>;
   requestDeleteNote: (noteId: string, noteTitle: string) => void;
+  createTreeChild: (noteId: string, branchId: string) => void;
   linkSelectedNote: (parentId: string, parentTitle: string) => Promise<void>;
   retryTreeCollection: (parentId: string | null) => void;
   openAttachment: (attachment: Attachment) => Promise<void>;
@@ -207,6 +208,7 @@ export default function AppSidebar(props: AppSidebarProps) {
                         onMoveBranch={props.moveBranch}
                         onMoveAttachment={(attachmentId, parentId) => props.moveAttachment(attachmentId, parentId)}
                         onDeleteNote={props.requestDeleteNote}
+                        onCreateChild={props.createTreeChild}
                         onLinkSelected={props.linkSelectedNote}
                       />
                     ) : attachment() ? (
