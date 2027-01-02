@@ -633,6 +633,7 @@ export default function RichTextEditor(props: Props) {
     { id: "image", title: "Inserir imagem", description: "Anexar imagem ao texto", kind: "arquivo", icon: "image" },
     { id: "tasks", title: "Lista de tarefas", description: "Lista com caixas de marcação", kind: "lista", icon: "list" },
     { id: "progress", title: "Progresso das tarefas", description: "Barra de progresso das tarefas desta nota", kind: "progresso", icon: "progress" },
+    { id: "code", title: "Bloco de código", description: "Inserir código com destaque de sintaxe", kind: "código", icon: "code" },
     { id: "math", title: "Fórmula em linha", description: "Inserir expressão no parágrafo", kind: "LaTeX", glyph: "∑" },
     { id: "equation", title: "Equação em bloco", description: "Inserir fórmula destacada", kind: "LaTeX", glyph: "∑" },
     { id: "youtube", title: "Vídeo do YouTube", description: "Incorporar vídeo com progresso salvo e marcadores de tempo", kind: "vídeo", glyph: "▶" },
@@ -691,7 +692,10 @@ export default function RichTextEditor(props: Props) {
     }
     instance.commands.focus();
     if (command.id === "image") chooseInlineImage();
-    else if (command.id === "tasks") {
+    else if (command.id === "code") {
+      // Convert the current paragraph so the caret stays inside the code block.
+      instance.chain().focus().toggleCodeBlock().run();
+    } else if (command.id === "tasks") {
       instance.chain().focus().insertContent({
         type: "taskList",
         content: [{ type: "taskItem", attrs: { checked: false }, content: [{ type: "paragraph" }] }],
