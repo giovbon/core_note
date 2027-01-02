@@ -18,6 +18,7 @@ type Note struct {
 	Type            string          `json:"type"`
 	MIME            string          `json:"mime"`
 	Content         string          `json:"content"`
+	CodeLanguage    string          `json:"codeLanguage,omitempty"`
 	Document        json.RawMessage `json:"document,omitempty"`
 	DocumentVersion int             `json:"documentVersion"`
 	CreatedAt       string          `json:"createdAt"`
@@ -48,9 +49,12 @@ func (s *Server) getNote(w http.ResponseWriter, r *http.Request) {
 	var note Note
 	var documentJSON sql.NullString
 	err := s.db.QueryRowContext(r.Context(), `
-		SELECT id, title, type, mime, content, document_json, document_version, created_at, updated_at
-		FROM notes WHERE id = ? AND is_deleted = 0`, id,
-	).Scan(&note.ID, &note.Title, &note.Type, &note.MIME, &note.Content, &documentJSON, &note.DocumentVersion, &note.CreatedAt, &note.UpdatedAt)
+		SELECT n.id, n.title, n.type, n.mime, n.content, COALESCE(code_settings.language, ''),
+		       n.document_json, n.document_version, n.created_at, n.updated_at
+		FROM notes n
+		LEFT JOIN note_code_settings code_settings ON code_settings.note_id = n.id
+		WHERE n.id = ? AND n.is_deleted = 0`, id,
+	).Scan(&note.ID, &note.Title, &note.Type, &note.MIME, &note.Content, &note.CodeLanguage, &documentJSON, &note.DocumentVersion, &note.CreatedAt, &note.UpdatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		writeError(w, http.StatusNotFound, "note_not_found", "Note not found")
 		return

@@ -144,7 +144,7 @@ Defina a variável no ambiente do serviço (por exemplo, em um arquivo de ambien
 - Excluir uma nota move a nota e todas as suas subnotas para o **Limbo**, preservando a hierarquia, atributos e anexos. O Limbo aparece como uma aba na barra lateral, com árvore expansível e restauração da nota sozinha ou da nota com toda a hierarquia. Cada nota no Limbo também oferece uma ação para exclusão definitiva manual, com confirmação, que remove a subárvore inteira e preserva blobs ainda usados por outras notas. Em **Configurações → Limbo** define-se por quantos dias as notas ficam retidas antes da exclusão definitiva (padrão: 7 dias); ao expirar, a exclusão física remove os dados relacionados, o índice FTS e os blobs sem outras referências.
 - Pesquisa textual FTS5 por título e conteúdo, combinável com filtros por operador: `title:termo`, `label:nome=valor` (ou `label:nome` para presença; inclui tags herdadas), `local-label:nome=valor` (somente tags da própria nota), `parent:<id>` (filhos diretos), `in:<id>` (nota e descendentes) e valores entre aspas (`title:"termo exato"`). Documentos ricos mantêm uma projeção textual para indexação.
 - Editor rico para notas de texto com parágrafos, títulos, negrito, itálico, tachado, imagens inline (botão, colagem ou arrastar e soltar), código em linha/bloco, listas, citações e linha horizontal; a barra de formatação é inline e aparece só com texto selecionado; autossalvamento e controle de conflito preservados.
-- Editor de código com numeração de linhas, destaque de sintaxe para JavaScript, TypeScript, Python, Go, JSON, HTML, CSS, SQL e YAML, além de seleção manual de linguagem; conteúdo continua em texto simples e ocupa toda a área disponível do editor.
+- Editor de código com numeração de linhas, destaque de sintaxe para JavaScript, TypeScript, Python, Go, JSON, HTML, CSS, SQL e YAML, além de seleção manual de linguagem persistida por nota; conteúdo continua em texto simples e ocupa toda a área disponível do editor.
 - Schema de documento ProseMirror v5 validado no backend, com blocos de vídeo do YouTube, timestamps clicáveis e progresso de reprodução persistido separadamente; documentos das versões anteriores continuam compatíveis.
 - Paginação com limites explícitos nas listagens, metadados nos cabeçalhos e consumo paginado pelo frontend.
 - Limites de tamanho para requisições e conteúdo de notas, erros JSON padronizados com ID de requisição e logs estruturados.
@@ -163,6 +163,7 @@ Defina a variável no ambiente do serviço (por exemplo, em um arquivo de ambien
 | POST | `/api/notes` | Criar nota; `parentId` opcional |
 | GET | `/api/notes/{id}` | Obter nota |
 | PATCH | `/api/notes/{id}` | Atualizar título/conteúdo/tipo; `expectedUpdatedAt` protege contra sobrescrita concorrente |
+| PUT | `/api/notes/{id}/code-language` | Salvar a linguagem selecionada em uma nota de código |
 | DELETE | `/api/notes/{id}` | Mover a nota e suas subnotas para o Limbo (exclusão lógica) |
 | GET | `/api/limbo` | Listar a árvore de notas no Limbo (`parentId` opcional) |
 | DELETE | `/api/limbo/{id}` | Excluir permanentemente a nota e suas subnotas, somente se estiver no Limbo |

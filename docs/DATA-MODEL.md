@@ -54,6 +54,10 @@ O backup completo inclui um snapshot SQLite independente, criado por VACUUM INTO
 
 A exportação portátil é um ZIP com `manifest.json`, um arquivo Markdown para cada nota ativa em `notes/note-000001.md` (nomes sequenciais, sem refletir a hierarquia) e os blobs referenciados em `blobs/<prefixo>/<sha256>`. O manifesto identifica o formato `notes-core-export`, versão 1, e registra caminho, tamanho e SHA-256 dos arquivos. O conversor preserva o conteúdo textual compatível, links internos e externos, tabelas, listas e links para anexos; não é um snapshot completo do modelo de dados e não transporta a hierarquia, as tags ou os registros do Limbo como entidades separadas. O backup completo, por outro lado, inclui `database.sqlite` e os blobs, permitindo restauração fiel. Ainda não existe importador automático da exportação Markdown.
 
+## note_code_settings
+
+Armazena a linguagem escolhida no seletor do CodeMirror para cada nota de código. A preferência fica separada do conteúdo e do `updated_at`, portanto alternar a linguagem não modifica o texto nem interfere no autosave. A chave primária é `note_id`, com chave estrangeira `ON DELETE CASCADE`; a API só permite salvar preferências em notas do tipo `code` e valida a linguagem contra as opções suportadas pelo editor. Notas existentes sem preferência continuam usando a detecção automática pela extensão do título. O backup completo inclui a tabela por meio do snapshot SQLite; a exportação Markdown portátil não transporta preferências da interface.
+
 ## note_video_progress
 
 Armazena a posição assistida dos blocos nativos do YouTube, separada do conteúdo da nota. A chave primária combina `note_id` e `block_id`, permitindo vários vídeos independentes na mesma nota. `video_id` identifica o vídeo atualmente associado ao bloco; posição, duração e `updated_at` são atualizados pelo player. A chave estrangeira remove o progresso em cascata quando a nota é excluída permanentemente.

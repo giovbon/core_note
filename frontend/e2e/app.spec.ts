@@ -111,6 +111,18 @@ test("code note saves content and preserves detected language after reload", asy
   await expect(page.locator(".cm-content")).toContainText(code);
   await expect(page.getByLabel("Linguagem do código")).toHaveValue("javascript");
 
+  const languageSave = page.waitForResponse((response) =>
+    response.request().method() === "PUT"
+      && /\/api\/notes\/[^/]+\/code-language$/.test(new URL(response.url()).pathname),
+  );
+  await page.getByLabel("Linguagem do código").selectOption("python");
+  expect((await languageSave).status()).toBe(200);
+  await page.reload();
+  await expect(page.locator("header.topbar")).toBeVisible();
+  await clickTreeNote(page, title);
+  await expect(page.getByLabel("Linguagem do código")).toHaveValue("python");
+  await expect(page.locator(".cm-content")).toContainText(code);
+
   const firstLine = page.locator(".cm-line").first();
   await firstLine.click({ position: { x: 20, y: 10 } });
   const activeLine = page.locator(".cm-line.cm-activeLine").first();

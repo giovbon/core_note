@@ -15,25 +15,15 @@ const externalValueChange = Annotation.define<boolean>();
 import { EditorView } from "@codemirror/view";
 import { selectionKeymap } from "./CodeMirrorSelection";
 import { findMarkerOccurrence, type TaskRevealTarget } from "../taskMarkers";
-
-type CodeLanguage =
-  | "plain"
-  | "markdown"
-  | "javascript"
-  | "typescript"
-  | "python"
-  | "go"
-  | "json"
-  | "html"
-  | "css"
-  | "sql"
-  | "yaml";
+import { api, type CodeLanguage } from "../api";
 
 interface Props {
   noteId: string;
   title: string;
   value: string;
   onChange: (value: string) => void;
+  codeLanguage?: CodeLanguage | null;
+  onError?: (message: string) => void;
   revealTarget?: TaskRevealTarget | null;
 }
 
@@ -90,6 +80,12 @@ function detectLanguage(title: string): CodeLanguage {
     default:
       return "plain";
   }
+}
+
+function resolveLanguage(savedLanguage: CodeLanguage | null | undefined, title: string): CodeLanguage {
+  return savedLanguage && languageOptions.some((option) => option.value === savedLanguage)
+    ? savedLanguage
+    : detectLanguage(title);
 }
 
 function languageExtension(language: CodeLanguage): Extension {
@@ -213,12 +209,14 @@ export default function CodeMirrorEditor(props: Props) {
   let lastRevealKey = "";
   const languageSlot = new Compartment();
   const [view, setView] = createSignal<EditorView | null>(null);
-  const [language, setLanguage] = createSignal<CodeLanguage>(detectLanguage(props.title));
+  const [language, setLanguage] = createSignal<CodeLanguage>(resolveLanguage(props.codeLanguage, props.title));
+  const [languageSaving, setLanguageSaving] = createSignal(false);
+  let languageSaveRevision = 0;
 
   onSettled(() => {
     if (!hostElement) return;
 
-    const initialLanguage = detectLanguage(props.title);
+    const initialLanguage = resolveLanguage(props.codeLanguage, props.title);
     setLanguage(initialLanguage);
     const instance = new EditorView({
       parent: hostElement,
@@ -252,15 +250,18 @@ export default function CodeMirrorEditor(props: Props) {
       const currentView = view();
       const noteId = props.noteId;
       const title = props.title;
+      const codeLanguage = props.codeLanguage;
       const value = props.value;
-      return { currentView, noteId, title, value };
+      return { currentView, noteId, title, codeLanguage, value };
     },
     (state) => {
       if (!state.currentView) return;
 
       if (state.noteId !== lastNoteId) {
         lastNoteId = state.noteId;
-        const detected = detectLanguage(state.title);
+        languageSaveRevision += 1;
+        setLanguageSaving(false);
+        const detected = resolveLanguage(state.codeLanguage, state.title);
         setLanguage(detected);
         state.currentView.dispatch({
           effects: languageSlot.reconfigure(languageExtension(detected)),
@@ -303,11 +304,26 @@ export default function CodeMirrorEditor(props: Props) {
     },
   );
 
-  function changeLanguage(nextLanguage: CodeLanguage) {
+  async function changeLanguage(nextLanguage: CodeLanguage) {
+    if (nextLanguage === language()) return;
+    const previousLanguage = language();
+    const noteId = props.noteId;
+    const revision = ++languageSaveRevision;
     setLanguage(nextLanguage);
-    view()?.dispatch({
-      effects: languageSlot.reconfigure(languageExtension(nextLanguage)),
-    });
+    setLanguageSaving(true);
+    view()?.dispatch({ effects: languageSlot.reconfigure(languageExtension(nextLanguage)) });
+
+    try {
+      await api.setCodeLanguage(noteId, nextLanguage);
+    } catch (error) {
+      if (revision === languageSaveRevision && props.noteId === noteId) {
+        setLanguage(previousLanguage);
+        view()?.dispatch({ effects: languageSlot.reconfigure(languageExtension(previousLanguage)) });
+        props.onError?.(error instanceof Error ? error.message : "Não foi possível salvar a linguagem da nota");
+      }
+    } finally {
+      if (revision === languageSaveRevision) setLanguageSaving(false);
+    }
   }
 
   return (
@@ -319,7 +335,8 @@ export default function CodeMirrorEditor(props: Props) {
             class="ds-input"
             aria-label="Linguagem do código"
             value={language()}
-            onChange={(event) => changeLanguage(event.currentTarget.value as CodeLanguage)}
+            disabled={languageSaving()}
+            onChange={(event) => void changeLanguage(event.currentTarget.value as CodeLanguage)}
           >
             <For each={languageOptions}>
               {(option) => <option value={option.value}>{option.label}</option>}

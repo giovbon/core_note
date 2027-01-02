@@ -57,6 +57,8 @@ export default function NoteEditorBody(props: NoteEditorBodyProps) {
                               noteId={note()?.id ?? ""}
                               title={title()}
                               value={content()}
+                              codeLanguage={note()?.codeLanguage}
+                              onError={setMessage}
                               onChange={(value) => { setContent(value); markDirty(); }}
                               revealTarget={taskReveal()}
                             />

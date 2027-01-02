@@ -188,6 +188,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /api/notes/{id}", s.getNote)
 	s.mux.HandleFunc("GET /api/notes/{id}/view", s.getNoteView)
 	s.mux.HandleFunc("PUT /api/notes/{id}/view", s.setNoteView)
+	s.mux.HandleFunc("PUT /api/notes/{id}/code-language", s.setCodeLanguage)
 	s.mux.HandleFunc("GET /api/notes/{id}/videos/{blockId}/progress", s.getYouTubeVideoProgress)
 	s.mux.HandleFunc("PUT /api/notes/{id}/videos/{blockId}/progress", s.setYouTubeVideoProgress)
 	s.mux.HandleFunc("POST /api/notes", s.createNote)

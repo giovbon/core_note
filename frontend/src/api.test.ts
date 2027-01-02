@@ -106,6 +106,17 @@ describe("api", () => {
     });
   });
 
+  it("persiste a linguagem escolhida para uma nota de código", async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse({ language: "python" }));
+
+    await expect(api.setCodeLanguage("note-1", "python")).resolves.toEqual({ language: "python" });
+
+    const [path, init] = fetchMock.mock.calls[0];
+    expect(path).toBe("/api/notes/note-1/code-language");
+    expect(init.method).toBe("PUT");
+    expect(JSON.parse(init.body)).toEqual({ language: "python" });
+  });
+
   it("retorna undefined em respostas 204", async () => {
     fetchMock.mockResolvedValueOnce(new Response(null, { status: 204 }));
 

@@ -51,6 +51,10 @@ export interface CaptureSuggestions {
 
 export type NoteView = "list" | "grid";
 
+export type CodeLanguage =
+  | "plain" | "markdown" | "javascript" | "typescript" | "python"
+  | "go" | "json" | "html" | "css" | "sql" | "yaml";
+
 export interface YouTubeVideoProgress {
   videoId: string;
   positionSeconds: number;
@@ -114,6 +118,7 @@ export interface Note {
   type: string;
   mime: string;
   content: string;
+  codeLanguage?: CodeLanguage;
   document?: ProseMirrorDocument | null;
   documentVersion: number;
   createdAt: string;
@@ -353,6 +358,12 @@ export const api = {
   },
   setNoteView(id: string, view: NoteView): Promise<{ view: NoteView }> {
     return request(`/api/notes/${encodeURIComponent(id)}/view`, { method: "PUT", body: JSON.stringify({ view }) });
+  },
+  setCodeLanguage(id: string, language: CodeLanguage): Promise<{ language: CodeLanguage }> {
+    return request(`/api/notes/${encodeURIComponent(id)}/code-language`, {
+      method: "PUT",
+      body: JSON.stringify({ language }),
+    });
   },
   notePath(id: string, branchId?: string): Promise<{ noteId: string; branchId: string }[]> {
     const query = branchId ? `?branchId=${encodeURIComponent(branchId)}` : "";
