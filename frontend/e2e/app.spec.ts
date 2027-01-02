@@ -98,7 +98,7 @@ test("code note saves content and preserves detected language after reload", asy
   const title = `${uniqueTitle("script e2e")}.js`;
   await renameCurrentNote(page, title);
 
-  const code = "const resposta = 42;\\nconst dobro = resposta * 2;\\nconsole.log(dobro);";
+  const code = "const resposta = 42;\nconst dobro = resposta * 2;\nconsole.log(dobro);";
   const save = waitForNoteSave(page);
   await page.locator(".cm-content").click();
   await page.keyboard.type(code);
