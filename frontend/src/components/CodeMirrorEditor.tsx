@@ -181,7 +181,8 @@ const editorTheme = EditorView.theme({
     borderRight: "1px solid #29313c",
   },
   ".cm-activeLine": {
-    backgroundColor: "#1b242e",
+    // A camada de seleção fica atrás do conteúdo; fundo opaco esconde o destaque.
+    backgroundColor: "rgba(27, 36, 46, 0.35)",
   },
   ".cm-activeLineGutter": {
     backgroundColor: "#202a35",

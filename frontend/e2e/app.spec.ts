@@ -98,7 +98,7 @@ test("code note saves content and preserves detected language after reload", asy
   const title = `${uniqueTitle("script e2e")}.js`;
   await renameCurrentNote(page, title);
 
-  const code = "const resposta = 42;";
+  const code = "const resposta = 42;\\nconst dobro = resposta * 2;\\nconsole.log(dobro);";
   const save = waitForNoteSave(page);
   await page.locator(".cm-content").click();
   await page.keyboard.type(code);
@@ -110,6 +110,30 @@ test("code note saves content and preserves detected language after reload", asy
   await clickTreeNote(page, title);
   await expect(page.locator(".cm-content")).toContainText(code);
   await expect(page.getByLabel("Linguagem do código")).toHaveValue("javascript");
+
+  const firstLine = page.locator(".cm-line").first();
+  await firstLine.click({ position: { x: 20, y: 10 } });
+  const activeLine = page.locator(".cm-line.cm-activeLine").first();
+  await expect(activeLine).toBeAttached();
+  const activeLineBackground = await activeLine.evaluate((element) => getComputedStyle(element).backgroundColor);
+  expect(activeLineBackground).toBe("rgba(27, 36, 46, 0.35)");
+
+  await page.keyboard.press("Home");
+  await page.keyboard.press("Shift+ArrowDown");
+  await page.keyboard.press("Shift+End");
+  const selectionBackground = page.locator(".cm-selectionBackground").first();
+  await expect(selectionBackground).toBeAttached();
+  const selectionStyle = await selectionBackground.evaluate((element) => {
+    const rect = element.getBoundingClientRect();
+    return {
+      backgroundColor: getComputedStyle(element).backgroundColor,
+      width: rect.width,
+      height: rect.height,
+    };
+  });
+  expect(selectionStyle.backgroundColor).toBe("rgba(126, 177, 226, 0.38)");
+  expect(selectionStyle.width).toBeGreaterThan(0);
+  expect(selectionStyle.height).toBeGreaterThan(0);
 });
 
 test("attachment upload appears in tree and child panel and can be opened", async ({ page }) => {
