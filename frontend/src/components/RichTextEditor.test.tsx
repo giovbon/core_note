@@ -645,6 +645,63 @@ describe("RichTextEditor task lists", () => {
 });
 
 
+describe("RichTextEditor code blocks", () => {
+  let container: HTMLDivElement | undefined;
+  let dispose: (() => void) | undefined;
+
+  afterEach(() => {
+    dispose?.();
+    dispose = undefined;
+    container?.remove();
+    container = undefined;
+  });
+
+  it("inserts a code block from the slash command and keeps the caret inside it", async () => {
+    const onChange = vi.fn();
+    container = document.createElement("div");
+    document.body.appendChild(container);
+    dispose = render(() => (
+      <RichTextEditor
+        noteId="code-slash-note"
+        document={{ type: "doc", content: [{ type: "paragraph" }] }}
+        text=""
+        onChange={onChange}
+        onOpenNote={() => {}}
+      />
+    ), container);
+
+    await vi.waitFor(() => expect(container!.querySelector(".tiptap-content")).not.toBeNull());
+    const editorDom = container!.querySelector(".tiptap-content") as HTMLElement & {
+      editor: any;
+    };
+    editorDom.editor.commands.focus();
+    editorDom.editor.commands.insertContent("/code");
+
+    await vi.waitFor(() => {
+      expect([...container!.querySelectorAll(".suggestion-item")]
+        .some(button => button.textContent?.includes("Bloco de código"))).toBe(true);
+    });
+    [...container!.querySelectorAll<HTMLButtonElement>(".suggestion-item")]
+      .find(button => button.textContent?.includes("Bloco de código"))?.click();
+
+    await vi.waitFor(() => {
+      expect(editorDom.editor.state.selection.$from.parent.type.name).toBe("codeBlock");
+    });
+    editorDom.editor.commands.insertContent("const answer = 42;");
+
+    await vi.waitFor(() => {
+      const code = container!.querySelector(".tiptap-content pre code");
+      expect(code?.textContent).toBe("const answer = 42;");
+    });
+    const saved = onChange.mock.calls.at(-1)?.[0] as ProseMirrorDocument;
+    expect(saved.content.some(node =>
+      node.type === "codeBlock" && node.content?.[0]?.text === "const answer = 42;"
+    )).toBe(true);
+  });
+});
+
+
+
 describe("RichTextEditor task progress", () => {
   let container: HTMLDivElement | undefined;
   let dispose: (() => void) | undefined;
