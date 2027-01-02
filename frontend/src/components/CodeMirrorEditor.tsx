@@ -221,6 +221,7 @@ export default function CodeMirrorEditor(props: Props) {
       doc: props.value,
       extensions: [
         basicSetup,
+        selectionKeymap,
         editorTheme,
         languageSlot.of(languageExtension(initialLanguage)),
         EditorView.updateListener.of((update) => {
