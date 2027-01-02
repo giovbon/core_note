@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createSignal } from "solid-js";
 import { render } from "@solidjs/web";
 import { Slice } from "@tiptap/pm/model";
 import RichTextEditor from "./RichTextEditor";
@@ -184,6 +185,42 @@ describe("RichTextEditor internal links", () => {
       const { state } = editorDom.editor!;
       expect(state.doc.textBetween(state.selection.from, state.selection.to)).toBe("TODO:");
       expect(state.selection.from).toBeGreaterThan("Primeiro TODO: uma tarefa".length);
+    });
+  });
+
+  it("foca o início do primeiro parágrafo quando solicitado", async () => {
+    const [focusRequest, setFocusRequest] = createSignal(0);
+    container = document.createElement("div");
+    document.body.appendChild(container);
+    dispose = render(
+      () => (
+        <RichTextEditor
+          noteId="focus-note"
+          document={{ type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "Primeiro parágrafo" }] }] }}
+          text="Primeiro parágrafo"
+          onChange={() => {}}
+          onOpenNote={() => {}}
+          focusRequest={focusRequest()}
+        />
+      ),
+      container,
+    );
+
+    await vi.waitFor(() => {
+      expect(container!.querySelector(".tiptap-content")).not.toBeNull();
+    });
+    const editorDom = container.querySelector(".tiptap-content") as HTMLElement & {
+      editor: any;
+    };
+    editorDom.editor.commands.focus();
+    editorDom.editor.commands.setTextSelection(8);
+    setFocusRequest(1);
+
+    await vi.waitFor(() => {
+      const { selection } = editorDom.editor.state;
+      expect(selection.from).toBe(1);
+      expect(selection.to).toBe(1);
+      expect(document.activeElement).toBe(editorDom);
     });
   });
 

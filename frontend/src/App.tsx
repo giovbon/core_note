@@ -76,6 +76,7 @@ export default function App(props: { onLogout?: () => void } = {}) {
   const [saveState, setSaveState] = createSignal<NoteSaveState>("saved");
   const [conflictRemote, setConflictRemote] = createSignal<Note | null>(null);
   const [drawingRevision, setDrawingRevision] = createSignal(0);
+  const [editorFocusRequest, setEditorFocusRequest] = createSignal(0);
   const [drawingExpanded, setDrawingExpanded] = createSignal(false);
   createEffect(
     () => drawingExpanded(),
@@ -495,6 +496,9 @@ export default function App(props: { onLogout?: () => void } = {}) {
                     expanded={drawingExpanded()}
                     actions={renderNoteActions()}
                     onTitleInput={updateTitle}
+                    onTitleEnter={() => {
+                      if (note()?.type === "text") setEditorFocusRequest((value) => value + 1);
+                    }}
                     onToggleDrawingTitle={toggleDrawingTitle}
                     onToggleMapTitle={toggleMapTitle}
                     onToggleSheetTitle={toggleSheetTitle}
@@ -511,6 +515,7 @@ export default function App(props: { onLogout?: () => void } = {}) {
                       richDocument={richDocument}
                       setRichDocument={setRichDocument}
                       taskReveal={taskReveal}
+                      focusEditorRequest={editorFocusRequest()}
                       drawingRevision={drawingRevision}
                       childOrderRevision={childOrderRevision}
                       titleOverrides={titleOverrides}

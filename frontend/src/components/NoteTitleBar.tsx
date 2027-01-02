@@ -14,6 +14,7 @@ interface Props {
   onToggleCollapsed?: () => void;
   onTitleInput: (value: string) => void;
   onTitleBlur?: () => void;
+  onTitleEnter?: () => void;
   titleLabel?: string;
   titlePlaceholder?: string;
   titleFieldClass?: string;
@@ -65,6 +66,7 @@ export default function NoteTitleBar(props: Props) {
             value={props.title}
             onValueInput={props.onTitleInput}
             onValueBlur={props.onTitleBlur}
+            onEnter={props.onTitleEnter}
           />
         </div>
         <div class="note-meta">

@@ -24,6 +24,7 @@ interface Props {
   onCreateNote?: (title: string) => Promise<NoteSuggestion | null>;
   onError?: (message: string) => void;
   revealTarget?: TaskRevealTarget | null;
+  focusRequest?: number;
 }
 
 function locateMarkerInDocument(doc: ProseMirrorNode, marker: string, occurrence: number): { from: number; to: number } | null {
@@ -509,7 +510,9 @@ export default function RichTextEditor(props: Props) {
   let imageInput: HTMLInputElement | undefined;
   let lastNoteId: string | undefined;
   let lastRevealKey = "";
+  let lastFocusRequest = 0;
   const [editor, setEditor] = createSignal<Editor | null>(null);
+  const [pointerSelecting, setPointerSelecting] = createSignal(false);
   const [selectionVersion, setSelectionVersion] = createSignal(0);
   const [editorFocused, setEditorFocused] = createSignal(false);
   const [viewportTick, setViewportTick] = createSignal(0);
@@ -1053,6 +1056,16 @@ export default function RichTextEditor(props: Props) {
     window.clearTimeout(suggestTimer);
   });
 
+  const finishPointerSelection = () => setPointerSelecting(false);
+  window.addEventListener("pointerup", finishPointerSelection);
+  window.addEventListener("pointercancel", finishPointerSelection);
+  window.addEventListener("blur", finishPointerSelection);
+  onCleanup(() => {
+    window.removeEventListener("pointerup", finishPointerSelection);
+    window.removeEventListener("pointercancel", finishPointerSelection);
+    window.removeEventListener("blur", finishPointerSelection);
+  });
+
   // Re-measure floating overlays when the page scrolls or the window resizes.
   const refreshOverlayPosition = (event?: Event) => {
     if (event?.target instanceof Element && event.target.closest(".suggestion-popup")) return;
@@ -1130,6 +1143,18 @@ export default function RichTextEditor(props: Props) {
     },
   );
 
+  createEffect(
+    () => ({
+      instance: editor(),
+      request: props.focusRequest ?? 0,
+    }),
+    (state) => {
+      if (!state.instance || !state.request || state.request === lastFocusRequest) return;
+      lastFocusRequest = state.request;
+      state.instance.commands.focus("start");
+    },
+  );
+
   const isActive = (name: string, attributes?: Record<string, unknown>) => {
     selectionVersion();
     return editor()?.isActive(name, attributes) ?? false;
@@ -1177,7 +1202,7 @@ export default function RichTextEditor(props: Props) {
       }} />
       <Show when={inlineToolbarVisible()}>
         <div
-          class="inline-toolbar"
+          class={pointerSelecting() ? "inline-toolbar selecting" : "inline-toolbar"}
           role="toolbar"
           aria-label="Formatação do texto selecionado"
           style={{ top: `${inlineToolbarPosition().top}px`, left: `${inlineToolbarPosition().left}px` }}
@@ -1214,7 +1239,13 @@ export default function RichTextEditor(props: Props) {
             onMouseDown={keepSelection} onClick={() => run((instance) => instance.chain().focus().unsetMark("internalLink").run())}><Icon name="unlink" size={15} /></button>
         </div>
       </Show>
-      <div class="rich-editor-surface" ref={editorElement} />
+      <div
+        class="rich-editor-surface"
+        ref={editorElement}
+        onPointerDown={(event) => {
+          if (event.button === 0) setPointerSelecting(true);
+        }}
+      />
       <Show when={youtubeDialog()}>
         <YouTubeVideoDialog
           onClose={() => setYouTubeDialog(false)}

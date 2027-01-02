@@ -162,6 +162,7 @@
   .note-editor.file-note:not(.image-note):not(.pdf-note):not(.epub-note) > .note-editor-body {
     padding: 19px 15px 32px;
   }
+  .note-editor.text-note { --note-text-gutter: 15px; }
   .note-editor > * { max-width: none; }
   .floating-details-button { right: 13px; bottom: 13px; }
 
@@ -347,4 +348,5 @@
     padding-right: 12px;
     padding-left: 12px;
   }
+  .note-editor.text-note { --note-text-gutter: 12px; }
 }

@@ -7,6 +7,7 @@ interface Props {
   placeholder?: string;
   onValueInput: (value: string) => void;
   onValueBlur?: () => void;
+  onEnter?: () => void;
 }
 
 /** Campo de título de uma linha visual que cresce e quebra o texto em várias
@@ -43,7 +44,10 @@ export default function AutoGrowTextarea(props: Props) {
       }}
       onBlur={() => props.onValueBlur?.()}
       onKeyDown={(event) => {
-        if (event.key === "Enter" && !event.isComposing) event.preventDefault();
+        if (event.key === "Enter" && !event.isComposing) {
+          event.preventDefault();
+          props.onEnter?.();
+        }
       }}
     />
   );

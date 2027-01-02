@@ -17,6 +17,7 @@ describe("NoteTitleBar", () => {
     container = document.createElement("div");
     document.body.appendChild(container);
     const onTitleInput = vi.fn();
+    const onTitleEnter = vi.fn();
     const onToggleCollapsed = vi.fn();
     const onToggleExpanded = vi.fn();
     dispose = render(
@@ -26,6 +27,7 @@ describe("NoteTitleBar", () => {
           collapsed={false}
           onToggleCollapsed={onToggleCollapsed}
           onTitleInput={onTitleInput}
+          onTitleEnter={onTitleEnter}
           showExpand
           expanded={false}
           onToggleExpanded={onToggleExpanded}
@@ -39,6 +41,10 @@ describe("NoteTitleBar", () => {
     input.value = "Mapa atualizado";
     input.dispatchEvent(new Event("input", { bubbles: true }));
     expect(onTitleInput).toHaveBeenCalledWith("Mapa atualizado");
+    const enter = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true });
+    input.dispatchEvent(enter);
+    expect(enter.defaultPrevented).toBe(true);
+    expect(onTitleEnter).toHaveBeenCalledOnce();
 
     container.querySelector<HTMLButtonElement>('[aria-label="Recolher título"]')!.click();
     expect(onToggleCollapsed).toHaveBeenCalled();

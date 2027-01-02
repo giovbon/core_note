@@ -85,16 +85,30 @@
   min-height: 0;
 }
 .note-editor.text-note { overflow-y: auto; }
+.note-editor.text-note { --note-text-gutter: clamp(28px, 6vw, 72px); }
 .note-editor.text-note > .note-title-bar { position: sticky; top: 0; z-index: 10; }
 .note-editor.text-note > .note-editor-body {
   flex: none;
-  padding: 20px clamp(28px, 6vw, 72px) 96px;
+  padding: 20px var(--note-text-gutter) 96px;
 }
 .note-editor.text-note > .note-editor-body > * {
   width: 100%;
   max-width: 820px;
   margin-left: auto;
   margin-right: auto;
+}
+/* A área editável ocupa toda a largura da coluna: assim o arraste de seleção
+ * continua até o início/fim das linhas mesmo quando o ponteiro sai do texto. */
+.note-editor.text-note > .note-editor-body > .rich-editor {
+  width: auto;
+  max-width: none;
+  margin-left: calc(-1 * var(--note-text-gutter));
+  margin-right: calc(-1 * var(--note-text-gutter));
+}
+.note-editor.text-note .rich-editor .tiptap-content {
+  box-sizing: border-box;
+  padding-left: max(var(--note-text-gutter), calc((100% - 820px) / 2));
+  padding-right: max(var(--note-text-gutter), calc((100% - 820px) / 2));
 }
 .note-editor.text-note .rich-editor { margin-top: 12px; }
 .title-input {
@@ -567,7 +581,9 @@
   backdrop-filter: blur(12px);
   box-shadow: var(--shadow);
   white-space: nowrap;
+  user-select: none;
 }
+.inline-toolbar.selecting { pointer-events: none; }
 .editor-tool {
   display: inline-grid;
   place-items: center;

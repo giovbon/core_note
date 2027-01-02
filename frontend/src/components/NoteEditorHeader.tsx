@@ -13,6 +13,7 @@ interface NoteEditorHeaderProps {
   expanded: boolean;
   actions: JSX.Element;
   onTitleInput: (value: string) => void;
+  onTitleEnter?: () => void;
   onToggleDrawingTitle: () => void;
   onToggleMapTitle: () => void;
   onToggleSheetTitle: () => void;
@@ -50,6 +51,7 @@ export default function NoteEditorHeader(props: NoteEditorHeaderProps) {
       collapsed={collapsed()}
       onToggleCollapsed={toggleCollapsed()}
       onTitleInput={props.onTitleInput}
+      onTitleEnter={props.onTitleEnter}
       actions={props.actions}
       className="note-header"
       showExpand={showExpand()}

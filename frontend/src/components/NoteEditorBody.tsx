@@ -17,6 +17,7 @@ interface NoteEditorBodyProps {
   richDocument: Accessor<ProseMirrorDocument | null>;
   setRichDocument: Setter<ProseMirrorDocument | null>;
   taskReveal: Accessor<TaskRevealTarget | null>;
+  focusEditorRequest?: number;
   drawingRevision: Accessor<number>;
   childOrderRevision: Accessor<number>;
   titleOverrides: Accessor<Record<string, string>>;
@@ -71,6 +72,7 @@ export default function NoteEditorBody(props: NoteEditorBodyProps) {
                             onChange={(document) => { setRichDocument(document); markDirty(); }}
                             onError={(error) => setMessage(error)}
                             revealTarget={taskReveal()}
+                            focusRequest={props.focusEditorRequest}
                           />
                           </>
                           </Show>
