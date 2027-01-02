@@ -1,4 +1,4 @@
-import { createRoot, createSignal } from "solid-js";
+import { createRoot, createSignal, flush } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api, type Attachment, type TreeItem, type TreePage } from "../api";
 import type { TreeMenuAnchor } from "../components/TreeItem";
@@ -113,6 +113,47 @@ describe("createNoteTree", () => {
     });
   });
 
+  it("move uma ramificação localmente de imediato e permite desfazer", async () => {
+    const controller = createController();
+    dispose = controller.dispose;
+    const alpha = { ...rootItem, branchId: "branch-a", title: "Alpha" };
+    const beta = { ...rootItem, branchId: "branch-b", noteId: "note-b", title: "Beta" };
+    controller.tree.setTreeCollections({
+      [ROOT_TREE_KEY]: { items: [alpha, beta], total: 2, loaded: true, loading: false, error: "" },
+    });
+    flush();
+
+    const localMove = controller.tree.moveBranchLocally("branch-a", null, 1);
+    expect(localMove.applied).toBe(true);
+    expect(controller.tree.treeCollections()[ROOT_TREE_KEY].items.map((item) => item.title))
+      .toEqual(["Beta", "Alpha"]);
+
+    localMove.rollback();
+    expect(controller.tree.treeCollections()[ROOT_TREE_KEY].items.map((item) => item.title))
+      .toEqual(["Alpha", "Beta"]);
+  });
+
+  it("move uma ramificação entre coleções carregadas de imediato", () => {
+    const controller = createController();
+    dispose = controller.dispose;
+    const alpha = { ...rootItem, branchId: "branch-a", title: "Alpha" };
+    const beta = { ...rootItem, branchId: "branch-b", noteId: "note-b", title: "Beta" };
+    const child = { ...rootItem, branchId: "branch-child", noteId: "note-child", title: "Filha" };
+    controller.tree.setTreeCollections({
+      [ROOT_TREE_KEY]: { items: [alpha, beta], total: 2, loaded: true, loading: false, error: "" },
+      "note-b": { items: [child], total: 1, loaded: true, loading: false, error: "" },
+    });
+    flush();
+
+    const localMove = controller.tree.moveBranchLocally("branch-child", null, 0);
+    expect(localMove.applied).toBe(true);
+    const collections = controller.tree.treeCollections();
+    expect(collections[ROOT_TREE_KEY].items.map((item) => item.title)).toEqual(["Filha", "Alpha", "Beta"]);
+    expect(collections["note-b"].items).toEqual([]);
+    expect(collections[ROOT_TREE_KEY].total).toBe(3);
+    expect(collections["note-b"].total).toBe(0);
+  });
+
   it("descarta resposta antiga de anexos quando outra carga começa depois", async () => {
     const controller = createController();
     dispose = controller.dispose;
@@ -203,6 +244,26 @@ describe("createNoteTree", () => {
         .filter((entry) => entry.kind === "note")
         .map((entry) => entry.node.title);
       expect(notes).toEqual(["Alpha", "Beta"]);
+    });
+  });
+
+  it("não mostra Sem subnotas para ramificação expandida que ficou vazia", async () => {
+    localStorage.setItem("notes-core.expanded-branches", JSON.stringify(["branch-a"]));
+    const controller = createController();
+    dispose = controller.dispose;
+    vi.mocked(api.attachmentsAt).mockResolvedValue([]);
+    vi.mocked(api.treePage).mockImplementation(async (parentId) => {
+      if (!parentId) return { items: [{ ...rootItem, hasChildren: false }], total: 1, hasMore: false };
+      return { items: [], total: 0, hasMore: false };
+    });
+
+    await controller.tree.loadTreePage(null, true);
+    await controller.tree.loadTreePage("note-a", true);
+
+    await vi.waitFor(() => {
+      const entries = controller.tree.visibleTreeEntries();
+      expect(entries.map((entry) => entry.kind)).toEqual(["note"]);
+      expect(entries.some((entry) => entry.kind === "status" && entry.message === "Sem subnotas")).toBe(false);
     });
   });
 

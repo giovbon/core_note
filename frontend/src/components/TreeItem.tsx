@@ -3,6 +3,40 @@ import { type Attachment, type TreeItem as TreeNodeData } from "../api";
 import { Icon } from "./Icons";
 
 export const ATTACHMENT_DRAG_MIME = "application/x-notes-attachment";
+export const BRANCH_DRAG_MIME = "application/x-notes-branch";
+
+export interface BranchDragPayload {
+  branchId: string;
+  parentId: string | null;
+  position: number;
+}
+
+let activeBranchDrag: BranchDragPayload | null = null;
+
+function readBranchPayload(transfer: DataTransfer): BranchDragPayload | null {
+  const raw = transfer.getData(BRANCH_DRAG_MIME);
+  if (raw) {
+    try {
+      const parsed = JSON.parse(raw) as Partial<BranchDragPayload>;
+      if (typeof parsed.branchId === "string" && typeof parsed.position === "number") {
+        return {
+          branchId: parsed.branchId,
+          parentId: typeof parsed.parentId === "string" ? parsed.parentId : null,
+          position: parsed.position,
+        };
+      }
+    } catch {
+      // Fall back to the plain branch id below.
+    }
+  }
+  const branchId = transfer.getData("text/plain");
+  if (!branchId) return null;
+  return { branchId, parentId: null, position: -1 };
+}
+
+function hasTransferType(transfer: DataTransfer, type: string): boolean {
+  return Array.from(transfer.types ?? []).includes(type);
+}
 
 export interface TreeMenuAnchor {
   node: TreeNodeData;
@@ -41,7 +75,25 @@ interface Props {
 
 export default function TreeItem(props: Props) {
   const nodeTitle = () => props.titleOverrides()[props.node.noteId] ?? props.node.title;
-  const [dropActive, setDropActive] = createSignal(false);
+  const [dropIntent, setDropIntent] = createSignal<"before" | "inside" | "after" | null>(null);
+
+  function resolveDropIntent(event: DragEvent, transfer: DataTransfer | null): "before" | "inside" | "after" {
+    if (transfer && (hasTransferType(transfer, ATTACHMENT_DRAG_MIME) || transfer.getData(ATTACHMENT_DRAG_MIME))) {
+      return "inside";
+    }
+    const row = event.currentTarget as HTMLElement | null;
+    if (!row) return "inside";
+    const rect = row.getBoundingClientRect();
+    if (rect.height <= 0) return "inside";
+    const ratio = (event.clientY - rect.top) / rect.height;
+    if (ratio < 0.25) return "before";
+    if (ratio > 0.75) return "after";
+    return "inside";
+  }
+
+  function resolveDraggedBranch(transfer: DataTransfer): BranchDragPayload | null {
+    return activeBranchDrag ?? readBranchPayload(transfer);
+  }
 
   function toggle(event: MouseEvent) {
     event.stopPropagation();
@@ -50,23 +102,53 @@ export default function TreeItem(props: Props) {
 
   function startDrag(event: DragEvent) {
     if (!event.dataTransfer) return;
+    const payload: BranchDragPayload = {
+      branchId: props.node.branchId,
+      parentId: props.parentId,
+      position: props.position,
+    };
+    activeBranchDrag = payload;
     event.dataTransfer.setData("text/plain", props.node.branchId);
+    event.dataTransfer.setData(BRANCH_DRAG_MIME, JSON.stringify(payload));
     event.dataTransfer.effectAllowed = "move";
+  }
+
+  function dragOverNode(event: DragEvent) {
+    if (activeBranchDrag?.branchId === props.node.branchId) {
+      setDropIntent(null);
+      return;
+    }
+    event.preventDefault();
+    if (event.dataTransfer) event.dataTransfer.dropEffect = "move";
+    const intent = resolveDropIntent(event, event.dataTransfer);
+    if (dropIntent() !== intent) setDropIntent(intent);
   }
 
   function dropOnNode(event: DragEvent) {
     event.preventDefault();
-    setDropActive(false);
     const transfer = event.dataTransfer;
+    const intent = transfer ? resolveDropIntent(event, transfer) : "inside";
+    setDropIntent(null);
     if (!transfer) return;
     const attachmentId = transfer.getData(ATTACHMENT_DRAG_MIME);
     if (attachmentId) {
       void props.onMoveAttachment(attachmentId, props.node.noteId);
       return;
     }
-    const branchId = transfer.getData("text/plain");
-    if (!branchId || branchId === props.node.branchId) return;
-    void props.onMoveBranch(branchId, props.node.noteId);
+    const dragged = resolveDraggedBranch(transfer);
+    activeBranchDrag = null;
+    if (!dragged || dragged.branchId === props.node.branchId) return;
+    if (intent === "inside") {
+      void props.onMoveBranch(dragged.branchId, props.node.noteId);
+      return;
+    }
+    const sameParent = dragged.parentId === props.parentId;
+    const movingDown = sameParent && dragged.position >= 0 && dragged.position < props.position;
+    const offset = movingDown ? 1 : 0;
+    const position = intent === "before"
+      ? Math.max(0, props.position - offset)
+      : Math.max(0, props.position + 1 - offset);
+    void props.onMoveBranch(dragged.branchId, props.parentId, position);
   }
 
   function openMenu(event: MouseEvent) {
@@ -97,7 +179,9 @@ export default function TreeItem(props: Props) {
         class={{
           "tree-row": true,
           selected: props.selectedId() === props.node.noteId,
-          "drop-target": dropActive(),
+          "drop-target": dropIntent() === "inside",
+          "drop-before": dropIntent() === "before",
+          "drop-after": dropIntent() === "after",
         }}
         style={{ "--depth": props.depth }}
         data-depth={props.depth}
@@ -115,14 +199,14 @@ export default function TreeItem(props: Props) {
           });
         }}
         onDragStart={startDrag}
-        onDragOver={(event) => {
-          event.preventDefault();
-          if (event.dataTransfer) event.dataTransfer.dropEffect = "move";
-          if (!dropActive()) setDropActive(true);
+        onDragEnd={() => {
+          activeBranchDrag = null;
+          setDropIntent(null);
         }}
+        onDragOver={dragOverNode}
         onDragLeave={(event) => {
           const next = event.relatedTarget;
-          if (!(next instanceof Node) || !event.currentTarget.contains(next)) setDropActive(false);
+          if (!(next instanceof Node) || !event.currentTarget.contains(next)) setDropIntent(null);
         }}
         onDrop={dropOnNode}
       >
@@ -175,30 +259,8 @@ export default function TreeItem(props: Props) {
             <Icon name="link" size={14} />
           </button>
         </Show>
-        <div class="tree-reorder" aria-label="Reordenar nota">
-          <button
-            class="tree-reorder-button" type="button" title="Mover para cima"
-            aria-label={`Mover "${nodeTitle()}" para cima`}
-            disabled={props.position <= 0}
-            draggable="false"
-            onPointerDown={(event) => event.stopPropagation()}
-            onClick={(event) => {
-              event.stopPropagation();
-              if (props.position > 0) void props.onMoveBranch(props.node.branchId, props.parentId, props.position - 1);
-            }}
-          ><Icon name="arrow-up" size={12} /></button>
-          <button
-            class="tree-reorder-button" type="button" title="Mover para baixo"
-            aria-label={`Mover "${nodeTitle()}" para baixo`}
-            disabled={props.position >= props.siblingCount - 1}
-            draggable="false"
-            onPointerDown={(event) => event.stopPropagation()}
-            onClick={(event) => {
-              event.stopPropagation();
-              if (props.position < props.siblingCount - 1) void props.onMoveBranch(props.node.branchId, props.parentId, props.position + 1);
-            }}
-          ><Icon name="arrow-down" size={12} /></button>
-          <Show when={props.onDeleteNote}>
+        <Show when={props.onDeleteNote}>
+          <div class="tree-reorder" aria-label="Ações da nota">
             <button
               class="tree-reorder-button danger" type="button" title="Excluir nota"
               aria-label={`Excluir "${nodeTitle()}"`}
@@ -209,8 +271,8 @@ export default function TreeItem(props: Props) {
                 props.onDeleteNote?.(props.node.noteId, nodeTitle());
               }}
             ><Icon name="trash" size={12} /></button>
-          </Show>
-        </div>
+          </div>
+        </Show>
         <button
           class="tree-more"
           type="button"

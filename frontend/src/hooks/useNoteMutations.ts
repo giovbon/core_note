@@ -1,8 +1,8 @@
-import type { Accessor, Setter } from "solid-js";
+import { flush, type Accessor, type Setter } from "solid-js";
 import { APIError, api, type Attachment, type Attribute, type InheritedAttribute, type Note, type ProseMirrorDocument, type SearchResult, type TreeItem as TreeNodeData } from "../api";
 import { ATTACHMENT_DRAG_MIME } from "../components/TreeItem";
 import type { NoteSaveState } from "./useNoteAutosave";
-import { ROOT_TREE_KEY, type TreeCollection } from "./useNoteTree";
+import { ROOT_TREE_KEY, type LocalBranchMove, type TreeCollection } from "./useNoteTree";
 
 interface NoteMutationDependencies {
   note: Accessor<Note | null>;
@@ -37,6 +37,7 @@ interface NoteMutationDependencies {
   loadTreePage: (parentId: string | null, reset?: boolean) => Promise<void>;
   treeKey: (parentId: string | null) => string;
   expandBranchesForNote: (noteId: string) => void;
+  moveBranchLocally: (branchId: string, parentId: string | null, position?: number) => LocalBranchMove;
   loadInheritedAttributes: (noteId: string) => void | Promise<void>;
   noteTitleById: (noteId: string) => string;
 }
@@ -49,7 +50,7 @@ export function createNoteMutations(deps: NoteMutationDependencies) {
     setAttributes, setInheritedAttributes, setBacklinks, setOutgoingLinks, setOutgoingLinkError,
     setConflictRemote, setSaveState, flushPendingSave, invalidateNoteSession, refreshNoteLinks,
     refreshTree, loadTreeAttachments, loadTreePage, treeKey, expandBranchesForNote,
-    loadInheritedAttributes, noteTitleById,
+    moveBranchLocally, loadInheritedAttributes, noteTitleById,
   } = deps;
 
   async function deleteNoteToLimbo(noteId: string, noteTitle: string) {
@@ -124,14 +125,18 @@ export function createNoteMutations(deps: NoteMutationDependencies) {
 
   async function moveBranch(branchId: string, parentId: string | null, position?: number, throwOnError = false) {
     setMessage("");
+    const localMove = moveBranchLocally(branchId, parentId, position);
     try {
       await api.updateBranch(branchId, parentId, position);
       setChildOrderRevision((revision) => revision + 1);
-      await refreshTree();
+      // Local state already reflects the move; a full tree reload here would
+      // rebuild every row and cause a visible flash right after the drop.
+      if (!localMove.applied) await refreshTree();
       const currentId = selectedId();
       if (currentId) void loadInheritedAttributes(currentId);
       setMessage("Hierarquia atualizada");
     } catch (error) {
+      localMove.rollback();
       setMessage(error instanceof Error ? error.message : "Não foi possível mover a ramificação");
       if (throwOnError) throw error;
     }
@@ -155,18 +160,35 @@ export function createNoteMutations(deps: NoteMutationDependencies) {
     const sameParent = (item.parentId ?? null) === parentId;
     if (sameParent && position === undefined) return;
     setMessage("");
+    const previousMap = attachmentsByParent();
+    let optimistic = false;
+    if (sameParent && position !== undefined) {
+      setAttachmentsByParent((current) => {
+        const items = current[treeKey(parentId)] ?? [];
+        const rest = items.filter((entry) => entry.id !== attachmentId);
+        const index = Math.max(0, Math.min(position, rest.length));
+        rest.splice(index, 0, item);
+        return { ...current, [treeKey(parentId)]: rest };
+      });
+      flush();
+      optimistic = true;
+    } else if (!sameParent && attachmentsByParent()[treeKey(parentId)] !== undefined) {
+      setAttachmentsByParent((current) => {
+        const next: Record<string, Attachment[]> = {};
+        for (const [key, items] of Object.entries(current)) {
+          next[key] = items.filter((entry) => entry.id !== attachmentId);
+        }
+        const targetKey = treeKey(parentId);
+        next[targetKey] = [...(next[targetKey] ?? []), { ...item, parentId }];
+        return next;
+      });
+      flush();
+      optimistic = true;
+    }
     try {
       const moved = await api.moveAttachment(item.id, parentId, position);
       setChildOrderRevision((revision) => revision + 1);
-      if (sameParent && position !== undefined) {
-        setAttachmentsByParent((current) => {
-          const items = current[treeKey(parentId)] ?? [];
-          const rest = items.filter((entry) => entry.id !== moved.id);
-          const index = Math.max(0, Math.min(position, rest.length));
-          rest.splice(index, 0, moved);
-          return { ...current, [treeKey(parentId)]: rest };
-        });
-      } else {
+      if (!optimistic) {
         setAttachmentsByParent((current) => {
           const next: Record<string, Attachment[]> = {};
           for (const [key, items] of Object.entries(current)) {
@@ -176,6 +198,7 @@ export function createNoteMutations(deps: NoteMutationDependencies) {
           next[targetKey] = [...(next[targetKey] ?? []), moved];
           return next;
         });
+        flush();
       }
       if (selectedAttachment()?.id === moved.id) setSelectedAttachment(moved);
       if (!sameParent) {
@@ -187,11 +210,11 @@ export function createNoteMutations(deps: NoteMutationDependencies) {
         } else {
           await refreshTree();
         }
+        await Promise.all([
+          loadTreeAttachments(parentId),
+          loadTreeAttachments(item.parentId),
+        ]);
       }
-      await Promise.all([
-        loadTreeAttachments(parentId),
-        ...(!sameParent ? [loadTreeAttachments(item.parentId)] : []),
-      ]);
       if (sameParent) {
         setMessage('Anexo "' + moved.fileName + '" reordenado.');
       } else {
@@ -199,6 +222,10 @@ export function createNoteMutations(deps: NoteMutationDependencies) {
         setMessage('"' + moved.fileName + '" movido para ' + destination + ".");
       }
     } catch (error) {
+      if (optimistic) {
+        setAttachmentsByParent(previousMap);
+        flush();
+      }
       setMessage(error instanceof Error ? error.message : "Não foi possível mover o anexo");
     }
   }

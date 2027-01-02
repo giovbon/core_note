@@ -22,6 +22,11 @@ export type FlatTreeEntry =
   | { kind: "attachment"; key: string; attachment: Attachment; depth: number; position: number; siblingCount: number }
   | { kind: "status"; key: string; message: string; depth: number; retryParentId?: string | null };
 
+export interface LocalBranchMove {
+  rollback: () => void;
+  applied: boolean;
+}
+
 export interface IsolatedTreeRoot {
   node: TreeNodeData;
   parentId: string | null;
@@ -324,6 +329,13 @@ export function createNoteTree(deps: {
         });
 
         if (!expanded.has(node.branchId)) return;
+        const childCollection = collections[node.noteId];
+        const childAttachments = attachments[node.noteId] ?? [];
+        const canShowChildren = node.hasChildren || node.hasAttachments
+          || (childCollection?.total ?? 0) > 0
+          || (childCollection?.items.length ?? 0) > 0
+          || childAttachments.length > 0;
+        if (!canShowChildren) return;
         if (path.has(node.noteId)) {
           appendStatus(node.noteId, depth + 1, "Ciclo detectado; expansão interrompida.");
           return;
@@ -361,9 +373,17 @@ export function createNoteTree(deps: {
         depth: 0,
       });
       if (expanded.has(isolated.node.branchId)) {
-        path.add(isolated.node.noteId);
-        appendCollection(isolated.node.noteId, 1);
-        path.delete(isolated.node.noteId);
+        const childCollection = collections[isolated.node.noteId];
+        const childAttachments = attachments[isolated.node.noteId] ?? [];
+        const canShowChildren = isolated.node.hasChildren || isolated.node.hasAttachments
+          || (childCollection?.total ?? 0) > 0
+          || (childCollection?.items.length ?? 0) > 0
+          || childAttachments.length > 0;
+        if (canShowChildren) {
+          path.add(isolated.node.noteId);
+          appendCollection(isolated.node.noteId, 1);
+          path.delete(isolated.node.noteId);
+        }
       }
       return entries;
     }
@@ -427,6 +447,87 @@ export function createNoteTree(deps: {
   }
 
 
+  /**
+   * Applies a branch move to the loaded collections immediately so drag and
+   * drop feedback does not wait for the server round-trip. Returns a rollback
+   * function that restores the previous snapshot if the request fails.
+   */
+  function moveBranchLocally(branchId: string, parentId: string | null, position?: number): LocalBranchMove {
+    const snapshot = treeCollections();
+    let changed = false;
+    setTreeCollections((collections) => {
+      let sourceKey: string | null = null;
+      let sourceIndex = -1;
+      let node: TreeNodeData | undefined;
+      for (const [key, collection] of Object.entries(collections)) {
+        const index = collection.items.findIndex((item) => item.branchId === branchId);
+        if (index >= 0) {
+          sourceKey = key;
+          sourceIndex = index;
+          node = collection.items[index];
+          break;
+        }
+      }
+      if (!node || !sourceKey) return collections;
+      const targetKey = treeKey(parentId);
+      const sourceCollection = collections[sourceKey];
+      const targetCollection = collections[targetKey];
+      if (!targetCollection?.loaded) return collections;
+
+      const sourceItems = sourceCollection.items.filter((_, index) => index !== sourceIndex);
+      const targetItems = sourceKey === targetKey ? sourceItems : targetCollection.items;
+      const insertAt = position === undefined
+        ? targetItems.length
+        : Math.max(0, Math.min(position, targetItems.length));
+      const nextTargetItems = [
+        ...targetItems.slice(0, insertAt),
+        node,
+        ...targetItems.slice(insertAt),
+      ];
+      const next = { ...collections };
+      if (sourceKey === targetKey) {
+        next[targetKey] = { ...targetCollection, items: nextTargetItems };
+      } else {
+        const sourceTotal = Math.max(0, sourceCollection.total - 1);
+        const targetTotal = targetCollection.total + 1;
+        next[sourceKey] = {
+          ...sourceCollection,
+          items: sourceItems,
+          total: sourceTotal,
+        };
+        next[targetKey] = {
+          ...targetCollection,
+          items: nextTargetItems,
+          total: targetTotal,
+        };
+        const parentHasChildren = new Map<string, boolean>();
+        if (sourceKey !== ROOT_TREE_KEY) parentHasChildren.set(sourceKey, sourceTotal > 0);
+        if (parentId) parentHasChildren.set(parentId, targetTotal > 0);
+        for (const [key, collection] of Object.entries(next)) {
+          let collectionChanged = false;
+          const items = collection.items.map((item) => {
+            const hasChildren = parentHasChildren.get(item.noteId);
+            if (hasChildren === undefined || item.hasChildren === hasChildren) return item;
+            collectionChanged = true;
+            return { ...item, hasChildren };
+          });
+          if (collectionChanged) next[key] = { ...collection, items };
+        }
+      }
+      changed = true;
+      return next;
+    });
+    flush();
+    return {
+      applied: changed,
+      rollback: () => {
+        if (!changed) return;
+        setTreeCollections(snapshot);
+        flush();
+      },
+    };
+  }
+
   function expandBranchesForNote(noteId: string) {
     const branchIds = new Set<string>();
     for (const collection of Object.values(treeCollections())) {
@@ -456,6 +557,6 @@ export function createNoteTree(deps: {
     loadTreePage, refreshRoot, refreshTree, loadTreeAttachments, toggleTreeBranch,
     createTreeChild, retryTreeCollection, visibleTreeEntries, treeWindow,
     maybeLoadTreePages, attachTreeViewport, handleTreeScroll, expandBranchesForNote,
-    getTreeViewport,
+    moveBranchLocally, getTreeViewport,
   };
 }

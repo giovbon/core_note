@@ -475,32 +475,103 @@ describe("App", () => {
     expect(root.querySelector(".confirm-dialog")?.textContent).toContain("Limbo");
   });
 
-  it("reordena anexos irmãos pela árvore", async () => {
+  it("reordena notas por arraste de forma otimista e sem setas de mover", async () => {
+    const items = rootItems.map((item) => ({ ...item }));
+    vi.mocked(api.treePage).mockImplementation(async (parentId, _limit = 200, offset = 0) => {
+      if (!parentId) return { items: items.map((item) => ({ ...item })), total: items.length, hasMore: false };
+      return { items: [], total: 0, hasMore: false };
+    });
+    let resolveUpdate!: (value: { branchId: string; status: string }) => void;
+    vi.mocked(api.updateBranch).mockImplementationOnce((branchId) => new Promise((resolve) => {
+      resolveUpdate = resolve;
+    }));
+    const root = await renderApp();
+    await vi.waitFor(() => expect(root.querySelectorAll(".tree-row")).toHaveLength(2));
+    expect(root.querySelector('button[title="Mover para cima"]')).toBeNull();
+    expect(root.querySelector('button[title="Mover para baixo"]')).toBeNull();
+
+    const rows = Array.from(root.querySelectorAll<HTMLElement>(".tree-row"));
+    const sourceRow = rows.find((row) => row.querySelector(".tree-title")?.textContent === "Alpha")!;
+    const targetRow = rows.find((row) => row.querySelector(".tree-title")?.textContent === "Beta")!;
+    vi.spyOn(targetRow, "getBoundingClientRect").mockReturnValue({
+      top: 100, bottom: 132, height: 32, left: 0, right: 200, width: 200, x: 0, y: 100, toJSON: () => ({}),
+    } as DOMRect);
+    const data = new Map<string, string>();
+    const transfer = {
+      effectAllowed: "none",
+      dropEffect: "none",
+      get types() { return Array.from(data.keys()); },
+      setData: (type: string, value: string) => { data.set(type, value); },
+      getData: (type: string) => data.get(type) ?? "",
+    };
+    const drag = (element: HTMLElement, type: string, clientY = 0) => {
+      const event = new MouseEvent(type, { bubbles: true, cancelable: true, clientY });
+      Object.defineProperty(event, "dataTransfer", { value: transfer });
+      element.dispatchEvent(event);
+    };
+
+    drag(sourceRow, "dragstart");
+    drag(targetRow, "drop", 130);
+    await Promise.resolve();
+    expect(api.updateBranch).toHaveBeenCalledWith("branch-a", null, 1);
+    expect(Array.from(root.querySelectorAll(".tree-row .tree-title")).map((node) => node.textContent))
+      .toEqual(["Beta", "Alpha"]);
+    expect(Array.from(root.querySelectorAll(".tree-row")).includes(sourceRow)).toBe(true);
+
+    items.reverse();
+    resolveUpdate({ branchId: "branch-a", status: "updated" });
+    await vi.waitFor(() => {
+      expect(Array.from(root.querySelectorAll(".tree-row .tree-title")).map((node) => node.textContent))
+        .toEqual(["Beta", "Alpha"]);
+    });
+  });
+
+  it("reordena anexos por arraste de forma otimista e sem setas de mover", async () => {
     const attachments: Attachment[] = [
       { id: "att-1", noteId: "note-a", parentId: null, sha256: "a".repeat(64), fileName: "primeiro.txt", mediaType: "text/plain", size: 10, createdAt: UPDATED_AT, position: 0 },
       { id: "att-2", noteId: "note-a", parentId: null, sha256: "b".repeat(64), fileName: "segundo.txt", mediaType: "text/plain", size: 20, createdAt: UPDATED_AT, position: 1 },
     ];
-    vi.mocked(api.attachmentsAt).mockImplementation(async (parentId) => parentId === null ? attachments.map(item => ({ ...item })) : []);
-    vi.mocked(api.moveAttachment).mockImplementation(async (id, parentId, position) => {
-      const index = attachments.findIndex(item => item.id === id);
-      const [moved] = attachments.splice(index, 1);
-      const target = position ?? attachments.length;
-      attachments.splice(target, 0, moved);
-      return { ...moved, parentId };
-    });
+    vi.mocked(api.attachmentsAt).mockImplementation(async (parentId) => parentId === null ? attachments.map((item) => ({ ...item })) : []);
+    let resolveMove!: (value: Attachment) => void;
+    vi.mocked(api.moveAttachment).mockImplementationOnce(() => new Promise((resolve) => {
+      resolveMove = resolve;
+    }));
     const root = await renderApp();
     await vi.waitFor(() => expect(root.querySelectorAll(".attachment-row")).toHaveLength(2));
+    const rows = Array.from(root.querySelectorAll<HTMLElement>(".attachment-row"));
+    const sourceRow = rows.find((row) => row.querySelector(".tree-title")?.textContent === "primeiro.txt")!;
+    const targetRow = rows.find((row) => row.querySelector(".tree-title")?.textContent === "segundo.txt")!;
+    expect(sourceRow.querySelector('button[title="Mover para baixo"]')).toBeNull();
+    expect(targetRow.querySelector('button[title="Mover para cima"]')).toBeNull();
+    vi.spyOn(targetRow, "getBoundingClientRect").mockReturnValue({
+      top: 100, bottom: 132, height: 32, left: 0, right: 200, width: 200, x: 0, y: 100, toJSON: () => ({}),
+    } as DOMRect);
+    const data = new Map<string, string>();
+    const transfer = {
+      effectAllowed: "none",
+      dropEffect: "none",
+      get types() { return Array.from(data.keys()); },
+      setData: (type: string, value: string) => { data.set(type, value); },
+      getData: (type: string) => data.get(type) ?? "",
+    };
+    const drag = (element: HTMLElement, type: string, clientY = 0) => {
+      const event = new MouseEvent(type, { bubbles: true, cancelable: true, clientY });
+      Object.defineProperty(event, "dataTransfer", { value: transfer });
+      element.dispatchEvent(event);
+    };
 
-    const firstRow = Array.from(root.querySelectorAll<HTMLElement>(".attachment-row"))
-      .find(row => row.querySelector(".tree-title")?.textContent === "primeiro.txt")!;
-    const down = firstRow.querySelector<HTMLButtonElement>('button[title="Mover para baixo"]')!;
-    expect(down.disabled).toBe(false);
-    down.click();
+    drag(sourceRow, "dragstart");
+    drag(targetRow, "drop", 130);
+    await Promise.resolve();
+    expect(api.moveAttachment).toHaveBeenCalledWith("att-1", null, 1);
+    expect(Array.from(root.querySelectorAll(".attachment-row .tree-title")).map((node) => node.textContent))
+      .toEqual(["segundo.txt", "primeiro.txt"]);
 
-    await vi.waitFor(() => expect(api.moveAttachment).toHaveBeenCalledWith("att-1", null, 1));
+    attachments.reverse();
+    resolveMove({ ...attachments[1], position: 1 });
     await vi.waitFor(() => {
-      const titles = Array.from(root.querySelectorAll(".attachment-row .tree-title")).map(node => node.textContent);
-      expect(titles).toEqual(["segundo.txt", "primeiro.txt"]);
+      expect(Array.from(root.querySelectorAll(".attachment-row .tree-title")).map((node) => node.textContent))
+        .toEqual(["segundo.txt", "primeiro.txt"]);
     });
   });
 

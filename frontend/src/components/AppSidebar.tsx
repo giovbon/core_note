@@ -1,4 +1,4 @@
-import { For, Show, type Accessor } from "solid-js";
+import { createSignal, For, Show, type Accessor } from "solid-js";
 import type { Attachment, TaskItem } from "../api";
 import type { FlatTreeEntry, IsolatedTreeRoot, TreeCollection } from "../hooks/useNoteTree";
 import { SIDEBAR_MAX_WIDTH, SIDEBAR_MIN_WIDTH, type SidebarMode } from "../hooks/useSidebarLayout";
@@ -12,6 +12,38 @@ export interface TreeWindow {
   items: FlatTreeEntry[];
   before: number;
   after: number;
+}
+
+const ATTACHMENT_DRAG_META_MIME = "application/x-notes-attachment-meta";
+
+interface AttachmentDragPayload {
+  attachmentId: string;
+  parentId: string | null;
+  position: number;
+}
+
+let activeAttachmentDrag: AttachmentDragPayload | null = null;
+
+function readAttachmentDrag(transfer: DataTransfer): AttachmentDragPayload | null {
+  const raw = transfer.getData(ATTACHMENT_DRAG_META_MIME);
+  if (raw) {
+    try {
+      const parsed = JSON.parse(raw) as Partial<AttachmentDragPayload>;
+      if (typeof parsed.attachmentId === "string" && typeof parsed.position === "number") {
+        return {
+          attachmentId: parsed.attachmentId,
+          parentId: typeof parsed.parentId === "string" ? parsed.parentId : null,
+          position: parsed.position,
+        };
+      }
+    } catch {
+      // Fall back to the payload kept while the drag is active.
+    }
+  }
+  if (activeAttachmentDrag) return activeAttachmentDrag;
+  const attachmentId = transfer.getData(ATTACHMENT_DRAG_MIME);
+  if (!attachmentId) return null;
+  return { attachmentId, parentId: null, position: -1 };
 }
 
 interface AppSidebarProps {
@@ -62,6 +94,7 @@ interface AppSidebarProps {
 }
 
 export default function AppSidebar(props: AppSidebarProps) {
+  const [attachmentDropTarget, setAttachmentDropTarget] = createSignal<{ id: string; intent: "before" | "after" } | null>(null);
   const isolatedTitle = () => {
     const isolated = props.isolatedRoot();
     if (!isolated) return "";
@@ -141,18 +174,32 @@ export default function AppSidebar(props: AppSidebarProps) {
               >
                 <div class="tree-window-spacer" style={{ height: `${props.treeWindow().before}px` }} aria-hidden="true" />
                 <ul class="tree-root">
-                  <For each={props.treeWindow().items}>
-                    {(entry) => entry.kind === "note" ? (
+                  <For each={props.treeWindow().items} keyed={(entry) => entry.key}>
+                    {(entryAccessor) => {
+                      const entry = entryAccessor;
+                      const note = () => {
+                        const current = entry();
+                        return current.kind === "note" ? current : null;
+                      };
+                      const attachment = () => {
+                        const current = entry();
+                        return current.kind === "attachment" ? current : null;
+                      };
+                      const status = () => {
+                        const current = entry();
+                        return current.kind === "status" ? current : null;
+                      };
+                      return note() ? (
                       <TreeItem
-                        node={entry.node}
-                        parentId={entry.parentId}
-                        position={entry.position}
-                        siblingCount={entry.siblingCount}
-                        depth={entry.depth}
-                        isExpanded={props.expandedBranches().has(entry.node.branchId)}
-                        canExpand={entry.node.hasChildren || entry.node.hasAttachments || (props.treeCollections()[entry.node.noteId]?.total ?? 0) > 0}
-                        loading={props.treeCollections()[entry.node.noteId]?.loading ?? false}
-                        selectedId={() => props.selectedBranchId() === entry.node.branchId ? props.selectedId() : null}
+                        node={note()!.node}
+                        parentId={note()!.parentId}
+                        position={note()!.position}
+                        siblingCount={note()!.siblingCount}
+                        depth={note()!.depth}
+                        isExpanded={props.expandedBranches().has(note()!.node.branchId)}
+                        canExpand={note()!.node.hasChildren || note()!.node.hasAttachments || (props.treeCollections()[note()!.node.noteId]?.total ?? 0) > 0}
+                        loading={props.treeCollections()[note()!.node.noteId]?.loading ?? false}
+                        selectedId={() => props.selectedBranchId() === note()!.node.branchId ? props.selectedId() : null}
                         titleOverrides={props.titleOverrides}
                         onExpandedChange={props.toggleTreeBranch}
                         onSelect={(id, branchId) => void props.openNote(id, branchId)}
@@ -162,76 +209,112 @@ export default function AppSidebar(props: AppSidebarProps) {
                         onDeleteNote={props.requestDeleteNote}
                         onLinkSelected={props.linkSelectedNote}
                       />
-                    ) : entry.kind === "attachment" ? (
+                    ) : attachment() ? (
                       <li class="tree-item">
                         <div
-                          class={`tree-row attachment-row${props.selectedAttachment()?.id === entry.attachment.id ? " selected" : ""}`}
-                          style={{ "--depth": entry.depth }}
-                          data-depth={entry.depth}
+                          class={{
+                            "tree-row": true,
+                            "attachment-row": true,
+                            selected: props.selectedAttachment()?.id === attachment()!.attachment.id,
+                            "drop-before": attachmentDropTarget()?.id === attachment()!.attachment.id && attachmentDropTarget()?.intent === "before",
+                            "drop-after": attachmentDropTarget()?.id === attachment()!.attachment.id && attachmentDropTarget()?.intent === "after",
+                          }}
+                          style={{ "--depth": attachment()!.depth }}
+                          data-depth={attachment()!.depth}
                           draggable="true"
                           onContextMenu={(event) => {
                             event.preventDefault();
                             event.stopPropagation();
                             props.setAttachmentMenu({
-                              attachment: entry.attachment,
+                              attachment: attachment()!.attachment,
                               x: event.clientX,
                               y: event.clientY,
                             });
                           }}
                           onDragStart={(event) => {
                             if (!event.dataTransfer) return;
-                            event.dataTransfer.setData(ATTACHMENT_DRAG_MIME, entry.attachment.id);
+                            const payload: AttachmentDragPayload = {
+                              attachmentId: attachment()!.attachment.id,
+                              parentId: attachment()!.attachment.parentId ?? null,
+                              position: attachment()!.position,
+                            };
+                            activeAttachmentDrag = payload;
+                            event.dataTransfer.setData(ATTACHMENT_DRAG_MIME, attachment()!.attachment.id);
+                            event.dataTransfer.setData(ATTACHMENT_DRAG_META_MIME, JSON.stringify(payload));
                             event.dataTransfer.effectAllowed = "move";
+                          }}
+                          onDragEnd={() => {
+                            activeAttachmentDrag = null;
+                            setAttachmentDropTarget(null);
+                          }}
+                          onDragOver={(event) => {
+                            if (activeAttachmentDrag?.attachmentId === attachment()!.attachment.id) {
+                              setAttachmentDropTarget(null);
+                              return;
+                            }
+                            const transfer = event.dataTransfer;
+                            if (!transfer) return;
+                            const types = Array.from(transfer.types ?? []);
+                            if (!activeAttachmentDrag && !types.includes(ATTACHMENT_DRAG_MIME)) return;
+                            event.preventDefault();
+                            transfer.dropEffect = "move";
+                            const rect = event.currentTarget.getBoundingClientRect();
+                            const ratio = rect.height > 0 ? (event.clientY - rect.top) / rect.height : 0.5;
+                            const intent = ratio < 0.5 ? "before" : "after";
+                            const current = attachmentDropTarget();
+                            if (!current || current.id !== attachment()!.attachment.id || current.intent !== intent) {
+                              setAttachmentDropTarget({ id: attachment()!.attachment.id, intent });
+                            }
+                          }}
+                          onDragLeave={(event) => {
+                            const next = event.relatedTarget;
+                            if (!(next instanceof Node) || !event.currentTarget.contains(next)) {
+                              if (attachmentDropTarget()?.id === attachment()!.attachment.id) setAttachmentDropTarget(null);
+                            }
+                          }}
+                          onDrop={(event) => {
+                            event.preventDefault();
+                            const transfer = event.dataTransfer;
+                            const dragged = transfer ? readAttachmentDrag(transfer) : activeAttachmentDrag;
+                            activeAttachmentDrag = null;
+                            setAttachmentDropTarget(null);
+                            if (!dragged) return;
+                            if (dragged.attachmentId === attachment()!.attachment.id) return;
+                            const rect = event.currentTarget.getBoundingClientRect();
+                            const ratio = rect.height > 0 ? (event.clientY - rect.top) / rect.height : 0.5;
+                            const intent = ratio < 0.5 ? "before" : "after";
+                            const targetParentId = attachment()!.attachment.parentId ?? null;
+                            const sameParent = dragged.parentId === targetParentId;
+                            const movingDown = sameParent && dragged.position >= 0 && dragged.position < attachment()!.position;
+                            const offset = movingDown ? 1 : 0;
+                            const position = intent === "before"
+                              ? Math.max(0, attachment()!.position - offset)
+                              : Math.max(0, attachment()!.position + 1 - offset);
+                            void props.moveAttachment(dragged.attachmentId, targetParentId, position);
                           }}
                         >
                           <span class="tree-toggle-spacer" aria-hidden="true" />
                           <button
                             class="tree-label"
                             type="button"
-                            title={`${entry.attachment.fileName} — arraste para mover entre notas`}
+                            title={`${attachment()!.attachment.fileName} — arraste para mover entre notas`}
                             onClick={() => {
                               props.setAttachmentMenu(null);
-                              void props.openAttachment(entry.attachment);
+                              void props.openAttachment(attachment()!.attachment);
                             }}
                           >
-                            <span class="tree-icon attachment-icon"><Icon name={props.attachmentIcon(entry.attachment)} size={14} /></span>
-                            <span class="tree-title">{entry.attachment.fileName}</span>
+                            <span class="tree-icon attachment-icon"><Icon name={props.attachmentIcon(attachment()!.attachment)} size={14} /></span>
+                            <span class="tree-title">{attachment()!.attachment.fileName}</span>
                           </button>
-                          <div class="tree-reorder" aria-label="Reordenar anexo">
-                            <button
-                              class="tree-reorder-button" type="button" title="Mover para cima"
-                              aria-label={`Mover "${entry.attachment.fileName}" para cima`}
-                              disabled={entry.position <= 0}
-                              draggable="false"
-                              onPointerDown={(event) => event.stopPropagation()}
-                              onClick={(event) => {
-                                event.stopPropagation();
-                                if (entry.position > 0) {
-                                  void props.moveAttachment(entry.attachment.id, entry.attachment.parentId ?? null, entry.position - 1);
-                                }
-                              }}
-                            ><Icon name="arrow-up" size={12} /></button>
-                            <button
-                              class="tree-reorder-button" type="button" title="Mover para baixo"
-                              aria-label={`Mover "${entry.attachment.fileName}" para baixo`}
-                              disabled={entry.position >= entry.siblingCount - 1}
-                              draggable="false"
-                              onPointerDown={(event) => event.stopPropagation()}
-                              onClick={(event) => {
-                                event.stopPropagation();
-                                if (entry.position < entry.siblingCount - 1) {
-                                  void props.moveAttachment(entry.attachment.id, entry.attachment.parentId ?? null, entry.position + 1);
-                                }
-                              }}
-                            ><Icon name="arrow-down" size={12} /></button>
+                          <div class="tree-reorder" aria-label="Ações do anexo">
                             <button
                               class="tree-reorder-button danger" type="button" title="Excluir anexo"
-                              aria-label={`Excluir o anexo "${entry.attachment.fileName}"`}
+                              aria-label={`Excluir o anexo "${attachment()!.attachment.fileName}"`}
                               draggable="false"
                               onPointerDown={(event) => event.stopPropagation()}
                               onClick={(event) => {
                                 event.stopPropagation();
-                                props.requestDeleteAttachment(entry.attachment);
+                                props.requestDeleteAttachment(attachment()!.attachment);
                               }}
                             ><Icon name="trash" size={12} /></button>
                           </div>
@@ -239,12 +322,12 @@ export default function AppSidebar(props: AppSidebarProps) {
                             class="tree-more"
                             type="button"
                             title="Ações do anexo"
-                            aria-label={`Ações de "${entry.attachment.fileName}"`}
+                            aria-label={`Ações de "${attachment()!.attachment.fileName}"`}
                             onClick={(event) => {
                               event.stopPropagation();
                               const rect = event.currentTarget.getBoundingClientRect();
                               props.setAttachmentMenu({
-                                attachment: entry.attachment,
+                                attachment: attachment()!.attachment,
                                 x: rect.right,
                                 y: rect.bottom + 4,
                               });
@@ -256,20 +339,21 @@ export default function AppSidebar(props: AppSidebarProps) {
                       </li>
                     ) : (
                       <li
-                        class={entry.retryParentId !== undefined ? "tree-status clickable" : "tree-status"}
-                        style={{ "--depth": entry.depth }}
-                        data-depth={entry.depth}
-                        onClick={entry.retryParentId !== undefined ? () => props.retryTreeCollection(entry.retryParentId ?? null) : undefined}
-                        role={entry.retryParentId !== undefined ? "button" : undefined}
-                        tabindex={entry.retryParentId !== undefined ? 0 : undefined}
-                        onKeyDown={entry.retryParentId !== undefined ? (event) => {
+                        class={status()!.retryParentId !== undefined ? "tree-status clickable" : "tree-status"}
+                        style={{ "--depth": status()!.depth }}
+                        data-depth={status()!.depth}
+                        onClick={status()!.retryParentId !== undefined ? () => props.retryTreeCollection(status()!.retryParentId ?? null) : undefined}
+                        role={status()!.retryParentId !== undefined ? "button" : undefined}
+                        tabindex={status()!.retryParentId !== undefined ? 0 : undefined}
+                        onKeyDown={status()!.retryParentId !== undefined ? (event) => {
                           if (event.key === "Enter" || event.key === " ") {
                             event.preventDefault();
-                            props.retryTreeCollection(entry.retryParentId ?? null);
+                            props.retryTreeCollection(status()!.retryParentId ?? null);
                           }
                         } : undefined}
-                      >{entry.message}</li>
-                    )}
+                      >{status()!.message}</li>
+                    );
+                    }}
                   </For>
                 </ul>
                 <div class="tree-window-spacer" style={{ height: `${props.treeWindow().after}px` }} aria-hidden="true" />

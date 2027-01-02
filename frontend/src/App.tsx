@@ -131,7 +131,7 @@ export default function App(props: { onLogout?: () => void } = {}) {
     isolatedRoot, isolateTreeBranch, clearIsolation,
     loadTreePage, refreshRoot, refreshTree, loadTreeAttachments, toggleTreeBranch,
     createTreeChild, retryTreeCollection, visibleTreeEntries, treeWindow,
-    attachTreeViewport, handleTreeScroll, expandBranchesForNote, getTreeViewport,
+    attachTreeViewport, handleTreeScroll, expandBranchesForNote, moveBranchLocally, getTreeViewport,
   } = noteTree;
 
   const {
@@ -265,7 +265,7 @@ export default function App(props: { onLogout?: () => void } = {}) {
     setAttributes, setInheritedAttributes, setBacklinks, setOutgoingLinks, setOutgoingLinkError,
     setConflictRemote, setSaveState, flushPendingSave, invalidateNoteSession, refreshNoteLinks,
     refreshTree, loadTreeAttachments, loadTreePage, treeKey, expandBranchesForNote,
-    loadInheritedAttributes, noteTitleById,
+    moveBranchLocally, loadInheritedAttributes, noteTitleById,
   });
   const {
     deleteNoteToLimbo, refreshAfterLimboRestore, moveBranch, moveAttachmentById,

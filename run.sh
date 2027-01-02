@@ -104,7 +104,15 @@ is_our_listener() {
   case "$service" in
     backend)
       # O backend é o binário .run/notes-core iniciado com o endereço local.
-      [[ "$args" == *"$RUN_DIR/notes-core"* && "$args" == *"$BACKEND_ADDR"* ]]
+      # A linha de comando pode ser absoluta ou relativa (./.run/notes-core),
+      # então também conferimos o executável real via /proc.
+      local exe
+      exe="$(readlink "/proc/$pid/exe" 2>/dev/null || true)"
+      exe="${exe% (deleted)}"
+      [[ "$args" == *"$BACKEND_ADDR"* ]] || return 1
+      [[ "$args" == *"$RUN_DIR/notes-core"* ]] && return 0
+      [[ -n "$exe" && "$exe" == "$(readlink -f "$RUN_DIR/notes-core")" ]] && return 0
+      [[ "$args" == *".run/notes-core"* && "$cwd" == "$(readlink -f "$ROOT")" ]]
       ;;
     Vite)
       # O Vite é iniciado a partir do frontend deste mesmo checkout.

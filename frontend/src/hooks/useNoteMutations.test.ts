@@ -84,6 +84,7 @@ function createController(initial: {
     const loadTreeAttachments = vi.fn(async () => {});
     const loadTreePage = vi.fn(async () => {});
     const expandBranchesForNote = vi.fn();
+    const moveBranchLocally = vi.fn(() => ({ rollback: vi.fn(), applied: true }));
     const loadInheritedAttributes = vi.fn();
     const noteTitleById = vi.fn((id: string) => id === "note-b" ? "Nota B" : id);
     const mutations = createNoteMutations({
@@ -119,6 +120,7 @@ function createController(initial: {
       loadTreePage,
       treeKey: (parentId) => parentId ?? ROOT_TREE_KEY,
       expandBranchesForNote,
+      moveBranchLocally,
       loadInheritedAttributes,
       noteTitleById,
     });
@@ -148,6 +150,7 @@ function createController(initial: {
       loadTreeAttachments,
       loadTreePage,
       expandBranchesForNote,
+      moveBranchLocally,
       loadInheritedAttributes,
       noteTitleById,
     };
@@ -241,13 +244,40 @@ describe("createNoteMutations", () => {
     expect(controller.refreshNoteLinks).toHaveBeenCalledWith("note-b");
   });
 
-  it("informa erro ao mover ramificação e propaga o erro quando solicitado", async () => {
+  it("informa erro ao mover ramificação, desfaz a prévia local e propaga o erro quando solicitado", async () => {
     const controller = createController();
     dispose = controller.dispose;
+    const rollback = vi.fn();
+    controller.moveBranchLocally.mockReturnValueOnce({ rollback, applied: true });
     vi.mocked(api.updateBranch).mockRejectedValueOnce(new Error("Falha ao mover"));
 
     await expect(controller.mutations.moveBranch("branch-1", null, undefined, true)).rejects.toThrow("Falha ao mover");
+    expect(controller.moveBranchLocally).toHaveBeenCalledWith("branch-1", null, undefined);
+    expect(rollback).toHaveBeenCalledTimes(1);
     expect(controller.message()).toBe("Falha ao mover");
     expect(controller.refreshTree).not.toHaveBeenCalled();
+  });
+
+  it("não recarrega a árvore inteira quando a movimentação local foi aplicada", async () => {
+    const controller = createController();
+    dispose = controller.dispose;
+    vi.mocked(api.updateBranch).mockResolvedValueOnce({ branchId: "branch-1", status: "updated" });
+
+    await controller.mutations.moveBranch("branch-1", null, 1);
+
+    expect(api.updateBranch).toHaveBeenCalledWith("branch-1", null, 1);
+    expect(controller.refreshTree).not.toHaveBeenCalled();
+    expect(controller.message()).toBe("Hierarquia atualizada");
+  });
+
+  it("recarrega a árvore quando não foi possível aplicar a movimentação local", async () => {
+    const controller = createController();
+    dispose = controller.dispose;
+    controller.moveBranchLocally.mockReturnValueOnce({ rollback: vi.fn(), applied: false });
+    vi.mocked(api.updateBranch).mockResolvedValueOnce({ branchId: "branch-1", status: "updated" });
+
+    await controller.mutations.moveBranch("branch-1", "note-b", 0);
+
+    expect(controller.refreshTree).toHaveBeenCalledTimes(1);
   });
 });
