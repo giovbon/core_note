@@ -3,11 +3,14 @@ import { Editor, Mark, Node, mergeAttributes } from "@tiptap/core";
 import { Plugin, TextSelection } from "@tiptap/pm/state";
 import { Slice, type Node as ProseMirrorNode } from "@tiptap/pm/model";
 import StarterKit from "@tiptap/starter-kit";
+import CodeBlockLowlight from "@tiptap/extension-code-block-lowlight";
+import { common, createLowlight } from "lowlight";
 import { Mathematics } from "@tiptap/extension-mathematics";
 import "katex/dist/katex.min.css";
 import { NoteTable, NoteTableRow, NoteTableHeader, NoteTableCell } from "./NoteTable";
 import { markdownDocument } from "../markdownDocument";
 import "./NoteTable.css";
+import "./RichTextCodeBlock.css";
 import { api, type NoteSuggestion, type ProseMirrorDocument } from "../api";
 import { findMarkerOccurrence, type TaskRevealTarget } from "../taskMarkers";
 import { Icon, type IconName } from "./Icons";
@@ -905,7 +908,13 @@ export default function RichTextEditor(props: Props) {
           katexOptions: { throwOnError: false, trust: false },
         }),
         NoteTable, NoteTableRow, NoteTableHeader, NoteTableCell,
+        CodeBlockLowlight.configure({
+          lowlight: createLowlight(common),
+          enableTabIndentation: true,
+          tabSize: 2,
+        }),
         StarterKit.configure({
+          codeBlock: false,
           // External links are supported by the document schema.
           underline: false,
         }),

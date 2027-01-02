@@ -1,0 +1,26 @@
+/* Shared syntax token colors for code blocks in rich-text notes. */
+.tiptap-content pre code .hljs-comment,
+.tiptap-content pre code .hljs-quote { color: #82909f; font-style: italic; }
+.tiptap-content pre code .hljs-keyword,
+.tiptap-content pre code .hljs-selector-tag,
+.tiptap-content pre code .hljs-literal,
+.tiptap-content pre code .hljs-built_in { color: #c792ea; }
+.tiptap-content pre code .hljs-string,
+.tiptap-content pre code .hljs-attr,
+.tiptap-content pre code .hljs-template-tag,
+.tiptap-content pre code .hljs-template-variable { color: #c3e88d; }
+.tiptap-content pre code .hljs-number,
+.tiptap-content pre code .hljs-symbol,
+.tiptap-content pre code .hljs-bullet { color: #f78c6c; }
+.tiptap-content pre code .hljs-title,
+.tiptap-content pre code .hljs-section,
+.tiptap-content pre code .hljs-function,
+.tiptap-content pre code .hljs-title.function_ { color: #82aaff; }
+.tiptap-content pre code .hljs-type,
+.tiptap-content pre code .hljs-class .hljs-title { color: #ffcb6b; }
+.tiptap-content pre code .hljs-variable,
+.tiptap-content pre code .hljs-params { color: #f07178; }
+.tiptap-content pre code .hljs-meta,
+.tiptap-content pre code .hljs-meta .hljs-keyword { color: #89ddff; }
+.tiptap-content pre code .hljs-operator,
+.tiptap-content pre code .hljs-punctuation { color: #a6accd; }
