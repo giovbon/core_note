@@ -37,9 +37,9 @@ func TestCodeLanguagePreferencePersistsPerNote(t *testing.T) {
 	handler := New(db, fstest.MapFS{})
 
 	created := doCodeLanguageJSONRequest(t, handler, http.MethodPost, "/api/notes", map[string]any{
-		"title": "script.js",
-		"type": "code",
-		"content": "const answer = 42;",
+		"title":    "script.js",
+		"type":     "code",
+		"content":  "const answer = 42;",
 		"parentId": nil,
 	})
 	if created.Code != http.StatusCreated {
