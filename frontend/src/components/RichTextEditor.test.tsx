@@ -693,9 +693,25 @@ describe("RichTextEditor code blocks", () => {
       const code = container!.querySelector(".tiptap-content pre code");
       expect(code?.textContent).toBe("const answer = 42;");
     });
+
+    const languageSelector = container!.querySelector<HTMLSelectElement>(".rich-code-block-language");
+    expect(languageSelector?.getAttribute("aria-label")).toBe("Sintaxe do bloco de código");
+    expect(languageSelector).not.toBeNull();
+    languageSelector!.value = "python";
+    languageSelector!.dispatchEvent(new Event("change", { bubbles: true }));
+
+    await vi.waitFor(() => {
+      const codeBlock = editorDom.editor.getJSON().content.find((node: any) => node.type === "codeBlock");
+      expect(codeBlock?.attrs?.language).toBe("python");
+      expect(codeBlock?.content?.[0]?.text).toBe("const answer = 42;");
+      expect(languageSelector!.value).toBe("python");
+    });
+
     const saved = onChange.mock.calls.at(-1)?.[0] as ProseMirrorDocument;
     expect(saved.content.some(node =>
-      node.type === "codeBlock" && node.content?.[0]?.text === "const answer = 42;"
+      node.type === "codeBlock"
+        && node.attrs?.language === "python"
+        && node.content?.[0]?.text === "const answer = 42;"
     )).toBe(true);
   });
 });

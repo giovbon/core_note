@@ -24,3 +24,54 @@
 .tiptap-content pre code .hljs-meta .hljs-keyword { color: #89ddff; }
 .tiptap-content pre code .hljs-operator,
 .tiptap-content pre code .hljs-punctuation { color: #a6accd; }
+
+
+/* Editable language selector for rich-text code blocks. */
+.tiptap-content .rich-code-block {
+  margin: 16px 0;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-elevated);
+}
+.tiptap-content .rich-code-block-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 36px;
+  padding: 4px 9px;
+  border-bottom: 1px solid var(--border);
+  background: var(--panel);
+}
+.tiptap-content .rich-code-block-label {
+  margin-right: auto;
+  color: var(--muted-2);
+  font-size: 10px;
+  font-weight: 650;
+  letter-spacing: .04em;
+  text-transform: uppercase;
+}
+.tiptap-content .rich-code-block-language {
+  min-width: 148px;
+  max-width: 220px;
+  height: 27px;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  outline: 0;
+  color: var(--text-soft);
+  background: var(--bg-elevated);
+  font: 11px var(--font-sans);
+  cursor: pointer;
+}
+.tiptap-content .rich-code-block-language:focus-visible {
+  border-color: var(--accent-border);
+  outline: 2px solid var(--accent-border);
+  outline-offset: 1px;
+}
+.tiptap-content .rich-code-block pre.rich-code-block-pre {
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}

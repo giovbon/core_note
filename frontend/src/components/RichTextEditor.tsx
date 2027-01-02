@@ -469,6 +469,160 @@ const persistedNodeAttrs: Record<string, readonly string[]> = {
   youtubeVideo: ["blockId", "videoId"],
 };
 
+const richTextLowlight = createLowlight(common);
+
+const codeLanguageLabels: Record<string, string> = {
+  bash: "Bash",
+  c: "C",
+  cpp: "C++",
+  csharp: "C#",
+  css: "CSS",
+  diff: "Diff",
+  go: "Go",
+  graphql: "GraphQL",
+  ini: "INI / TOML",
+  java: "Java",
+  javascript: "JavaScript",
+  json: "JSON",
+  kotlin: "Kotlin",
+  less: "Less",
+  lua: "Lua",
+  makefile: "Makefile",
+  markdown: "Markdown",
+  objectivec: "Objective-C",
+  perl: "Perl",
+  php: "PHP",
+  "php-template": "PHP template",
+  plaintext: "Texto simples",
+  python: "Python",
+  "python-repl": "Python REPL",
+  r: "R",
+  ruby: "Ruby",
+  rust: "Rust",
+  scss: "SCSS",
+  shell: "Shell",
+  sql: "SQL",
+  swift: "Swift",
+  typescript: "TypeScript",
+  vbnet: "Visual Basic .NET",
+  wasm: "WebAssembly",
+  xml: "HTML / XML",
+  yaml: "YAML",
+};
+
+const codeLanguageOptions = [
+  { value: "", label: "Automático" },
+  ...richTextLowlight.listLanguages()
+    .filter((language) => language !== "plaintext")
+    .sort((left, right) => (codeLanguageLabels[left] ?? left).localeCompare(codeLanguageLabels[right] ?? right))
+    .map((language) => ({
+      value: language,
+      label: codeLanguageLabels[language] ?? language,
+    })),
+  { value: "plaintext", label: "Texto simples" },
+];
+
+const CodeBlockWithLanguage = CodeBlockLowlight.extend({
+  addNodeView() {
+    return ({ node, view, getPos }) => {
+      let currentNode = node;
+      const dom = document.createElement("div");
+      dom.className = "rich-code-block";
+      dom.dataset.type = "codeBlock";
+
+      const toolbar = document.createElement("div");
+      toolbar.className = "rich-code-block-toolbar";
+      toolbar.contentEditable = "false";
+
+      const label = document.createElement("span");
+      label.className = "rich-code-block-label";
+      label.textContent = "Sintaxe";
+
+      const select = document.createElement("select");
+      select.className = "rich-code-block-language";
+      select.setAttribute("aria-label", "Sintaxe do bloco de código");
+      select.title = "Escolher linguagem do bloco de código";
+      for (const option of codeLanguageOptions) {
+        const element = document.createElement("option");
+        element.value = option.value;
+        element.textContent = option.label;
+        select.append(element);
+      }
+
+      const pre = document.createElement("pre");
+      pre.className = "rich-code-block-pre";
+      const code = document.createElement("code");
+      pre.append(code);
+      toolbar.append(label, select);
+      dom.append(toolbar, pre);
+
+      const syncLanguage = () => {
+        const language = typeof currentNode.attrs.language === "string"
+          ? currentNode.attrs.language
+          : "";
+        if (language && !Array.from(select.options).some((option) => option.value === language)) {
+          const unknown = document.createElement("option");
+          unknown.value = language;
+          unknown.textContent = language;
+          select.add(unknown, 1);
+        }
+        select.value = language;
+        const previousLanguage = code.dataset.language ?? "";
+        if (previousLanguage) code.classList.remove(`language-${previousLanguage}`);
+        if (language) {
+          code.classList.add(`language-${language}`);
+          code.dataset.language = language;
+        } else {
+          delete code.dataset.language;
+        }
+      };
+
+      const changeLanguage = () => {
+        const position = getPos();
+        if (typeof position !== "number") return;
+        const latestNode = view.state.doc.nodeAt(position);
+        if (!latestNode || latestNode.type.name !== "codeBlock") return;
+        const language = select.value || null;
+        if ((latestNode.attrs.language ?? null) !== language) {
+          view.dispatch(view.state.tr.setNodeMarkup(position, undefined, {
+            ...latestNode.attrs,
+            language,
+          }));
+        }
+        view.focus();
+      };
+
+      select.addEventListener("change", changeLanguage);
+      syncLanguage();
+
+      return {
+        dom,
+        contentDOM: code,
+        update(updatedNode) {
+          if (updatedNode.type !== currentNode.type) return false;
+          currentNode = updatedNode;
+          syncLanguage();
+          return true;
+        },
+        stopEvent(event) {
+          return event.target instanceof Element && toolbar.contains(event.target);
+        },
+        ignoreMutation(mutation) {
+          return mutation.type === "selection"
+            || (mutation.target instanceof Element && toolbar.contains(mutation.target));
+        },
+        destroy() {
+          select.removeEventListener("change", changeLanguage);
+        },
+      };
+    };
+  },
+}).configure({
+  lowlight: richTextLowlight,
+  enableTabIndentation: true,
+  tabSize: 2,
+});
+
 function toPersistedDocument(document: ProseMirrorDocument): ProseMirrorDocument {
   function cleanAttrs(attrs: Record<string, unknown> | undefined, allowed: readonly string[]): Record<string, unknown> | undefined {
     if (!attrs) return undefined;
@@ -912,11 +1066,7 @@ export default function RichTextEditor(props: Props) {
           katexOptions: { throwOnError: false, trust: false },
         }),
         NoteTable, NoteTableRow, NoteTableHeader, NoteTableCell,
-        CodeBlockLowlight.configure({
-          lowlight: createLowlight(common),
-          enableTabIndentation: true,
-          tabSize: 2,
-        }),
+        CodeBlockWithLanguage,
         StarterKit.configure({
           codeBlock: false,
           // External links are supported by the document schema.
