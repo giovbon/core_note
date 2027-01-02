@@ -4,6 +4,7 @@ import { css } from "@codemirror/lang-css";
 import { go } from "@codemirror/lang-go";
 import { html } from "@codemirror/lang-html";
 import { javascript } from "@codemirror/lang-javascript";
+import { markdown } from "@codemirror/lang-markdown";
 import { json } from "@codemirror/lang-json";
 import { python } from "@codemirror/lang-python";
 import { sql } from "@codemirror/lang-sql";
@@ -17,6 +18,7 @@ import { findMarkerOccurrence, type TaskRevealTarget } from "../taskMarkers";
 
 type CodeLanguage =
   | "plain"
+  | "markdown"
   | "javascript"
   | "typescript"
   | "python"
@@ -37,6 +39,7 @@ interface Props {
 
 const languageOptions: Array<{ value: CodeLanguage; label: string }> = [
   { value: "plain", label: "Texto simples" },
+  { value: "markdown", label: "Markdown" },
   { value: "javascript", label: "JavaScript" },
   { value: "typescript", label: "TypeScript" },
   { value: "python", label: "Python" },
@@ -51,6 +54,12 @@ const languageOptions: Array<{ value: CodeLanguage; label: string }> = [
 function detectLanguage(title: string): CodeLanguage {
   const extension = title.trim().toLowerCase().split(".").pop() ?? "";
   switch (extension) {
+    case "md":
+    case "markdown":
+    case "mdown":
+    case "mkd":
+    case "mkdn":
+      return "markdown";
     case "js":
     case "jsx":
     case "mjs":
@@ -103,6 +112,44 @@ function languageExtension(language: CodeLanguage): Extension {
       return sql();
     case "yaml":
       return yaml();
+    case "markdown":
+      return markdown({
+        codeLanguages: (info) => {
+          const language = info.trim().toLowerCase().split(/\\s+/)[0];
+          switch (language) {
+            case "js":
+            case "jsx":
+            case "javascript":
+            case "mjs":
+            case "cjs":
+              return javascript({ jsx: true }).language;
+            case "ts":
+            case "tsx":
+            case "typescript":
+              return javascript({ jsx: true, typescript: true }).language;
+            case "py":
+            case "python":
+              return python().language;
+            case "go":
+              return go().language;
+            case "json":
+            case "jsonc":
+              return json().language;
+            case "html":
+            case "xml":
+              return html().language;
+            case "css":
+              return css().language;
+            case "sql":
+              return sql().language;
+            case "yaml":
+            case "yml":
+              return yaml().language;
+            default:
+              return null;
+          }
+        },
+      });
     case "plain":
       return [];
   }
